@@ -92,7 +92,8 @@ describe('AudioService', () => {
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{id:'p',role:'host',state:'playing'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',state:'playing'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'p',role:'host'}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
@@ -100,6 +101,8 @@ describe('AudioService', () => {
 
     await expect(service.leave('user-1','11111111-1111-4111-8111-111111111111'))
       .resolves.toMatchObject({left:true,sessionEnded:true,reason:'HOST_LEFT'});
+    expect(clientQuery.mock.calls[3][0]).toContain('FOR UPDATE OF a');
+    expect(clientQuery.mock.calls[4][0]).toContain('FOR UPDATE OF p');
     const endCall=clientQuery.mock.calls.find((call:any[])=>String(call[0]).includes("SET state='ended'"));
     expect(endCall).toBeDefined();
     expect(endCall[0]).toContain('current_item_id=NULL');
