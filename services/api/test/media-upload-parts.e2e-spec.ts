@@ -82,6 +82,8 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
 
 
   async function seedAlbum(visibility: 'members' | 'admins' = 'members') {
+    // Album authorization scenarios need their own users and media asset.
+    await seedUpload();
     const input = spaces.validateCreateInput({
       type: 'EVENT',
       name: 'Media authorization E2E',
