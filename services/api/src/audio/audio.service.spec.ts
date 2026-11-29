@@ -191,7 +191,10 @@ describe('AudioService', () => {
     transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
     await expect(service.cleanupStaleParticipants(45)).resolves.toEqual([sessionId]);
     expect(clientQuery).toHaveBeenCalledTimes(2);
-    expect(clientQuery.mock.calls[0][0]).toContain('last_heartbeat_at');
+    const cleanupSql=String(clientQuery.mock.calls[0][0]);
+    expect(cleanupSql).toContain('WITH locked_sessions AS MATERIALIZED');
+    expect(cleanupSql.indexOf('FOR UPDATE')).toBeLessThan(cleanupSql.indexOf('UPDATE audio_participants'));
+    expect(cleanupSql).toContain('last_heartbeat_at');
     expect(clientQuery.mock.calls[0][1]).toEqual([45]);
     expect(clientQuery.mock.calls[1][0]).toContain("state='ended'");
   });
