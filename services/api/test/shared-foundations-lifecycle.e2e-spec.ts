@@ -359,7 +359,7 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
 
     await pool.query(
       `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
-       VALUES($1,$2,'member','banned',now())`,
+       VALUES($1,$2,'member','banned',now(),now())`,
       [circle.id, inviteeId],
     );
     await expect(joinRequests.create(inviteeId, circle.id))
@@ -372,7 +372,7 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     const request = await joinRequests.create(inviteeId, circle.id);
     await pool.query(
       `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
-       VALUES($1,$2,'member','banned',now())`,
+       VALUES($1,$2,'member','banned',now(),now())`,
       [circle.id, inviteeId],
     );
 
