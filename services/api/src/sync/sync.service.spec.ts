@@ -301,4 +301,35 @@ describe('SyncService', () => {
     await expect(service.getDeviceSyncStatus('user-1', 'bad-device')).rejects.toBeInstanceOf(BadRequestException);
     expect(query).not.toHaveBeenCalled();
   });
+
+  it('requires a snapshot when a device cursor is ahead of the server cursor', async () => {
+    query.mockResolvedValueOnce({ rowCount: 1, rows: [{
+      id: deviceId, platform: 'android', last_seen_at: new Date(0), revoked_at: null,
+      device_cursor: '12', oldest_sequence: '3', latest_sequence: '9',
+    }] });
+    await expect(service.getDeviceSyncStatus('user-1', deviceId)).resolves.toMatchObject({
+      cursor: '12', serverCursor: '9', resetRequired: true,
+      resetReason: 'cursor_ahead', recommendedAction: 'snapshot',
+    });
+  });
+
+  it('handles an empty change log without requesting a reset for a new device', async () => {
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ oldest_sequence: '0', latest_sequence: '0' }] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] });
+    await expect(service.pull('user-1', '0')).resolves.toMatchObject({
+      changes: [], nextCursor: '0', hasMore: false, resetRequired: false,
+      refreshRequired: false, serverCursor: '0',
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects snapshot offsets that target an unrequested section', async () => {
+    clientQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+    await expect(service.snapshot('user-1', {
+      sections: ['profile'], offsets: { posts: 10 },
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).toHaveBeenCalledTimes(1);
+  });
 });
