@@ -150,4 +150,50 @@ describe('BillingWebhookService',()=>{
     );
   });
 
+  
+  it('updates an existing provider subscription instead of inserting a duplicate', async () => {
+    const event = {
+      id: eventId,
+      provider: 'stripe',
+      provider_event_id: 'evt_update',
+      event_type: 'subscription.updated',
+      payload: validPayload,
+      attempts: 2,
+    };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'plan-id' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 'subscription-id', user_id: userId, last_provider_event_at: null }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction
+      .mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [{ processing_status: 'processed' }], rowCount: 1 });
+
+    await expect(service.processBatch()).resolves.toEqual({
+      claimed: 1, processed: 1, ignored: 0, failed: 0,
+    });
+    expect(applyQuery.mock.calls[4][0]).toContain('UPDATE user_subscriptions SET user_id=$1');
+    expect(applyQuery.mock.calls[4][1]).toEqual([
+      userId, 'plan-id', 'active', 'stripe', null, 'sub_123',
+      validPayload.periodStart, validPayload.periodEnd, false,
+      new Date(validPayload.occurredAt), 'subscription-id',
+    ]);
+    expect(applyQuery.mock.calls.some(([sql]) => String(sql).includes('INSERT INTO user_subscriptions'))).toBe(false);
+  });
+
+  it.each([
+    [0, 50],
+    [200, 100],
+    [25, 25],
+  ])('lists dead-letter events with a bounded limit (%s -> %s)', async (limit, expected) => {
+    const items = [{ id: eventId }];
+    query.mockResolvedValueOnce({ rows: items, rowCount: 1 });
+    await expect(service.listDeadLetter(limit)).resolves.toEqual({ items });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("processing_status='dead_letter'"), [expected]);
+  });
+
 });
