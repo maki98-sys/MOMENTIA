@@ -53,6 +53,9 @@ export class JoinRequestsService {
   }
 
   async review(actorId:string,spaceId:string,requestId:string,decision:'approved'|'rejected') {
+    if (decision !== 'approved' && decision !== 'rejected') {
+      throw new BadRequestException('Decision must be approved or rejected.');
+    }
     return this.db.transaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const request=await client.query(

@@ -262,6 +262,10 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     const pending = await joinRequests.list(ownerId, circle.id);
     expect(pending.map((item: { id: string }) => item.id)).toEqual([request.id]);
 
+    await expect(joinRequests.review(ownerId, circle.id, request.id, 'invalid' as 'approved' | 'rejected'))
+      .rejects.toThrow('Decision must be approved or rejected.');
+    expect(await joinRequests.list(ownerId, circle.id)).toHaveLength(1);
+
     const approved = await joinRequests.review(ownerId, circle.id, request.id, 'approved');
     expect(approved).toMatchObject({
       requestId: request.id,
@@ -274,6 +278,30 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     expect(await joinRequests.list(ownerId, circle.id)).toHaveLength(0);
     await expect(joinRequests.review(ownerId, circle.id, request.id, 'rejected'))
       .rejects.toThrow('Join request is no longer pending.');
+  });
+
+  it('supports requester cancellation and owner rejection without activating membership', async () => {
+    const circleInput = spaces.validateCreateInput({
+      type: 'CIRCLE',
+      name: 'Join request decisions E2E',
+      visibility: 'public',
+      joinPolicy: 'approval',
+    });
+    const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
+    createdSpaceIds.push(circle.id);
+
+    const first = await joinRequests.create(inviteeId, circle.id);
+    await expect(joinRequests.cancel(outsiderId, circle.id, first.id))
+      .rejects.toThrow('Pending join request not found.');
+    expect(await joinRequests.cancel(inviteeId, circle.id, first.id))
+      .toMatchObject({ requestId: first.id, status: 'cancelled' });
+
+    const second = await joinRequests.create(inviteeId, circle.id);
+    expect(await joinRequests.review(ownerId, circle.id, second.id, 'rejected'))
+      .toMatchObject({ requestId: second.id, status: 'rejected' });
+    await expect(spaces.getMine(inviteeId, circle.id)).rejects.toThrow('Space was not found.');
+    await expect(joinRequests.cancel(inviteeId, circle.id, second.id))
+      .rejects.toThrow('Pending join request not found.');
   });
 
 });
