@@ -570,7 +570,7 @@ describe('SyncService', () => {
     const itemId='123e4567-e89b-42d3-a456-426614174056';
     const payload={spaceId,albumId,itemId};
     const requestHash=require('node:crypto').createHash('sha256')
-      .update(JSON.stringify({type:'album.item.remove',payload:{albumId,itemId,spaceId}})).digest('hex');
+      .update(JSON.stringify({payload:{albumId,itemId,spaceId},type:'album.item.remove'})).digest('hex');
     clientQuery.mockResolvedValueOnce({rows:[]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-album-remove-denied'}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:itemId,added_by:'another-user',role:'member'}]});
