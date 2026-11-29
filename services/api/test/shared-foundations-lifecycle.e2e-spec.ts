@@ -346,4 +346,84 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       .toThrow('Invitations can only grant member or guest access.');
   });
 
+
+  it('blocks banned users from requesting or receiving circle approval', async () => {
+    const circleInput = spaces.validateCreateInput({
+      type: 'CIRCLE',
+      name: 'Banned join request E2E',
+      visibility: 'public',
+      joinPolicy: 'approval',
+    });
+    const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
+    createdSpaceIds.push(circle.id);
+
+    await pool.query(
+      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+       VALUES($1,$2,'member','banned',now())`,
+      [circle.id, inviteeId],
+    );
+    await expect(joinRequests.create(inviteeId, circle.id))
+      .rejects.toThrow('Banned members cannot request access.');
+
+    await pool.query(
+      'DELETE FROM space_memberships WHERE space_id=$1 AND user_id=$2',
+      [circle.id, inviteeId],
+    );
+    const request = await joinRequests.create(inviteeId, circle.id);
+    await pool.query(
+      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+       VALUES($1,$2,'member','banned',now())`,
+      [circle.id, inviteeId],
+    );
+
+    await expect(joinRequests.review(ownerId, circle.id, request.id, 'approved'))
+      .rejects.toThrow('Banned members cannot be approved.');
+    const stored = await pool.query(
+      'SELECT status FROM space_join_requests WHERE id=$1',
+      [request.id],
+    );
+    expect(stored.rows[0].status).toBe('pending');
+  });
+
+  it('allows a former non-banned member to rejoin through a valid invitation', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await invitations.accept(inviteeId, invitation.token);
+    expect(await memberships.leave(inviteeId, spaceId))
+      .toMatchObject({ user_id: inviteeId, state: 'left' });
+
+    expect(await invitations.accept(inviteeId, invitation.token))
+      .toEqual({ spaceId, role: 'member', membership: 'active' });
+    const membership = await pool.query(
+      'SELECT state,role FROM space_memberships WHERE space_id=$1 AND user_id=$2',
+      [spaceId, inviteeId],
+    );
+    expect(membership.rows[0]).toEqual({ state: 'active', role: 'member' });
+  });
+
+  it('revokes invitations and prevents preview or acceptance afterward', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    expect(await invitations.revoke(ownerId, spaceId, invitation.id))
+      .toMatchObject({ id: invitation.id, space_id: spaceId });
+    await expect(invitations.preview(invitation.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    await expect(invitations.accept(inviteeId, invitation.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    const stored = await pool.query(
+      'SELECT revoked_at,uses FROM space_invitations WHERE id=$1',
+      [invitation.id],
+    );
+    expect(stored.rows[0].revoked_at).toBeTruthy();
+    expect(stored.rows[0].uses).toBe(0);
+  });
+
 });
