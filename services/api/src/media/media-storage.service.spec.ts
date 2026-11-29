@@ -199,6 +199,40 @@ describe('S3MediaStorage server-side encryption', () => {
     }
   });
 
+  it('removes a newly uploaded S3 object when post-upload verification is unavailable', async () => {
+    const stage = await mkdtemp(join(tmpdir(), 'momentia-s3-head-failure-'));
+    const source = join(stage, 'upload.bin');
+    const payload = Buffer.from('verified-after-upload');
+    await writeFile(source, payload);
+    sendSpy.mockImplementation(async (command: any) => {
+      if (command instanceof PutObjectCommand) {
+        const body = command.input.Body;
+        if (!body) throw new Error('Missing upload body');
+        for await (const _chunk of body as AsyncIterable<Uint8Array>) { /* consume upload stream */ }
+        return {} as never;
+      }
+      if (command instanceof HeadObjectCommand) throw new Error('S3 HEAD unavailable');
+      return {} as never;
+    });
+    try {
+      const storage = new S3MediaStorage();
+      const checksum = createHash('sha256').update(payload).digest('hex');
+      await expect(storage.putFile('users/u1/head-failure.bin', source, payload.length, checksum))
+        .rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(sendSpy.mock.calls.some(([command]) => command instanceof DeleteObjectCommand)).toBe(true);
+    } finally {
+      await rm(stage, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects unsafe S3 object keys before making remote requests', async () => {
+    const storage = new S3MediaStorage();
+    await expect(storage.put('../escape.bin', Buffer.from('x'))).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(storage.remove('/absolute.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    await expect(storage.read('nested\\\\escape.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+
   it('uses the configured customer-managed KMS key when provided', async () => {
     process.env.MEDIA_S3_SSE_KMS_KEY_ID = 'arn:aws:kms:us-east-1:123456789012:key/momentia';
     const storage = new S3MediaStorage();
