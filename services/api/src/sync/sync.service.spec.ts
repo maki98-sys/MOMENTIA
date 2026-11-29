@@ -625,6 +625,32 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO couple_journal_entries');
   });
 
+  it('rejects couple journal creation when the encryption key is not shared with both active members', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174057';
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-key-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:1}]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'couple.journal.create',state:'rejected',
+        error_code:'COUPLE_KEY_NOT_SHARED',
+        request_hash:require('node:crypto').createHash('sha256')
+          .update(JSON.stringify({payload:{ciphertext:'YQ==',encryptionVersion:1,keyVersion:1,nonce:'AAAAAAAAAAAAAAAA',spaceId},type:'couple.journal.create'})).digest('hex'),
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.create',payload:{
+      spaceId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1,
+    }}]})).resolves.toMatchObject({
+      accepted:0,rejected:1,
+      results:[{operationId,state:'rejected',errorCode:'COUPLE_KEY_NOT_SHARED',replayed:true}],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(5);
+    expect(clientQuery.mock.calls[4][0]).toContain('count(DISTINCT e.user_id)');
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO couple_journal_entries'))).toBe(false);
+    expect(query.mock.calls[0][0]).toContain('INSERT INTO sync_operation_receipts');
+  });
+
   it('updates only the author-owned encrypted couple journal entry', async () => {
     const spaceId='123e4567-e89b-42d3-a456-426614174047', entryId='123e4567-e89b-42d3-a456-426614174048';
     clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-update'}]})
