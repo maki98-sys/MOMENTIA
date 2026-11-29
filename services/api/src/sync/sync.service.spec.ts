@@ -799,4 +799,31 @@ describe('SyncService', () => {
     expect(transaction).toHaveBeenCalledTimes(7);
   });
 
+
+  it('rejects adding a suspended author post to a space timeline', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174071';
+    const postId='123e4567-e89b-42d3-a456-426614174072';
+    const payload={spaceId,postId,source:'post'};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{postId,source:'post',spaceId},type:'timeline.add'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-suspended-timeline'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{role:'member'}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'timeline.add',state:'rejected',
+        error_code:'POST_NOT_FOUND',request_hash:requestHash,
+      }]});
+
+    await expect(service.push('user-1',{operations:[{operationId,type:'timeline.add',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'POST_NOT_FOUND',replayed:true}],
+      });
+    expect(clientQuery.mock.calls[3][0]).toContain("JOIN users u ON u.id=p.author_id AND u.status='active'");
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO timeline_entries'))).toBe(false);
+  });
+
 });
