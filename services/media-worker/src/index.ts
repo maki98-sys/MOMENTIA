@@ -239,17 +239,17 @@ async function deliverJob(job: Job): Promise<void> {
   }
 }
 
-async function processDeletion(deletion: {id:string;storage_key:string;storage_provider:'local'|'s3'}): Promise<boolean> {
+async function processDeletion(deletion: {id:string;storage_key:string;storage_provider:'local'|'s3';attempts:number}): Promise<boolean> {
   try {
     storage = createMediaWorkerStorage(deletion.storage_provider);
     await storage.remove(deletion.storage_key);
     await api(`/internal/media-processing/deletions/${deletion.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:true,
+      workerId:WORKER_ID,attempts:deletion.attempts,success:true,
     });
     return true;
   } catch(error) {
     await api(`/internal/media-processing/deletions/${deletion.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:false,errorCode:error instanceof Error?error.name:'DELETE_FAILED',
+      workerId:WORKER_ID,attempts:deletion.attempts,success:false,errorCode:error instanceof Error?error.name:'DELETE_FAILED',
     });
     process.stderr.write(`deletion ${deletion.id} failed: ${String(error)}\\n`);
     return false;
@@ -307,7 +307,7 @@ async function tick(): Promise<void> {
     let accountDeletionFailures=0;
     try {
       for(let batch=0;batch<100;batch++) {
-        const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3'}>>('/internal/media-processing/deletions/claim','POST',{
+        const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3';attempts:number}>>('/internal/media-processing/deletions/claim','POST',{
           workerId:WORKER_ID,limit:100,ownerUserId:request.user_id,
         });
         if(!deletions?.length) break;

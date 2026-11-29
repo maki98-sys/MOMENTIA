@@ -219,6 +219,14 @@ describe('MediaProcessingService',()=>{
     expect(query.mock.calls[0][1]).toEqual([7,worker,ownerId]);
   });
 
+  it('rejects completion from a stale storage-deletion attempt',async()=>{
+    query.mockResolvedValueOnce({rows:[],rowCount:0});
+    await expect(service.completeDeletion(worker,deletionId,{attempts:1,success:true}))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(query.mock.calls[0][0]).toContain('AND attempts=$3');
+    expect(query.mock.calls[0][1]).toEqual([deletionId,worker,1,'completed',null]);
+  });
+
   it('claims and completes storage deletion tasks for the owning worker',async()=>{
     query.mockResolvedValueOnce({rows:[{id:deletionId,media_asset_id:assetId,storage_key:'original/key',storage_provider:'s3',attempts:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:deletionId,status:'completed',media_asset_id:assetId}],rowCount:1});
@@ -226,9 +234,9 @@ describe('MediaProcessingService',()=>{
     expect(query.mock.calls[0][0]).toContain('FOR UPDATE OF d SKIP LOCKED');
     expect(query.mock.calls[0][0]).toContain('d.attempts<d.max_attempts');
     expect(query.mock.calls[0][0]).toContain('d.dead_lettered_at IS NULL');
-    await expect(service.completeDeletion(worker,deletionId,{success:true}))
+    await expect(service.completeDeletion(worker,deletionId,{attempts:1,success:true}))
       .resolves.toMatchObject({id:deletionId,status:'completed'});
-    expect(query.mock.calls[1][1]).toEqual([deletionId,worker,'completed',null]);
+    expect(query.mock.calls[1][1]).toEqual([deletionId,worker,1,'completed',null]);
   });
 
 
@@ -237,7 +245,7 @@ describe('MediaProcessingService',()=>{
       rows:[{id:deletionId,status:'failed',media_asset_id:assetId,dead_lettered_at:'2026-11-22T00:00:00.000Z'}],
       rowCount:1,
     });
-    await expect(service.completeDeletion(worker,deletionId,{success:false,errorCode:'S3_UNAVAILABLE'}))
+    await expect(service.completeDeletion(worker,deletionId,{attempts:1,success:false,errorCode:'S3_UNAVAILABLE'}))
       .resolves.toMatchObject({id:deletionId,status:'failed',dead_lettered_at:expect.any(String)});
     expect(query.mock.calls[0][0]).toContain('attempts>=max_attempts');
     expect(query.mock.calls[0][0]).toContain('dead_lettered_at');
@@ -246,7 +254,7 @@ describe('MediaProcessingService',()=>{
 
   it('rejects completion by a worker that does not own the deletion task',async()=>{
     query.mockResolvedValueOnce({rows:[],rowCount:0});
-    await expect(service.completeDeletion(worker,deletionId,{success:true}))
+    await expect(service.completeDeletion(worker,deletionId,{attempts:1,success:true}))
       .rejects.toBeInstanceOf(NotFoundException);
   });
 });
