@@ -117,18 +117,10 @@ describe('SyncService', () => {
   });
 
   it('replays a successful push receipt for an identical idempotency key and payload', async () => {
-    clientQuery
-      .mockResolvedValueOnce({ rows: [] }) // advisory lock
-      .mockResolvedValueOnce({ rowCount: 0, rows: [] }) // receipt already exists
-      .mockResolvedValueOnce({ rowCount: 1, rows: [{
-        operation_type: 'post.create', state: 'succeeded', result: { postId: 'p1' },
-        error_code: null, request_hash: expect.any(String), created_at: new Date(),
-      }] });
-    // The service compares the persisted fingerprint; use a deterministic receipt row from a prior call.
+    // Match SyncService.canonicalJson: object keys are sorted recursively.
     const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
     const fingerprint = require('node:crypto').createHash('sha256')
-      .update(JSON.stringify({ type: 'post.create', payload: { body: 'same body' } })).digest('hex');
-    clientQuery.mockReset();
+      .update('{"payload":{"body":"same body"},"type":"post.create"}').digest('hex');
     clientQuery
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rowCount: 0, rows: [] })
