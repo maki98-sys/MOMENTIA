@@ -228,6 +228,7 @@ describe('AudioGateway', () => {
       signalJoinStarted();
     }));
     (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 3 });
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValueOnce(true);
     (audio.heartbeat as jest.Mock).mockResolvedValueOnce({ sessionId, heartbeatAt: 'now' });
     gateway.server = { to: jest.fn(() => ({ emit: jest.fn() })) } as any;
     const socket = {
@@ -261,6 +262,7 @@ describe('AudioGateway', () => {
       signalJoinStarted();
     }));
     (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 2 });
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValueOnce(true);
     (audio.leave as jest.Mock).mockResolvedValueOnce({ left: true });
     const emit = jest.fn();
     gateway.server = { to: jest.fn(() => ({ emit })), in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([]) })) } as any;
