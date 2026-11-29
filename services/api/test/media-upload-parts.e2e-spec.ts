@@ -784,4 +784,46 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
   });
 
 
+
+  it('rejects a stale storage deletion attempt after the lease is reclaimed by another worker', async () => {
+    await seedUpload();
+    const storageKey = `pending/${userId}/stale-deletion-attempt`;
+    await pool.query(
+      `INSERT INTO media_storage_deletions(
+         media_asset_id,storage_key,storage_provider,attempts,max_attempts,status
+       ) VALUES($1,$2,'local',0,12,'pending')`,
+      [assetId, storageKey],
+    );
+
+    const firstWorker = 'media-delete-worker-a';
+    const secondWorker = 'media-delete-worker-b';
+    const [firstAttempt] = await processing.claimDeletions(firstWorker, 1);
+    expect(firstAttempt).toMatchObject({ storage_key: storageKey, attempts: 1 });
+
+    await pool.query(
+      "UPDATE media_storage_deletions SET locked_at=now()-interval '10 minutes' WHERE id=$1",
+      [firstAttempt.id],
+    );
+    await expect(processing.releaseStaleLocks(60)).resolves.toMatchObject({ released: 1 });
+
+    const [secondAttempt] = await processing.claimDeletions(secondWorker, 1);
+    expect(secondAttempt).toMatchObject({ id: firstAttempt.id, attempts: 2 });
+
+    await expect(processing.completeDeletion(firstWorker, String(firstAttempt.id), {
+      attempts: Number(firstAttempt.attempts),
+      success: true,
+    })).rejects.toMatchObject({ status: 404 });
+
+    await expect(processing.completeDeletion(secondWorker, String(secondAttempt.id), {
+      attempts: Number(secondAttempt.attempts),
+      success: true,
+    })).resolves.toMatchObject({ status: 'completed' });
+
+    const persisted = await pool.query(
+      'SELECT status,attempts,locked_by FROM media_storage_deletions WHERE id=$1',
+      [firstAttempt.id],
+    );
+    expect(persisted.rows[0]).toEqual({ status: 'completed', attempts: 2, locked_by: null });
+  });
+
 });
