@@ -564,6 +564,32 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[4][0]).toContain('album.item_removed');
   });
 
+  it('rejects album-item removal by a non-contributor who is not a moderator', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174054';
+    const albumId='123e4567-e89b-42d3-a456-426614174055';
+    const itemId='123e4567-e89b-42d3-a456-426614174056';
+    const payload={spaceId,albumId,itemId};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({type:'album.item.remove',payload:{albumId,itemId,spaceId}})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-album-remove-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:itemId,added_by:'another-user',role:'member'}]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'album.item.remove',state:'rejected',
+        error_code:'ALBUM_ITEM_NOT_REMOVABLE',request_hash:requestHash,
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'album.item.remove',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'ALBUM_ITEM_NOT_REMOVABLE',replayed:true}],
+      });
+    expect(clientQuery).toHaveBeenCalledTimes(3);
+    expect(clientQuery.mock.calls[2][0]).toContain('FOR UPDATE OF i,sm,s');
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes("SET status='removed'"))).toBe(false);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('album.item_removed'))).toBe(false);
+  });
+
   it('sets an RSVP only for an active member of an active event', async () => {
     const spaceId='123e4567-e89b-42d3-a456-426614174042';
     const rsvp={id:'123e4567-e89b-42d3-a456-426614174043',space_id:spaceId,user_id:'user-1',response:'going',guest_count:2};
