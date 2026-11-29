@@ -89,7 +89,7 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
         const sockets = await this.server?.in(room(sessionId)).fetchSockets();
         for (const socket of sockets ?? []) {
           const userId = socket.data.userId;
-          if (typeof userId !== 'string' || !(await this.audio.isActiveParticipant(userId,sessionId))) {
+          if (typeof userId !== 'string' || !(await this.audio.isActiveParticipant(userId,sessionId,timeoutSeconds))) {
             await socket.leave(room(sessionId));
             socket.disconnect(true);
           }
