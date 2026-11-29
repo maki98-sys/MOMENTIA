@@ -303,10 +303,18 @@ export class PrivacyService {
         [request.user_id],
       );
       if (hostedSessions.rowCount) {
+        const hostedSessionIds = hostedSessions.rows.map((row: {id:string})=>row.id);
+        // End every participant presence before the session state changes make
+        // the ended sessions invisible to subsequent active-session queries.
+        await client.query(
+          `UPDATE audio_participants SET left_at=COALESCE(left_at,now())
+           WHERE session_id=ANY($1::uuid[]) AND left_at IS NULL`,
+          [hostedSessionIds],
+        );
         await client.query(
           `UPDATE audio_queue_items SET state='played'
            WHERE session_id=ANY($1::uuid[]) AND state IN ('queued','current')`,
-          [hostedSessions.rows.map((row: {id:string})=>row.id)],
+          [hostedSessionIds],
         );
       }
       await client.query(
@@ -390,33 +398,6 @@ export class PrivacyService {
         [request.user_id]);
       await client.query(
         `DELETE FROM couple_journal_entries WHERE author_id=$1`,[request.user_id]);
-      // Stop all Social Audio activity before the account becomes a non-authenticating tombstone.
-      // This also covers retained COUPLE spaces and sessions in spaces transferred to another owner.
-      const hostedAudio = await client.query(
-        `SELECT id FROM audio_sessions
-         WHERE host_user_id=$1 AND state IN ('created','playing','paused')
-         FOR UPDATE`,
-        [request.user_id],
-      );
-      if (hostedAudio.rowCount) {
-        const sessionIds = hostedAudio.rows.map((row: {id:string}) => row.id);
-        await client.query(
-          `UPDATE audio_participants SET left_at=COALESCE(left_at,now())
-           WHERE session_id=ANY($1::uuid[]) AND left_at IS NULL`,
-          [sessionIds],
-        );
-        await client.query(
-          `UPDATE audio_queue_items SET state='played'
-           WHERE session_id=ANY($1::uuid[]) AND state IN ('queued','current')`,
-          [sessionIds],
-        );
-        await client.query(
-          `UPDATE audio_sessions SET state='ended',playback_state='ended',position_ms=0,
-             current_item_id=NULL,server_version=server_version+1,updated_at=now()
-           WHERE id=ANY($1::uuid[])`,
-          [sessionIds],
-        );
-      }
       await client.query(
         `UPDATE audio_participants SET left_at=COALESCE(left_at,now())
          WHERE user_id=$1 AND left_at IS NULL`,
