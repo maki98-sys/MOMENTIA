@@ -126,6 +126,16 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     }
   }
 
+  async removeUserFromSession(userId: string, sessionId: string) {
+    const sockets = await this.server?.in(room(sessionId)).fetchSockets();
+    for (const socket of sockets ?? []) {
+      if (socket.data.userId === userId) {
+        await socket.leave(room(sessionId));
+        if (socket.data.sessionId === sessionId) delete socket.data.sessionId;
+      }
+    }
+  }
+
   async handleDisconnect(client: Socket) {
     const sessionId = client.data.sessionId;
     const userId = client.data.userId;
