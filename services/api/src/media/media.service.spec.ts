@@ -116,6 +116,30 @@ describe('MediaService',()=>{
    await rm(root,{recursive:true,force:true});
   }
  });
+ it('returns an idempotent result when the same upload part is submitted twice',async()=>{
+  const uploadId='123e4567-e89b-42d3-a456-426614174000';
+  const bytes=Buffer.from('same-part');
+  const checksum=createHash('sha256').update(bytes).digest('hex');
+  query.mockResolvedValueOnce({rowCount:1,rows:[{state:'uploading',size_bytes:100,storage_provider:'local'}]});
+  query.mockResolvedValueOnce({rowCount:1,rows:[{byte_size:bytes.length,checksum_sha256:checksum,storage_key:'parts/u/'+uploadId+'/0-'+checksum,storage_provider:'local'}]});
+  const put=jest.spyOn(service['storage'],'put');
+  await expect(service.receiveUploadPart('u',uploadId,0,bytes,checksum))
+   .resolves.toMatchObject({uploadId,partNumber:0,received:true,duplicate:true});
+  expect(put).not.toHaveBeenCalled();
+  put.mockRestore();
+ });
+ it('rejects a different payload for an already occupied upload part number',async()=>{
+  const uploadId='123e4567-e89b-42d3-a456-426614174000';
+  const bytes=Buffer.from('replacement-part');
+  const checksum=createHash('sha256').update(bytes).digest('hex');
+  query.mockResolvedValueOnce({rowCount:1,rows:[{state:'uploading',size_bytes:100,storage_provider:'local'}]});
+  query.mockResolvedValueOnce({rowCount:1,rows:[{byte_size:4,checksum_sha256:'0'.repeat(64),storage_key:'parts/u/'+uploadId+'/0-old',storage_provider:'local'}]});
+  const put=jest.spyOn(service['storage'],'put');
+  await expect(service.receiveUploadPart('u',uploadId,0,bytes,checksum))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(put).not.toHaveBeenCalled();
+  put.mockRestore();
+ });
  it('does not let another account upload a part into someone else\'s upload',async()=>{
   query.mockResolvedValueOnce({rowCount:0,rows:[]});
   const put=jest.spyOn(service['storage'],'put');
