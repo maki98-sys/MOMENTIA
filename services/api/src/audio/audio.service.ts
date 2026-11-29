@@ -234,13 +234,20 @@ export class AudioService {
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
-      const participation = await client.query(
-        `SELECT p.id,p.role,a.state
-         FROM audio_participants p
-         JOIN audio_sessions a ON a.id=p.session_id
+      const session = await client.query(
+        `SELECT a.id,a.state
+         FROM audio_sessions a
          JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$2 AND sm.state='active'
+         WHERE a.id=$1
+         FOR UPDATE OF a`,
+        [sessionId,userId],
+      );
+      if (!session.rowCount) throw new NotFoundException('Active audio participation not found.');
+      const participation = await client.query(
+        `SELECT p.id,p.role
+         FROM audio_participants p
          WHERE p.session_id=$1 AND p.user_id=$2 AND p.left_at IS NULL
-         FOR UPDATE OF p,a`,
+         FOR UPDATE OF p`,
         [sessionId,userId],
       );
       if (!participation.rowCount) throw new NotFoundException('Active audio participation not found.');
