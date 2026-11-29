@@ -548,4 +548,21 @@ describe('Sync snapshot authorization (PostgreSQL)', () => {
     }
   });
 
+
+  it('keeps snapshot sections immutable across continuation and preserves the session after rejection', async () => {
+    const first = await sync.snapshot(viewerId, { sections: ['profile'], limit: 1 });
+    expect(first.snapshotId).toBeTruthy();
+    await expect(sync.snapshot(viewerId, {
+      snapshotId: first.snapshotId,
+      sections: ['devices'],
+    })).rejects.toThrow('Snapshot sections cannot change during pagination.');
+
+    const continued = await sync.snapshot(viewerId, {
+      snapshotId: first.snapshotId,
+      sections: ['profile'],
+    });
+    expect(continued.sections).toEqual(['profile']);
+    expect(continued.snapshotId).toBe(first.snapshotId);
+  });
+
 });
