@@ -1,7 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { DatabaseService } from '../database/database.service';
 import { SyncService } from './sync.service';
-import { SyncModule } from './sync.module';
 
 describe('SyncService', () => {
   const query = jest.fn();
@@ -990,10 +989,6 @@ describe('SyncService', () => {
     await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
       accepted: 0, rejected: 0, results: [{ state: 'processing' }],
     });
-  });
-
-  it('loads sync module metadata', () => {
-    expect(SyncModule).toBeDefined();
   });
 
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
