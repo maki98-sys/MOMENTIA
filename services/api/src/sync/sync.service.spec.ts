@@ -930,6 +930,59 @@ describe('SyncService', () => {
     ]));
   });
 
+  it('replays rejected receipts and expires stale processing receipts', async () => {
+    const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
+    const fingerprint = require('node:crypto').createHash('sha256')
+      .update('{"payload":{"body":"same body"},"type":"post.create"}').digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'rejected', error_code: 'DOMAIN_VALIDATION_FAILED',
+        request_hash: fingerprint, created_at: new Date(),
+      }] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      rejected: 1, results: [{ state: 'rejected', errorCode: 'DOMAIN_VALIDATION_FAILED', replayed: true }],
+    });
+
+    clientQuery.mockReset();
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'processing', error_code: null,
+        request_hash: fingerprint, created_at: new Date(Date.now() - 11 * 60 * 1000),
+      }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      rejected: 1, results: [{ state: 'rejected', errorCode: 'SYNC_OPERATION_INTERRUPTED', replayed: true }],
+    });
+    expect(clientQuery.mock.calls[3][0]).toContain("SET state='rejected'");
+  });
+
+  it('keeps a fresh processing receipt in processing state', async () => {
+    const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
+    const fingerprint = require('node:crypto').createHash('sha256')
+      .update('{"payload":{"body":"same body"},"type":"post.create"}').digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'processing', error_code: null,
+        request_hash: fingerprint, created_at: new Date(),
+      }] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      accepted: 0, rejected: 0, results: [{ state: 'processing' }],
+    });
+  });
+
+  it('loads sync module metadata', () => {
+    jest.isolateModules(() => {
+      const { SyncModule } = require('./sync.module');
+      expect(SyncModule).toBeDefined();
+    });
+  });
+
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
     const snapshotId='123e4567-e89b-42d3-a456-426614174076';
     const createdAt=new Date('2026-11-29T06:00:00.000Z');
