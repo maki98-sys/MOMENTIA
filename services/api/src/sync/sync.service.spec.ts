@@ -455,4 +455,39 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[4][0]).toContain('DELETE FROM content_reactions');
     expect(clientQuery.mock.calls[4][1]).toEqual(['post', postId, 'user-1']);
   });
+
+
+  it('updates only the actor-owned visible comment after checking post and comment visibility', async () => {
+    const commentId = '123e4567-e89b-42d3-a456-426614174020';
+    const postId = '123e4567-e89b-42d3-a456-426614174021';
+    const updated = {
+      id: commentId, post_id: postId, author_id: 'user-1',
+      body: 'edited text', status: 'visible', created_at: new Date(0),
+    };
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-update' }] }) // receipt
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        id: postId, author_id: 'author-1', space_id: null,
+        audience: 'public', status: 'published', comment_id: commentId,
+      }] }) // comment target and parent post
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ '?column?': 1 }] }) // post visibility
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ '?column?': 1 }] }) // comment author/block visibility
+      .mockResolvedValueOnce({ rowCount: 1, rows: [updated] }) // owned comment update
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }); // receipt completion
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'comment.update', payload: { commentId, body: ' edited text ' },
+    }] })).resolves.toMatchObject({
+      accepted: 1, rejected: 0,
+      results: [{ operationId, state: 'succeeded', result: {
+        entityType: 'comment', id: commentId, body: 'edited text',
+      } }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(7);
+    expect(clientQuery.mock.calls[5][0]).toContain('UPDATE post_comments SET body=$3');
+    expect(clientQuery.mock.calls[5][0]).toContain('author_id=$2 AND status=\'visible\'');
+    expect(clientQuery.mock.calls[5][1]).toEqual([commentId, 'user-1', 'edited text']);
+    expect(clientQuery.mock.calls[6][0]).toContain("SET state='succeeded'");
+  });
 });
