@@ -623,8 +623,6 @@ export class SyncService {
     let continuationSnapshotId: string | null = null;
     let continuationCursor: string | null = null;
     let continuationCreatedAt: unknown = null;
-    let frozenData: Record<string, unknown[]> | null = null;
-    let frozenCursor: string | null = null;
     if (snapshotId) {
       const saved = await client.query(
         `SELECT sections,cursor,created_at FROM sync_snapshot_sessions
@@ -670,8 +668,8 @@ export class SyncService {
     const cursor = await client.query(
       `SELECT COALESCE(MAX(sequence_id),0)::text AS cursor FROM sync_change_log WHERE user_id=$1`, [userId]);
     const nextOffsets: Record<string, number> = {};
-    const data: Record<string, unknown[]> = frozenData ?? {};
-    const has = (section: string) => !frozenData && requested.includes(section);
+    const data: Record<string, unknown[]> = {};
+    const has = (section: string) => requested.includes(section);
 
     if (has('spaces')) {
       const r = await client.query(
@@ -897,10 +895,9 @@ export class SyncService {
          ORDER BY e.space_id,e.key_version DESC`, [userId]);
       data.coupleKeyEnvelopes = r.rows;
     }
-    let cursorValue: string | null = frozenCursor;
+    let cursorValue: string | null = null;
     let snapshotAt: unknown = null;
     let activeSnapshotId: string | null = snapshotId ?? null;
-    if (!frozenData) {
       const totalRows = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
       if (totalRows > 25000 || Buffer.byteLength(JSON.stringify(data)) > 24 * 1024 * 1024) throw new BadRequestException('Snapshot exceeds the maximum materialized size; request fewer sections.');
       cursorValue = continuationCursor ?? String(cursor.rows[0].cursor);
@@ -928,12 +925,6 @@ export class SyncService {
         `DELETE FROM sync_snapshot_sessions WHERE user_id=$1 AND id=ANY($2::uuid[])`,
         [userId,excess.rows.map(row => row.id)],
       );
-    } else {
-      snapshotAt = (await client.query(
-        `SELECT created_at FROM sync_snapshot_sessions WHERE id=$1 AND user_id=$2`,
-        [snapshotId,userId],
-      )).rows[0]?.created_at ?? null;
-    }
     for (const section of requested) {
       const rows = data[section] ?? [];
       const offset = offsets[section] ?? 0;
