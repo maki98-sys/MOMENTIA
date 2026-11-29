@@ -196,7 +196,12 @@ describe('AudioGateway', () => {
   it('serializes a leave received while the same socket is still joining', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     let finishJoin!: () => void;
-    (audio.join as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => { finishJoin = resolve; }));
+    let signalJoinStarted!: () => void;
+    const joinStarted = new Promise<void>(resolve => { signalJoinStarted = resolve; });
+    (audio.join as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => {
+      finishJoin = resolve;
+      signalJoinStarted();
+    }));
     (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 2 });
     (audio.leave as jest.Mock).mockResolvedValueOnce({ left: true });
     const emit = jest.fn();
@@ -210,7 +215,7 @@ describe('AudioGateway', () => {
 
     const joining = gateway.join(socket, { sessionId });
     const leaving = gateway.leave(socket);
-    await Promise.resolve();
+    await joinStarted;
     expect(audio.leave).not.toHaveBeenCalled();
 
     finishJoin();
