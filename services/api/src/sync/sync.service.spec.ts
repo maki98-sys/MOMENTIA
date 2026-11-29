@@ -394,4 +394,65 @@ describe('SyncService', () => {
     expect(clientQuery).toHaveBeenCalledTimes(4);
     expect(clientQuery.mock.calls.some(call => String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
   });
+
+
+  it('sets a reaction only after confirming access to the target post and stores the result', async () => {
+    const postId = '123e4567-e89b-42d3-a456-426614174020';
+    const reaction = {
+      id: '123e4567-e89b-42d3-a456-426614174021',
+      target_type: 'post', target_id: postId, user_id: 'user-1',
+      reaction_type: 'love', created_at: new Date(0),
+    };
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-reaction' }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        id: postId, author_id: 'author-1', space_id: null,
+        audience: 'public', status: 'published', comment_id: null,
+      }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ '?column?': 1 }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [reaction] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'reaction.set',
+      payload: { targetType: 'post', targetId: postId, reactionType: 'love' },
+    }] })).resolves.toMatchObject({
+      accepted: 1, rejected: 0,
+      results: [{ operationId, state: 'succeeded', result: {
+        entityType: 'reaction', id: reaction.id, reaction_type: 'love',
+      } }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(6);
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO content_reactions');
+    expect(clientQuery.mock.calls[4][0]).toContain('ON CONFLICT');
+    expect(clientQuery.mock.calls[5][0]).toContain("SET state='succeeded'");
+  });
+
+  it('removes only the authenticated actor reaction after target visibility is verified', async () => {
+    const postId = '123e4567-e89b-42d3-a456-426614174022';
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-remove-reaction' }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        id: postId, author_id: 'author-1', space_id: null,
+        audience: 'public', status: 'published', comment_id: null,
+      }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ '?column?': 1 }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }) // delete own reaction
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }); // successful receipt
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'reaction.remove',
+      payload: { targetType: 'post', targetId: postId },
+    }] })).resolves.toMatchObject({
+      accepted: 1, rejected: 0,
+      results: [{ operationId, state: 'succeeded', result: {
+        entityType: 'reaction', targetType: 'post', targetId: postId, removed: true,
+      } }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(6);
+    expect(clientQuery.mock.calls[4][0]).toContain('DELETE FROM content_reactions');
+    expect(clientQuery.mock.calls[4][1]).toEqual(['post', postId, 'user-1']);
+  });
 });
