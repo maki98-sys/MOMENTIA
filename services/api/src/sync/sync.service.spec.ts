@@ -887,4 +887,42 @@ describe('SyncService', () => {
     }
   });
 
+
+  it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
+    const snapshotId='123e4567-e89b-42d3-a456-426614174076';
+    const createdAt=new Date('2026-11-29T06:00:00.000Z');
+    clientQuery
+      .mockResolvedValueOnce({rows:[]}) // isolation
+      .mockResolvedValueOnce({rows:[]}) // shared authorization lock
+      .mockResolvedValueOnce({rows:[]}) // user lock
+      .mockResolvedValueOnce({rows:[]}) // expired session cleanup
+      .mockResolvedValueOnce({rows:[{cursor:'10'}]}) // initial watermark
+      .mockResolvedValueOnce({rows:[{id:snapshotId,created_at:createdAt}]}) // create session
+      .mockResolvedValueOnce({rows:[]}); // session cap
+    const first=await service.snapshot('user-1',{sections:[]});
+    expect(first.cursor).toBe('10');
+    expect(first.snapshotAt).toEqual(createdAt);
+
+    clientQuery.mockReset();
+    clientQuery
+      .mockResolvedValueOnce({rows:[]}) // isolation
+      .mockResolvedValueOnce({rows:[]}) // shared authorization lock
+      .mockResolvedValueOnce({rows:[]}) // user lock
+      .mockResolvedValueOnce({rows:[]}) // expired session cleanup
+      .mockResolvedValueOnce({rows:[{sections:[],cursor:'10',created_at:createdAt}]}) // saved session
+      .mockResolvedValueOnce({rows:[]}) // consume prior session
+      .mockResolvedValueOnce({rows:[{cursor:'25'}]}) // newer changes exist
+      .mockResolvedValueOnce({rows:[{id:snapshotId,created_at:createdAt}]}) // recreate same session
+      .mockResolvedValueOnce({rows:[]}) // session cap
+      .mockResolvedValueOnce({rows:[{created_at:createdAt}]}); // stable timestamp read
+
+    const next=await service.snapshot('user-1',{snapshotId,sections:[]});
+    expect(next.cursor).toBe('10');
+    expect(next.snapshotAt).toEqual(createdAt);
+    expect(clientQuery.mock.calls[7][0]).toContain('expires_at,created_at');
+    expect(clientQuery.mock.calls[7][1]).toEqual([
+      snapshotId,'user-1',[],JSON.stringify({}),'10',createdAt,
+    ]);
+  });
+
 });
