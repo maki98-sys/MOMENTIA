@@ -178,6 +178,36 @@ describe('MediaProcessingService',()=>{
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
 
+  it('queues expired multipart objects for deletion and removes their part records',async()=>{
+    const uploadId='44444444-4444-4444-8444-444444444444';
+    const partKey='parts/u/'+uploadId+'/0-checksum';
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{id:'deletion-original',media_asset_id:assetId,storage_key:'original/key',storage_provider:'local'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:uploadId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{upload_id:uploadId,storage_key:partKey,storage_provider:'local',media_asset_id:assetId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.cleanupExpiredUploads(25)).resolves.toMatchObject({
+      expired:1,removedParts:1,storageDeletions:[{id:'deletion-original',storage_key:'original/key'}],
+    });
+    expect(clientQuery.mock.calls[2][0]).toContain("state='cancelled'");
+    expect(clientQuery.mock.calls[3][0]).toContain('media_upload_parts');
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO media_storage_deletions');
+    expect(clientQuery.mock.calls[4][1][0]).toContain(partKey);
+    expect(clientQuery.mock.calls[5][0]).toContain('DELETE FROM media_upload_parts');
+    expect(clientQuery.mock.calls[5][1]).toEqual([[uploadId]]);
+  });
+
+  it('limits deletion claims to the requested media owner',async()=>{
+    const ownerId='55555555-5555-4555-8555-555555555555';
+    query.mockResolvedValueOnce({rows:[{id:deletionId,media_asset_id:assetId,storage_key:'owned/key',storage_provider:'local',attempts:1}],rowCount:1});
+    await expect(service.claimDeletions(worker,7,ownerId)).resolves.toHaveLength(1);
+    expect(query.mock.calls[0][0]).toContain('a.owner_id=$3');
+    expect(query.mock.calls[0][1]).toEqual([7,worker,ownerId]);
+  });
+
   it('claims and completes storage deletion tasks for the owning worker',async()=>{
     query.mockResolvedValueOnce({rows:[{id:deletionId,media_asset_id:assetId,storage_key:'original/key',storage_provider:'s3',attempts:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:deletionId,status:'completed',media_asset_id:assetId}],rowCount:1});
