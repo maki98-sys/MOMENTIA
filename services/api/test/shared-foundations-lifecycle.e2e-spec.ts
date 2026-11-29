@@ -304,4 +304,46 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       .rejects.toThrow('Pending join request not found.');
   });
 
+
+  it('transfers ownership safely and enforces owner and member leave rules', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+    await invitations.accept(inviteeId, invitation.token);
+
+    await expect(memberships.leave(ownerId, spaceId))
+      .rejects.toThrow('Owner transfer is required before leaving, or membership is inactive.');
+
+    const transfer = await memberships.transferOwnership(ownerId, spaceId, inviteeId);
+    expect(transfer).toEqual({ spaceId, previousOwnerId: ownerId, ownerId: inviteeId });
+
+    const roles = await pool.query(
+      'SELECT user_id, role, state FROM space_memberships WHERE space_id=$1 ORDER BY user_id',
+      [spaceId],
+    );
+    expect(roles.rows).toHaveLength(2);
+    expect(roles.rows.find((row: { user_id: string }) => row.user_id === ownerId))
+      .toMatchObject({ role: 'admin', state: 'active' });
+    expect(roles.rows.find((row: { user_id: string }) => row.user_id === inviteeId))
+      .toMatchObject({ role: 'owner', state: 'active' });
+
+    await expect(memberships.leave(inviteeId, spaceId))
+      .rejects.toThrow('Owner transfer is required before leaving, or membership is inactive.');
+
+    expect(await memberships.leave(ownerId, spaceId))
+      .toMatchObject({ user_id: ownerId, state: 'left' });
+    await expect(spaces.getMine(ownerId, spaceId)).rejects.toThrow('Space was not found.');
+    expect(await spaces.getMine(inviteeId, spaceId)).toMatchObject({ id: spaceId, role: 'owner' });
+  });
+
+  it('rejects invitation roles that could grant elevated privileges', async () => {
+    expect(() => invitations.validateCreateInput({ role: 'admin' }))
+      .toThrow('Invitations can only grant member or guest access.');
+    expect(() => invitations.validateCreateInput({ role: 'owner' }))
+      .toThrow('Invitations can only grant member or guest access.');
+  });
+
 });
