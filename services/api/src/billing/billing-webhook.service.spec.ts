@@ -332,7 +332,8 @@ describe('BillingWebhookService',()=>{
       .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
     query.mockResolvedValueOnce({ rows: [{ processing_status: 'processed' }], rowCount: 1 });
     await expect(service.processBatch()).resolves.toMatchObject({ processed: 1, failed: 0 });
-    expect(applyQuery.mock.calls[3][1][9]).toBeNull();
+    const insert = applyQuery.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO user_subscriptions'));
+    expect(insert[1][9]).toBeNull();
 
     query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     await expect(service.recoverStale()).resolves.toEqual({ recovered: 0 });
