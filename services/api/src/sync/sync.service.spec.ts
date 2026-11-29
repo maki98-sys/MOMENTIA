@@ -888,6 +888,109 @@ describe('SyncService', () => {
   });
 
 
+  it('materializes all sixteen snapshot sections through their authorized queries', async () => {
+    const sections = [
+      'profile','relationships','blocks','spaces','posts','comments','reactions','timeline',
+      'albums','notifications','notificationPreferences','devices','rsvps','coupleJournal',
+      'coupleKeyEnvelopes','media',
+    ];
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT COALESCE(MAX(sequence_id)')) return { rows: [{ cursor: '42' }] };
+      if (sql.includes('INSERT INTO sync_snapshot_sessions')) return { rows: [{
+        id: '123e4567-e89b-42d3-a456-426614174099', created_at: new Date(0),
+      }] };
+      if (sql.includes('ORDER BY created_at DESC OFFSET 1')) return { rowCount: 1, rows: [{ id: '123e4567-e89b-42d3-a456-426614174098' }] };
+      return { rowCount: 0, rows: [] };
+    });
+
+    const result = await service.snapshot('user-1', { sections });
+
+    expect(result.sections).toEqual(sections);
+    expect(result.data).toEqual(Object.fromEntries(sections.map(section => [section, []])));
+    expect(result).toMatchObject({ cursor: '42', hasMore: false, nextOffsets: {} });
+    expect(clientQuery).toHaveBeenCalledTimes(24);
+    const sectionQueries = clientQuery.mock.calls.slice(5, 21);
+    expect(sectionQueries).toHaveLength(16);
+    expect(sectionQueries.map(([sql]) => String(sql))).toEqual(expect.arrayContaining([
+      expect.stringContaining('user_profiles'),
+      expect.stringContaining('FROM user_relationships'),
+      expect.stringContaining('FROM user_blocks'),
+      expect.stringContaining('spaces s'),
+      expect.stringContaining('FROM posts'),
+      expect.stringContaining('FROM post_comments'),
+      expect.stringContaining('FROM content_reactions'),
+      expect.stringContaining('FROM timeline_entries'),
+      expect.stringContaining('FROM space_albums'),
+      expect.stringContaining('FROM notifications'),
+      expect.stringContaining('FROM notification_preferences'),
+      expect.stringContaining('FROM devices'),
+      expect.stringContaining('FROM event_rsvps'),
+      expect.stringContaining('FROM couple_journal_entries'),
+      expect.stringContaining('FROM couple_space_key_envelopes'),
+      expect.stringContaining('FROM media_assets'),
+    ]));
+  });
+
+  it('replays rejected receipts and expires stale processing receipts', async () => {
+    const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
+    const fingerprint = require('node:crypto').createHash('sha256')
+      .update('{"payload":{"body":"same body"},"type":"post.create"}').digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'rejected', error_code: 'DOMAIN_VALIDATION_FAILED',
+        request_hash: fingerprint, created_at: new Date(),
+      }] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      rejected: 1, results: [{ state: 'rejected', errorCode: 'DOMAIN_VALIDATION_FAILED', replayed: true }],
+    });
+
+    clientQuery.mockReset();
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'processing', error_code: null,
+        request_hash: fingerprint, created_at: new Date(Date.now() - 11 * 60 * 1000),
+      }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      rejected: 1, results: [{ state: 'rejected', errorCode: 'SYNC_OPERATION_INTERRUPTED', replayed: true }],
+    });
+    expect(clientQuery.mock.calls[3][0]).toContain("SET state='rejected'");
+  });
+
+  it('does not allow snapshot sections to change during pagination', async () => {
+    const snapshotId = '123e4567-e89b-42d3-a456-426614174097';
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // isolation
+      .mockResolvedValueOnce({ rows: [] }) // shared authorization lock
+      .mockResolvedValueOnce({ rows: [] }) // user lock
+      .mockResolvedValueOnce({ rows: [] }) // expired session cleanup
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        sections: ['profile'], cursor: '8', created_at: new Date(0),
+      }] }); // saved snapshot
+    await expect(service.snapshot('user-1', { snapshotId, sections: ['posts'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('keeps a fresh processing receipt in processing state', async () => {
+    const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
+    const fingerprint = require('node:crypto').createHash('sha256')
+      .update('{"payload":{"body":"same body"},"type":"post.create"}').digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: operation.type, state: 'processing', error_code: null,
+        request_hash: fingerprint, created_at: new Date(),
+      }] });
+    await expect(service.push('user-1', { operations: [operation] })).resolves.toMatchObject({
+      accepted: 0, rejected: 0, results: [{ state: 'processing' }],
+    });
+  });
+
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
     const snapshotId='123e4567-e89b-42d3-a456-426614174076';
     const createdAt=new Date('2026-11-29T06:00:00.000Z');
