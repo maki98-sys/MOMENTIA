@@ -112,10 +112,12 @@ describe('PrivacyService',()=>{
   });
 
   it('completes a purge only after all media and storage tasks are cleared',async()=>{
+    const hostedAudioSessionId='33333333-3333-4333-8333-333333333333';
     const clientQuery=jest.fn().mockImplementation(async(sql:string)=>{
       if(sql.includes('SELECT id,user_id,processing_attempts')) return {rows:[{id:requestId,user_id:userId,processing_attempts:3}],rowCount:1};
       if(sql.includes('SELECT count(*)::int total')) return {rows:[{total:0}],rowCount:1};
       if(sql.includes('SELECT id,type,status FROM spaces')) return {rows:[],rowCount:0};
+      if(sql.includes('UPDATE audio_sessions') && sql.includes('RETURNING id')) return {rows:[{id:hostedAudioSessionId}],rowCount:1};
       if(sql.includes('RETURNING id,status,completed_at')) return {rows:[{id:requestId,status:'completed',completed_at:new Date()}],rowCount:1};
       return {rows:[],rowCount:0};
     });
@@ -124,6 +126,9 @@ describe('PrivacyService',()=>{
       .resolves.toMatchObject({id:requestId,status:'completed'});
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('DELETE FROM sync_snapshot_sessions'))).toBe(true);
+    const participantCleanup=clientQuery.mock.calls.find(call=>String(call[0]).includes('UPDATE audio_participants') && String(call[0]).includes('session_id=ANY'));
+    expect(participantCleanup).toBeDefined();
+    expect(participantCleanup?.[1]).toEqual([[hostedAudioSessionId]]);
     expect(clientQuery.mock.calls[clientQuery.mock.calls.length-1][0]).toContain('account.deletion_completed');
     expect(clientQuery.mock.calls.length).toBeGreaterThan(30);
   });
