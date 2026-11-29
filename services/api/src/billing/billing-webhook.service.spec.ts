@@ -1,7 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { BillingWebhookService } from './billing-webhook.service';
-import { BillingModule } from './billing.module';
 
 describe('BillingWebhookService',()=>{
   const query=jest.fn();
@@ -345,8 +344,11 @@ describe('BillingWebhookService',()=>{
   });
 
 
-  it('loads the billing dependency module', () => {
+  it('loads the billing dependency module without initializing the OIDC runtime', () => {
+    jest.doMock('../auth/oidc-bearer.guard', () => ({ OidcBearerGuard: class OidcBearerGuard {} }));
+    const { BillingModule } = require('./billing.module');
     expect(BillingModule).toBeDefined();
+    jest.dontMock('../auth/oidc-bearer.guard');
   });
 
   it('covers default claim size and the active cancellation fallback', async () => {
