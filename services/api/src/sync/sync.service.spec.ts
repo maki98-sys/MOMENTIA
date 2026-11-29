@@ -1115,4 +1115,34 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
   });
 
+
+  it.each([
+    ['missing receipt',undefined,'rejected','IDEMPOTENCY_KEY_REUSED'],
+    ['mismatched receipt',{operation_type:'comment.create',state:'rejected',error_code:'OLD_ERROR',request_hash:'different'},'rejected','IDEMPOTENCY_KEY_REUSED'],
+    ['persisted success',{operation_type:'post.create',state:'succeeded',result:{id:'persisted-post'},request_hash:null},'succeeded',undefined],
+    ['persisted processing',{operation_type:'post.create',state:'processing',request_hash:null},'processing',undefined],
+  ])('reconciles a failed transaction against a %s receipt', async (_label,row,state,errorCode) => {
+    const payload={body:'transaction failed'};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{body:'transaction failed'},type:'post.create'})).digest('hex');
+    transaction.mockRejectedValueOnce(new Error('TRANSACTION_ABORTED'));
+    query
+      .mockResolvedValueOnce({rowCount:1,rows:[]}) // persist fallback rejection receipt
+      .mockResolvedValueOnce({rowCount:row?1:0,rows:row?[{
+        ...row,
+        operation_type:row.operation_type ?? 'post.create',
+        request_hash:row.request_hash ?? requestHash,
+      }]:[]});
+    const expected = state==='succeeded'
+      ? {accepted:1,rejected:0,results:[{operationId,state:'succeeded',result:{id:'persisted-post'},replayed:true}]}
+      : state==='processing'
+        ? {accepted:0,rejected:0,results:[{operationId,state:'processing'}]}
+        : {accepted:0,rejected:1,results:[{operationId,state:'rejected',errorCode,replayed:undefined}]};
+    await expect(service.push('user-1',{operations:[{operationId,type:'post.create',payload}]}))
+      .resolves.toMatchObject(expected);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0]).toContain('ON CONFLICT(user_id,operation_id) DO NOTHING');
+    expect(query.mock.calls[1][0]).toContain('SELECT operation_type,state,result,error_code,request_hash');
+  });
+
 });
