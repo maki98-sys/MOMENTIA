@@ -733,4 +733,57 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('space_audit_events'))).toBe(false);
   });
 
+  it('rejects updating an encrypted couple journal entry owned by another member', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174062';
+    const entryId='123e4567-e89b-42d3-a456-426614174063';
+    const payload={spaceId,entryId,ciphertext:'Yg==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{ciphertext:'Yg==',encryptionVersion:1,entryId,keyVersion:1,nonce:'AAAAAAAAAAAAAAAA',spaceId},type:'couple.journal.update'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-update-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'couple.journal.update',state:'rejected',
+        error_code:'JOURNAL_ENTRY_NOT_OWNED',request_hash:requestHash,
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.update',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'JOURNAL_ENTRY_NOT_OWNED',replayed:true}],
+      });
+    expect(clientQuery.mock.calls[5][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[5][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
+    expect(query.mock.calls[0][0]).toContain("VALUES($1,$2,$3,$4,'rejected',$5,now())");
+  });
+
+  it('rejects deleting an encrypted couple journal entry owned by another member', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174064';
+    const entryId='123e4567-e89b-42d3-a456-426614174065';
+    const payload={spaceId,entryId};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{entryId,spaceId},type:'couple.journal.remove'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-remove-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'couple.journal.remove',state:'rejected',
+        error_code:'JOURNAL_ENTRY_NOT_OWNED',request_hash:requestHash,
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.remove',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'JOURNAL_ENTRY_NOT_OWNED',replayed:true}],
+      });
+    expect(clientQuery.mock.calls[3][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[3][0]).toContain('deleted_at IS NULL');
+    expect(clientQuery.mock.calls[3][1]).toEqual([entryId,spaceId,'user-1']);
+    expect(query.mock.calls[0][0]).toContain("VALUES($1,$2,$3,$4,'rejected',$5,now())");
+  });
+
 });
