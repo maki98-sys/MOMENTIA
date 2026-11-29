@@ -46,15 +46,17 @@ describe('SocialService',()=>{
   expect(clientQuery).toHaveBeenCalledTimes(2);
   expect(clientQuery.mock.calls[1][0]).toContain('SELECT 1 FROM posts');
  });
- it('authorizes visibility before deleting a reaction',async()=>{
+ it('authorizes visibility and interaction before deleting a reaction',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rowCount:0,rows:[]})
    .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{audience:'space',space_id:'s1',role:'member'}]})
    .mockResolvedValueOnce({rowCount:1,rows:[]});
   transaction.mockImplementationOnce(async(fn:any)=>fn({query:clientQuery}));
   await expect(service.removeReaction('u1','visible-post')).resolves.toEqual({removed:true});
-  expect(clientQuery).toHaveBeenCalledTimes(3);
-  expect(clientQuery.mock.calls[2][0]).toContain('DELETE FROM content_reactions');
+  expect(clientQuery).toHaveBeenCalledTimes(4);
+  expect(clientQuery.mock.calls[2][0]).toContain('space_memberships');
+  expect(clientQuery.mock.calls[3][0]).toContain('DELETE FROM content_reactions');
  });
  it('returns comments even when the author has no profile row',async()=>{
   const clientQuery=jest.fn()
