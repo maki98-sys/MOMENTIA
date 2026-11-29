@@ -9,6 +9,8 @@ import { MediaService } from '../src/media/media.service';
 import { MediaProcessingService } from '../src/media/media-processing.service';
 import { MediaStorage } from '../src/media/media-storage.service';
 import { SocialService } from '../src/social/social.service';
+import { SpacesService } from '../src/spaces/spaces.service';
+import { AlbumsService } from '../src/albums/albums.service';
 
 describe('Media resumable upload PostgreSQL lifecycle', () => {
   let pool: Pool;
@@ -16,6 +18,9 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
   let service: MediaService;
   let processing: MediaProcessingService;
   let social: SocialService;
+  let spaces: SpacesService;
+  let albums: AlbumsService;
+  let createdSpaceIds: string[] = [];
   let userId: string;
   let otherUserId: string;
   let assetId: string;
@@ -75,6 +80,35 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     );
   }
 
+
+  async function seedAlbum(visibility: 'members' | 'admins' = 'members') {
+    // Album authorization scenarios need their own users and media asset.
+    await seedUpload();
+    const input = spaces.validateCreateInput({
+      type: 'EVENT',
+      name: 'Media authorization E2E',
+      visibility: 'private',
+      timezone: 'America/Guayaquil',
+    });
+    const created = await spaces.create(userId, input) as unknown as { id: string };
+    const spaceId = created.id;
+    createdSpaceIds.push(spaceId);
+    await pool.query(
+      "INSERT INTO space_memberships(space_id,user_id,role,state,joined_at) VALUES($1,$2,'member','active',now())",
+      [spaceId, otherUserId],
+    );
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+    const album = await albums.create(userId, spaceId, {
+      name: 'Shared album',
+      visibility,
+    });
+    await albums.addItem(userId, spaceId, String(album.id), { mediaAssetId: assetId });
+    return { spaceId, albumId: String(album.id) };
+  }
+
   beforeAll(() => {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for media E2E tests.');
     pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 4 });
@@ -82,15 +116,18 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     service = new MediaService(database, storage);
     processing = new MediaProcessingService(database);
     social = new SocialService(database);
+    spaces = new SpacesService(database);
+    albums = new AlbumsService(database);
   });
 
-  beforeEach(() => { objects.clear(); jest.clearAllMocks(); });
+  beforeEach(() => { objects.clear(); jest.clearAllMocks(); createdSpaceIds = []; });
 
   afterEach(async () => {
     if (!userId) return;
     await pool.query('DELETE FROM user_blocks WHERE blocker_id=ANY($1::uuid[]) OR blocked_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM user_relationships WHERE requester_id=ANY($1::uuid[]) OR target_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM posts WHERE media_asset_id=$1', [assetId]);
+    if (createdSpaceIds.length) await pool.query('DELETE FROM spaces WHERE id=ANY($1::uuid[])', [createdSpaceIds]);
     await pool.query('DELETE FROM storage_usage_events WHERE user_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM media_assets WHERE owner_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[userId, otherUserId]]);
@@ -633,6 +670,58 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     });
 
     await social.block(otherUserId, userId);
+
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+
+  it('allows an active space member to resolve album media and revokes access after membership removal', async () => {
+    const { spaceId, albumId } = await seedAlbum('members');
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      mimeType: 'image/jpeg',
+    });
+    await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({
+      items: [expect.objectContaining({ media_asset_id: assetId })],
+    });
+
+    await pool.query(
+      "UPDATE space_memberships SET state='removed',left_at=now() WHERE space_id=$1 AND user_id=$2",
+      [spaceId, otherUserId],
+    );
+
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(albums.listItems(otherUserId, spaceId, albumId))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('enforces admins-only album visibility when resolving media content', async () => {
+    const { spaceId, albumId } = await seedAlbum('admins');
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(albums.listItems(otherUserId, spaceId, albumId))
+      .rejects.toMatchObject({ status: 404 });
+
+    await pool.query(
+      "UPDATE space_memberships SET role='admin' WHERE space_id=$1 AND user_id=$2",
+      [spaceId, otherUserId],
+    );
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      mimeType: 'image/jpeg',
+    });
+    await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({
+      items: [expect.objectContaining({ media_asset_id: assetId })],
+    });
+  });
+
+  it('revokes album media access when its containing space is closed', async () => {
+    const { spaceId } = await seedAlbum('members');
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      mimeType: 'image/jpeg',
+    });
+
+    await spaces.changeLifecycle(userId, spaceId, 'close');
 
     await expect(service.getAssetContent(otherUserId, assetId, 'original'))
       .rejects.toMatchObject({ status: 404 });
