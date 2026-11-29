@@ -635,8 +635,7 @@ describe('MediaService asset read contracts',()=>{
   await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
   expect(query).toHaveBeenCalledTimes(1);
  });
-});
-));
+});));
    expect(await readFile(join(root,storedKey))).toEqual(bytes);
    putFile.mockRestore();
   } finally {
@@ -1180,8 +1179,7 @@ describe('MediaService asset read contracts',()=>{
   await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
   expect(query).toHaveBeenCalledTimes(1);
  });
-});
-)),'local');
+});)),'local');
   put.mockRestore();remove.mockRestore();
  });
 
@@ -1299,8 +1297,7 @@ describe('MediaService asset read contracts',()=>{
   await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
   expect(query).toHaveBeenCalledTimes(1);
  });
-});
-));
+});));
    expect(await readFile(join(root,storedKey))).toEqual(bytes);
    putFile.mockRestore();
   } finally {
