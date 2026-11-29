@@ -678,4 +678,59 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('subscription_plans'))).toBe(false);
   });
 
+  it('rejects couple journal writes when the couple space is inactive or the actor membership was revoked', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174058';
+    const payload={spaceId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{ciphertext:'YQ==',encryptionVersion:1,keyVersion:1,nonce:'AAAAAAAAAAAAAAAA',spaceId},type:'couple.journal.create'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-couple-access-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'couple.journal.create',state:'rejected',
+        error_code:'COUPLE_SPACE_ACCESS_DENIED',request_hash:requestHash,
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.create',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'COUPLE_SPACE_ACCESS_DENIED',replayed:true}],
+      });
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[3][0]).toContain("mine.state='active'");
+    expect(clientQuery.mock.calls[3][0]).toContain("s.status='active'");
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('couple_space_key_envelopes'))).toBe(false);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO couple_journal_entries'))).toBe(false);
+    expect(query.mock.calls[0][0]).toContain('INSERT INTO sync_operation_receipts');
+  });
+
+  it('rejects adding an album item when the album space is inactive or membership is no longer active', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174059';
+    const albumId='123e4567-e89b-42d3-a456-426614174060';
+    const mediaAssetId='123e4567-e89b-42d3-a456-426614174061';
+    const payload={spaceId,albumId,mediaAssetId};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{albumId,mediaAssetId,spaceId},type:'album.item.add'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-album-access-denied'}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'album.item.add',state:'rejected',
+        error_code:'ALBUM_ACCESS_DENIED',request_hash:requestHash,
+      }]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'album.item.add',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'ALBUM_ACCESS_DENIED',replayed:true}],
+      });
+    expect(clientQuery).toHaveBeenCalledTimes(3);
+    expect(clientQuery.mock.calls[2][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain("s.status='active'");
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('FROM media_assets'))).toBe(false);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO space_album_items'))).toBe(false);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('space_audit_events'))).toBe(false);
+  });
+
 });
