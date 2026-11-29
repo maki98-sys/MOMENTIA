@@ -160,4 +160,21 @@ describe('AudioService', () => {
     expect(query.mock.calls[0][0]).toContain('last_heartbeat_at');
   });
 
+
+  it('rejects an unsafe stale participant timeout before opening a transaction', async () => {
+    await expect(service.cleanupStaleParticipants(5)).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('expires stale participants transactionally and returns affected session ids', async () => {
+    const sessionId='11111111-1111-4111-8111-111111111111';
+    const clientQuery=jest.fn().mockResolvedValueOnce({rows:[{id:sessionId}],rowCount:1});
+    transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
+    await expect(service.cleanupStaleParticipants(45)).resolves.toEqual([sessionId]);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('last_heartbeat_at');
+    expect(clientQuery.mock.calls[0][1]).toEqual([45]);
+    expect(clientQuery.mock.calls[1][0]).toContain("state='ended'");
+  });
+
 });
