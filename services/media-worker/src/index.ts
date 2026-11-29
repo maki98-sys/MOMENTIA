@@ -221,7 +221,7 @@ async function deliverJob(job: Job): Promise<void> {
   try {
     storage = createMediaWorkerStorage(job.storage_provider);
     result=await processJob(job);
-    const completion=await api<{status?:string}>(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{workerId:WORKER_ID,...result});
+    const completion=await api<{status?:string}>(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{workerId:WORKER_ID,attempts:job.attempts,...result});
     // The API may have cancelled a job because its asset was deleted or failed
     // while the worker was generating variants. Those objects were never committed
     // to media_variants and must not be left orphaned in object storage.
@@ -233,23 +233,23 @@ async function deliverJob(job: Job): Promise<void> {
     if(result&&/API 404:/.test(String(error))) await removeUncommittedVariants(result);
     const errorCode=error instanceof Error?error.name||'WORKER_ERROR':'WORKER_ERROR';
     await api(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:false,errorCode,
+      workerId:WORKER_ID,attempts:job.attempts,success:false,errorCode,
     });
     process.stderr.write(`job ${job.id} failed: ${String(error)}\\n`);
   }
 }
 
-async function processDeletion(deletion: {id:string;storage_key:string;storage_provider:'local'|'s3'}): Promise<boolean> {
+async function processDeletion(deletion: {id:string;storage_key:string;storage_provider:'local'|'s3';attempts:number}): Promise<boolean> {
   try {
     storage = createMediaWorkerStorage(deletion.storage_provider);
     await storage.remove(deletion.storage_key);
     await api(`/internal/media-processing/deletions/${deletion.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:true,
+      workerId:WORKER_ID,attempts:deletion.attempts,success:true,
     });
     return true;
   } catch(error) {
     await api(`/internal/media-processing/deletions/${deletion.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:false,errorCode:error instanceof Error?error.name:'DELETE_FAILED',
+      workerId:WORKER_ID,attempts:deletion.attempts,success:false,errorCode:error instanceof Error?error.name:'DELETE_FAILED',
     });
     process.stderr.write(`deletion ${deletion.id} failed: ${String(error)}\\n`);
     return false;
@@ -307,7 +307,7 @@ async function tick(): Promise<void> {
     let accountDeletionFailures=0;
     try {
       for(let batch=0;batch<100;batch++) {
-        const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3'}>>('/internal/media-processing/deletions/claim','POST',{
+        const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3';attempts:number}>>('/internal/media-processing/deletions/claim','POST',{
           workerId:WORKER_ID,limit:100,ownerUserId:request.user_id,
         });
         if(!deletions?.length) break;
@@ -318,6 +318,7 @@ async function tick(): Promise<void> {
       }
       await api(`/internal/deletions/${request.id}/complete`,'POST',{
         workerId:WORKER_ID,
+        attempts:request.processing_attempts,
         success:accountDeletionFailures===0,
         ...(accountDeletionFailures===0?{purged:true}:{errorCode:'MEDIA_STORAGE_DELETE_FAILED'}),
       });
@@ -328,7 +329,7 @@ async function tick(): Promise<void> {
 
   // Process ordinary user-requested deletions independently of account purges.
   for(let batch=0;batch<100;batch++) {
-    const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3'}>>('/internal/media-processing/deletions/claim','POST',{
+    const deletions=await api<Array<{id:string;storage_key:string;storage_provider:'local'|'s3';attempts:number}>>('/internal/media-processing/deletions/claim','POST',{
       workerId:WORKER_ID,limit:50,
     });
     if(!deletions?.length) break;

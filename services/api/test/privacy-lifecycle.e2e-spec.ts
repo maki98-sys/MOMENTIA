@@ -75,7 +75,7 @@ describe('PrivacyService PostgreSQL lifecycle',()=>{
     const claimed=await service.claimDueDeletionRequests(worker,5);
     expect(claimed).toHaveLength(1);
     expect(claimed[0]).toMatchObject({id:request.id,user_id:userId});
-    const completed=await service.completeDeletionRequest(worker,request.id,{success:true,purged:true});
+    const completed=await service.completeDeletionRequest(worker,request.id,{attempts:claimed[0].processing_attempts,success:true,purged:true});
     expect(completed).toMatchObject({id:request.id,status:'completed'});
     const account=await pool.query('SELECT status,email_normalized FROM users WHERE id=$1',[userId]);
     expect(account.rows[0].status).toBe('deleted');

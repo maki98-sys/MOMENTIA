@@ -209,6 +209,7 @@ export class PrivacyService {
       }
       return claimed.rows.map((request: Record<string,unknown>)=>({
         ...request,
+        processing_attempts:Number(request.processing_attempts),
         purgePreparation:'media_deletion_queued',
       }));
     });
@@ -221,7 +222,8 @@ export class PrivacyService {
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Worker result is required.');
     const value = input as Record<string, unknown>;
-    if (Object.keys(value).some(key => !['success','errorCode','purged'].includes(key)) ||
+    if (Object.keys(value).some(key => !['attempts','success','errorCode','purged'].includes(key)) ||
+        typeof value.attempts !== 'number' || !Number.isSafeInteger(value.attempts) || value.attempts < 1 ||
         typeof value.success !== 'boolean' ||
         (value.success && value.purged !== true) ||
         (value.errorCode !== undefined && (typeof value.errorCode !== 'string' || value.errorCode.length > 120))) {
@@ -234,8 +236,8 @@ export class PrivacyService {
       const locked = await client.query(
         `SELECT id,user_id,processing_attempts FROM account_deletion_requests
          WHERE id=$1 AND status='pending' AND processing_worker_id=$2
-           AND processing_started_at IS NOT NULL AND scheduled_for<=now()
-         FOR UPDATE`, [requestId,workerId]);
+           AND processing_started_at IS NOT NULL AND scheduled_for<=now() AND processing_attempts=$3
+         FOR UPDATE`, [requestId,workerId,value.attempts]);
       if (!locked.rowCount) throw new NotFoundException('Deletion request not found or not owned by this worker.');
       const request = locked.rows[0];
       if (value.success) {
@@ -269,13 +271,13 @@ export class PrivacyService {
            SET status=CASE WHEN processing_attempts>=8 THEN 'failed' ELSE 'pending' END,
                failed_at=CASE WHEN processing_attempts>=8 THEN now() ELSE NULL END,
                processing_started_at=NULL,processing_worker_id=NULL,
-               last_error_code=$3,
+               last_error_code=$4,
                scheduled_for=CASE WHEN processing_attempts<8
                  THEN now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(processing_attempts,7))::integer))
                  ELSE scheduled_for END
-           WHERE id=$1 AND processing_worker_id=$2
+           WHERE id=$1 AND processing_worker_id=$2 AND processing_attempts=$3
            RETURNING id,status,processing_attempts,last_error_code,failed_at`,
-          [requestId,workerId,String(value.errorCode ?? 'ACCOUNT_PURGE_FAILED').slice(0,120)]);
+          [requestId,workerId,value.attempts,String(value.errorCode ?? 'ACCOUNT_PURGE_FAILED').slice(0,120)]);
         return { ...updated.rows[0], retryable: Number(request.processing_attempts) < 8 };
       }
       // Revoke invitations and remove account-scoped delivery/preferences before anonymizing.
@@ -437,8 +439,8 @@ export class PrivacyService {
         `UPDATE account_deletion_requests
          SET status='completed',completed_at=now(),processing_started_at=NULL,
              processing_worker_id=NULL,last_error_code=NULL
-         WHERE id=$1 AND processing_worker_id=$2
-         RETURNING id,status,completed_at`, [requestId,workerId]);
+         WHERE id=$1 AND processing_worker_id=$2 AND processing_attempts=$3
+         RETURNING id,status,completed_at`, [requestId,workerId,value.attempts]);
       await client.query(
         `INSERT INTO user_audit_events(actor_id,subject_user_id,action,target_type,target_id,metadata)
          VALUES($1,$1,'account.deletion_completed','account',$1,jsonb_build_object('requestId',$2::text))`,

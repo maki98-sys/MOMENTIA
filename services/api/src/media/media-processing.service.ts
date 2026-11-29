@@ -47,8 +47,10 @@ export class MediaProcessingService {
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Job result is required.');
     const value=input as Record<string,unknown>;
-    if (Object.keys(value).some(key=>!['success','errorCode','result','scanVerdict','variants'].includes(key)) ||
-        typeof value.success!=='boolean') throw new BadRequestException('Invalid job result.');
+    if (Object.keys(value).some(key=>!['attempts','success','errorCode','result','scanVerdict','variants'].includes(key)) ||
+        typeof value.attempts!=='number' || !Number.isSafeInteger(value.attempts) || value.attempts<1 || typeof value.success!=='boolean') {
+      throw new BadRequestException('Invalid job result.');
+    }
     if (value.errorCode!==undefined && (typeof value.errorCode!=='string'||value.errorCode.length>120)) throw new BadRequestException('Invalid error code.');
     if (value.result!==undefined && (!value.result || typeof value.result!=='object' || Array.isArray(value.result) || Buffer.byteLength(JSON.stringify(value.result))>12000)) throw new BadRequestException('Invalid result metadata.');
     if (value.scanVerdict!==undefined && !['clean','rejected','unavailable'].includes(String(value.scanVerdict))) throw new BadRequestException('Invalid scan verdict.');
@@ -57,8 +59,8 @@ export class MediaProcessingService {
       const locked=await client.query(
         `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected,a.storage_provider,a.status asset_status
          FROM media_processing_jobs j JOIN media_assets a ON a.id=j.media_asset_id
-         WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2
-         FOR UPDATE OF j,a`,[jobId,workerId]);
+         WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2 AND j.attempts=$3
+         FOR UPDATE OF j,a`,[jobId,workerId,value.attempts]);
       if(!locked.rowCount) throw new NotFoundException('Processing job not found or not owned by this worker.');
       const job=locked.rows[0];
       if(job.asset_status==='deleted'||job.asset_status==='failed') {
@@ -276,25 +278,26 @@ export class MediaProcessingService {
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deletionId)) throw new BadRequestException('Invalid deletion id.');
     if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Deletion result is required.');
     const value=input as Record<string,unknown>;
-    if(Object.keys(value).some(key=>!['success','errorCode'].includes(key))||
+    if(Object.keys(value).some(key=>!['attempts','success','errorCode'].includes(key))||
+       typeof value.attempts!=='number'||!Number.isSafeInteger(value.attempts)||value.attempts<1||
        typeof value.success!=='boolean'||
        (value.errorCode!==undefined&&(typeof value.errorCode!=='string'||value.errorCode.length>120))) {
       throw new BadRequestException('Invalid storage deletion result.');
     }
     const result=await this.db.query(
-      `UPDATE media_storage_deletions SET status=$3,locked_at=NULL,locked_by=NULL,
+      `UPDATE media_storage_deletions SET status=$4,locked_at=NULL,locked_by=NULL,
          last_error_code=CASE
-           WHEN $3='completed' THEN NULL
-           WHEN attempts>=max_attempts THEN 'RETRY_EXHAUSTED:'||left($4,96)
-           ELSE $4
+           WHEN $4='completed' THEN NULL
+           WHEN attempts>=max_attempts THEN 'RETRY_EXHAUSTED:'||left($5,96)
+           ELSE $5
          END,
-         dead_lettered_at=CASE WHEN $3='failed' AND attempts>=max_attempts THEN now() ELSE NULL END,
-         available_at=CASE WHEN $3='failed'
+         dead_lettered_at=CASE WHEN $4='failed' AND attempts>=max_attempts THEN now() ELSE NULL END,
+         available_at=CASE WHEN $4='failed'
            THEN now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(attempts,7))::integer))
            ELSE now() END
-       WHERE id=$1 AND status='processing' AND locked_by=$2
+       WHERE id=$1 AND status='processing' AND locked_by=$2 AND attempts=$3
        RETURNING id,status,media_asset_id,dead_lettered_at`,
-      [deletionId,workerId,value.success?'completed':'failed',value.success?null:String(value.errorCode??'STORAGE_DELETE_FAILED').slice(0,120)]);
+      [deletionId,workerId,value.attempts,value.success?'completed':'failed',value.success?null:String(value.errorCode??'STORAGE_DELETE_FAILED').slice(0,120)]);
     if(!result.rowCount) throw new NotFoundException('Storage deletion task not found or not owned by this worker.');
     return result.rows[0];
   }
