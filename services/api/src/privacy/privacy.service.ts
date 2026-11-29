@@ -274,9 +274,9 @@ export class PrivacyService {
                scheduled_for=CASE WHEN processing_attempts<8
                  THEN now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(processing_attempts,7))::integer))
                  ELSE scheduled_for END
-           WHERE id=$1 AND processing_worker_id=$2
+           WHERE id=$1 AND processing_worker_id=$2 AND processing_attempts=$3
            RETURNING id,status,processing_attempts,last_error_code,failed_at`,
-          [requestId,workerId,String(value.errorCode ?? 'ACCOUNT_PURGE_FAILED').slice(0,120)]);
+          [requestId,workerId,value.attempts,String(value.errorCode ?? 'ACCOUNT_PURGE_FAILED').slice(0,120)]);
         return { ...updated.rows[0], retryable: Number(request.processing_attempts) < 8 };
       }
       // Revoke invitations and remove account-scoped delivery/preferences before anonymizing.

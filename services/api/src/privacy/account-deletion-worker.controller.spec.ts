@@ -55,7 +55,7 @@ describe('AccountDeletionWorkerController', () => {
     expect(completeDeletionRequest).toHaveBeenCalledWith(
       'worker-01',
       '22222222-2222-4222-8222-222222222222',
-      { success: true, purged: true },
+      { attempts: 4, success: true, purged: true },
     );
   });
 
