@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { parseClamAvResponse, runFfmpeg as executeFfmpeg } from './process-utils';
 import { createMediaWorkerStorage } from './storage';
 import { buildTemporaryVariantStorageKey, buildVariantStorageKey, renderImageVariant } from './image-processing';
+import { buildVideoPosterArgs } from './video-processing';
 import { assertFileIntegrity } from './file-integrity';
 import sharp from 'sharp';
 
