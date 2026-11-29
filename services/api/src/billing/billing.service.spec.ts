@@ -88,4 +88,25 @@ describe('BillingService', () => {
     await expect(service.listMySubscriptions('user-1')).resolves.toEqual(subscriptions);
     expect(db.query).toHaveBeenCalledWith(expect.stringContaining('WHERE us.user_id=$1'), ['user-1']);
   });
+  
+  it('defaults missing plan features to an empty object', async () => {
+    db.query.mockResolvedValue({
+      rows: [{
+        storage_quota_bytes: '500',
+        used_bytes: '125',
+        asset_count: 1,
+        pending_bytes: '0',
+        ready_bytes: '125',
+        features: undefined,
+      }],
+      rowCount: 1,
+    } as never);
+
+    await expect(service.getEntitlements('user-1')).resolves.toMatchObject({
+      features: {},
+      storage_usage_percent: 25,
+      remaining_bytes: '375',
+    });
+    expect(db.query).toHaveBeenCalledWith(expect.any(String), ['user-1']);
+  });
 });
