@@ -116,6 +116,61 @@ describe('SyncService', () => {
     });
   });
 
+  it('executes a valid public post.create operation and stores its successful receipt', async () => {
+    const post = {
+      id: 'post-1', author_id: 'user-1', space_id: null, media_asset_id: null,
+      body: 'hello', audience: 'public', status: 'published',
+      created_at: new Date(0), published_at: new Date(0),
+    };
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-1' }] }) // idempotency receipt
+      .mockResolvedValueOnce({ rowCount: 1, rows: [post] }) // post insert
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }); // receipt completion
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'post.create', payload: { body: 'hello', audience: 'public' },
+    }] })).resolves.toMatchObject({
+      accepted: 1, rejected: 0,
+      results: [{ operationId, state: 'succeeded', result: { entityType: 'post', id: 'post-1' } }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[2][0]).toContain('INSERT INTO posts');
+    expect(clientQuery.mock.calls[3][0]).toContain("SET state='succeeded'");
+  });
+
+  it('dispatches every supported operation and persists invalid domain payloads as rejected receipts', async () => {
+    const types = [
+      'post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove',
+      'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove',
+      'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create',
+      'couple.journal.update', 'couple.journal.remove',
+    ];
+
+    for (const type of types) {
+      clientQuery.mockReset();
+      query.mockReset();
+      clientQuery
+        .mockResolvedValueOnce({ rows: [] }) // authorization lock
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-1' }] }); // new receipt
+      query
+        .mockResolvedValueOnce({ rowCount: 1, rows: [] }) // persist rejection
+        .mockResolvedValueOnce({ rowCount: 0, rows: [] }); // receipt lookup after domain validation fails
+
+      const result = await service.push('user-1', { operations: [{
+        operationId, type, payload: {},
+      }] });
+
+      expect(result).toMatchObject({
+        accepted: 0, rejected: 1,
+        results: [{ operationId, state: 'rejected', errorCode: 'IDEMPOTENCY_KEY_REUSED' }],
+      });
+      expect(transaction).toHaveBeenCalled();
+      expect(clientQuery).toHaveBeenCalledTimes(2);
+      expect(query).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it('replays a successful push receipt for an identical idempotency key and payload', async () => {
     // Match SyncService.canonicalJson: object keys are sorted recursively.
     const operation = { operationId, type: 'post.create', payload: { body: 'same body' } };
