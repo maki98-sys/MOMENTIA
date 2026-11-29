@@ -221,6 +221,7 @@ describe('MediaService',()=>{
 
 
 describe('MediaService upload metadata, quota and library lifecycle',()=>{
+ const query=jest.fn(),transaction=jest.fn();
  const uploadId='123e4567-e89b-42d3-a456-426614174000';
  const assetId='223e4567-e89b-42d3-a456-426614174000';
  const valid={
