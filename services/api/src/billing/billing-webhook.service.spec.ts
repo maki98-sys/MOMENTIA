@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { BillingWebhookService } from './billing-webhook.service';
+import { BillingModule } from './billing.module';
 
 describe('BillingWebhookService',()=>{
   const query=jest.fn();
@@ -341,6 +342,37 @@ describe('BillingWebhookService',()=>{
     query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
     await expect(service.listDeadLetter()).resolves.toEqual({ items: [] });
     expect(query.mock.calls[2][1]).toEqual([50]);
+  });
+
+
+  it('loads the billing dependency module', () => {
+    expect(BillingModule).toBeDefined();
+  });
+
+  it('covers default claim size and the active cancellation fallback', async () => {
+    const clientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: clientQuery }));
+    await expect(service.claimBatch()).resolves.toEqual([]);
+    expect(clientQuery.mock.calls[0][1]).toEqual([30]);
+
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_cancel_active',
+      event_type: 'subscription.cancelled',
+      payload: { ...validPayload, status: 'active', cancelAtPeriodEnd: true }, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'plan-id' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [{ processing_status: 'processed' }], rowCount: 1 });
+    await expect(service.processBatch()).resolves.toMatchObject({ processed: 1, failed: 0 });
+    const insert = applyQuery.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO user_subscriptions'));
+    expect(insert[1][2]).toBe('active');
+    expect(insert[1][8]).toBe(true);
   });
 
 });
