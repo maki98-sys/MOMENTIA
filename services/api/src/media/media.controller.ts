@@ -88,6 +88,7 @@ export class MediaController {
    return await this.media.receiveUploadPartFile(req.userId!,id,partNumber,staged.filePath,staged.sizeBytes,checksum??'');
   } finally {
    await rm(staged.directory,{recursive:true,force:true}).catch(()=>undefined);
+   staged.release();
   }
  }
  @Post('uploads/:uploadId/complete')

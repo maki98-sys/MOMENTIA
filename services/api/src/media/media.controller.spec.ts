@@ -15,6 +15,16 @@ describe('MediaController streamed uploads', () => {
 
   beforeEach(() => jest.clearAllMocks());
 
+  it('releases staging capacity after every successful part upload', async () => {
+    media.receiveUploadPartFile.mockResolvedValue({ received: true });
+    for (let index = 0; index < 6; index++) {
+      const request = Object.assign(Readable.from([Buffer.from('part-' + index)]), { userId: 'owner' });
+      await expect(controller.uploadPart(request as never, uploadId, '0', 'application/octet-stream', 'a'.repeat(64)))
+        .resolves.toEqual({ received: true });
+    }
+    expect(media.receiveUploadPartFile).toHaveBeenCalledTimes(6);
+  });
+
   it('stages a direct upload as a file and removes the temporary file afterwards', async () => {
     const payload = Buffer.from('streamed-direct-upload');
     let stagedPath = '';
