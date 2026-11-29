@@ -22,6 +22,7 @@ import { ProfileService } from '../src/profile/profile.service';
 import { SpacesService } from '../src/spaces/spaces.service';
 import { InvitationsService } from '../src/invitations/invitations.service';
 import { MembershipsService } from '../src/memberships/memberships.service';
+import { JoinRequestsService } from '../src/memberships/join-requests.service';
 
 describe('Shared foundations lifecycle (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -39,6 +40,7 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
   const spaces = new SpacesService(database);
   const invitations = new InvitationsService(database);
   const memberships = new MembershipsService(database);
+  const joinRequests = new JoinRequestsService(database);
 
   const provider = 'https://shared-foundations-e2e.momentia.test/';
   const createdUserIds: string[] = [];
