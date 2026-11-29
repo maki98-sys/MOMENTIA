@@ -181,4 +181,113 @@ describe('NotificationsService', () => {
     expect(internals.notificationBody({message:'x'.repeat(181)})).toContain('MOMENTIA');
   });
 
+
+  it('claims no push deliveries without loading details', async () => {
+    const clientQuery=jest.fn().mockResolvedValueOnce({rows:[],rowCount:0});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const deliveryService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(deliveryService.claimPushDeliveries(0)).resolves.toEqual([]);
+    expect(clientQuery).toHaveBeenCalledTimes(1);
+    expect(clientQuery.mock.calls[0][1]).toEqual([1]);
+    expect(clientQuery.mock.calls[0][0]).toContain('FOR UPDATE OF o SKIP LOCKED');
+  });
+
+  it('claims push deliveries and returns only the claimed delivery details', async () => {
+    const ids=['11111111-1111-4111-8111-111111111111'];
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:ids.map(id=>({id,notification_id:'n1',user_id:'u1',device_id:'d1',attempts:1})),rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:ids[0],platform:'android',push_token_encrypted:'cipher',category:'social.comment'}],rowCount:1});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const deliveryService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(deliveryService.claimPushDeliveries(500)).resolves.toHaveLength(1);
+    expect(clientQuery.mock.calls[0][1]).toEqual([100]);
+    expect(clientQuery.mock.calls[1][1]).toEqual([ids]);
+  });
+
+  it('completes a successful push delivery and stores the provider receipt', async () => {
+    const row={id:'11111111-1111-4111-8111-111111111111',status:'delivered'};
+    query.mockResolvedValueOnce({rows:[row],rowCount:1});
+    await expect(service.completePushDelivery(row.id,{delivered:true,providerMessageId:'expo-ticket-1'})).resolves.toBe(row);
+    expect(query.mock.calls[0][1]).toEqual([row.id,'expo-ticket-1']);
+    expect(query.mock.calls[0][0]).toContain("status='processing'");
+  });
+
+  it('rejects completion for a delivery that is no longer processing', async () => {
+    query.mockResolvedValueOnce({rows:[],rowCount:0});
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',{delivered:true}))
+      .rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('schedules a retry for a failed push delivery', async () => {
+    const row={id:'11111111-1111-4111-8111-111111111111',status:'failed',attempts:2};
+    query.mockResolvedValueOnce({rows:[row],rowCount:1});
+    await expect(service.completePushDelivery(row.id,{delivered:false,errorCode:'EXPO_UNAVAILABLE'})).resolves.toBe(row);
+    expect(query.mock.calls[0][0]).toContain("status=CASE WHEN attempts>=8 THEN 'cancelled' ELSE 'failed' END");
+    expect(query.mock.calls[0][1]).toEqual([row.id,'EXPO_UNAVAILABLE']);
+  });
+
+  it('rejects malformed failed-delivery results before querying', async () => {
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',{delivered:false,errorCode:''}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('recovers expired delivery leases and reports retryable and cancelled counts', async () => {
+    query.mockResolvedValueOnce({rows:[{status:'failed'},{status:'cancelled'},{status:'failed'}],rowCount:3});
+    await expect(service.recoverStalePushDeliveries(300)).resolves.toEqual({recovered:3,cancelled:1,retryable:2});
+    expect(query.mock.calls[0][1]).toEqual([300]);
+  });
+
+  it('rejects invalid stale-delivery lease windows before querying', async () => {
+    await expect(service.recoverStalePushDeliveries(59)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.recoverStalePushDeliveries(3601)).rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('lists the authenticated user notification preferences', async () => {
+    const rows=[{category:'social.comment',in_app_enabled:true,push_enabled:false}];
+    query.mockResolvedValueOnce({rows,rowCount:1});
+    await expect(service.listPreferences('user-1')).resolves.toBe(rows);
+    expect(query.mock.calls[0][1]).toEqual(['user-1']);
+  });
+
+  it('re-enables opted-out queued deliveries when push is turned back on', async () => {
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[{category:'social.comment',push_enabled:true}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:2});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const preferenceService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(preferenceService.setPreference('user-1','social.comment',{pushEnabled:true}))
+      .resolves.toMatchObject({push_enabled:true});
+    expect(clientQuery.mock.calls[1][0]).toContain("status='pending'");
+    expect(clientQuery.mock.calls[1][0]).toContain("PUSH_OPTED_OUT");
+  });
+
+  it('creates a notification and enqueues push for active registered devices', async () => {
+    const notification={id:'11111111-1111-4111-8111-111111111111',category:'social.comment'};
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[{id:'user-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[notification],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const createService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(createService.createForUser('user-1','social.comment',{postId:'post-1'},'dedupe-1')).resolves.toBe(notification);
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[3][0]).toContain('push_token_encrypted IS NOT NULL');
+  });
+
+  it('returns the existing notification for an idempotent duplicate key', async () => {
+    const existing={id:'11111111-1111-4111-8111-111111111111',category:'social.comment'};
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[{id:'user-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[existing],rowCount:1})
+      .mockResolvedValueOnce({rows:[{push_enabled:false}],rowCount:1});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const createService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(createService.createForUser('user-1','social.comment',{postId:'post-1'},'dedupe-1')).resolves.toBe(existing);
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+  });
+
 });
