@@ -194,7 +194,7 @@ export class MembershipsService {
       await this.endDepartedAudioParticipation(client,spaceId,userId);
       await client.query(
         `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id,metadata)
-         VALUES($1,$2,'membership.left','membership',$2,jsonb_build_object('userId',$2))`,
+         VALUES($1,$2,'membership.left','membership',$2,jsonb_build_object('userId',$2::text))`,
         [spaceId,userId],
       );
       return result.rows[0];
