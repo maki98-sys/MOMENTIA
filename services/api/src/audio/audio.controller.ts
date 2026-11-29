@@ -42,8 +42,12 @@ export class AudioController {
   }
 
   @Post('audio-sessions/:sessionId/leave')
-  leave(@Req() req: Request & AuthenticatedRequest, @Param('sessionId') sessionId: string) {
-    return this.publish(req.userId!, sessionId, 'audio:participant:left', () => this.audio.leave(req.userId!, sessionId));
+  async leave(@Req() req: Request & AuthenticatedRequest, @Param('sessionId') sessionId: string) {
+    const userId = req.userId!;
+    const result = await this.audio.leave(userId, sessionId);
+    await this.gateway.removeUserFromSession(userId, sessionId);
+    await this.gateway.publishSession(userId, sessionId, 'audio:participant:left');
+    return result;
   }
 
   @Post('audio-sessions/:sessionId/queue')
