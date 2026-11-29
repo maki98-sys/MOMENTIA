@@ -377,9 +377,10 @@ export class SyncService {
     const found = await client.query(
       `SELECT i.id,i.added_by,sm.role FROM space_album_items i
        JOIN space_albums a ON a.id=i.album_id
+       JOIN spaces s ON s.id=a.space_id AND s.status='active'
        JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$1 AND sm.state='active'
        WHERE a.space_id=$2 AND a.id=$3 AND i.id=$4 AND i.status='active'
-       FOR UPDATE OF i,sm`,[userId,spaceId,albumId,itemId]);
+       FOR UPDATE OF i,sm,s`,[userId,spaceId,albumId,itemId]);
     if (!found.rowCount || (found.rows[0].added_by !== userId &&
       !['owner','admin','moderator'].includes(String(found.rows[0].role)))) throw new Error('ALBUM_ITEM_NOT_REMOVABLE');
     await client.query(`UPDATE space_album_items SET status='removed',removed_at=now() WHERE id=$1`,[itemId]);
@@ -472,6 +473,19 @@ export class SyncService {
     if(Number(envelopes.rows[0].total)!==2) throw new Error('COUPLE_KEY_NOT_SHARED');
   }
 
+  private async assertCoupleJournalDelete(client:any,userId:string,spaceId:unknown) {
+    if(typeof spaceId!=='string'||!UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    // Deletion remains available after entitlement expiry so users can always
+    // remove their private data; only active couple-space membership is required.
+    const space=await client.query(
+      `SELECT s.id FROM spaces s
+       JOIN space_memberships mine ON mine.space_id=s.id AND mine.user_id=$2 AND mine.state='active'
+       WHERE s.id=$1 AND s.type='COUPLE' AND s.status='active'
+         AND (SELECT count(*) FROM space_memberships m WHERE m.space_id=s.id AND m.state='active')=2
+       FOR SHARE OF s,mine`,[spaceId,userId]);
+    if(!space.rowCount) throw new Error('COUPLE_SPACE_ACCESS_DENIED');
+  }
+
   private async createCoupleJournalEntry(client:any,userId:string,payload:Record<string,unknown>) {
     if(Object.keys(payload).some(k=>!['spaceId','ciphertext','nonce','keyVersion','encryptionVersion'].includes(k))) throw new Error('INVALID_PAYLOAD');
     const keyVersion=Number(payload.keyVersion??1);
@@ -509,7 +523,7 @@ export class SyncService {
   private async removeCoupleJournalEntry(client:any,userId:string,payload:Record<string,unknown>) {
     if(Object.keys(payload).some(k=>!['spaceId','entryId'].includes(k))) throw new Error('INVALID_PAYLOAD');
     if(typeof payload.entryId!=='string'||!UUID.test(payload.entryId)) throw new Error('INVALID_ENTRY_ID');
-    await this.assertCoupleJournalWrite(client,userId,payload.spaceId,null);
+    await this.assertCoupleJournalDelete(client,userId,payload.spaceId);
     const result=await client.query(
       `UPDATE couple_journal_entries SET deleted_at=now(),updated_at=now()
        WHERE id=$1 AND space_id=$2 AND author_id=$3 AND deleted_at IS NULL
