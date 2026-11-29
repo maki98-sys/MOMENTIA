@@ -320,7 +320,7 @@ export class SyncService {
     }
     if (mediaAssetId) {
       if (typeof mediaAssetId !== 'string' || !UUID.test(mediaAssetId)) throw new Error('INVALID_MEDIA_ID');
-      const media = await client.query(`SELECT id FROM media_assets WHERE id=$1 AND owner_id=$2 AND status='ready'`, [mediaAssetId,userId]);
+      const media = await client.query(`SELECT id FROM media_assets WHERE id=$1 AND owner_id=$2 AND status='ready' FOR SHARE`, [mediaAssetId,userId]);
       if (!media.rowCount) throw new Error('MEDIA_NOT_READY_OR_NOT_OWNED');
     }
     const inserted = await client.query(
