@@ -82,6 +82,20 @@ describe('AudioGateway', () => {
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
+  it('removes all sockets for a user after an authenticated REST leave', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    const ownSocket = { data: { userId: 'user-123', sessionId }, leave: jest.fn().mockResolvedValue(undefined) };
+    const otherUserSocket = { data: { userId: 'another-user', sessionId }, leave: jest.fn() };
+    const fetchSockets = jest.fn().mockResolvedValue([ownSocket, otherUserSocket]);
+    gateway.server = { in: jest.fn(() => ({ fetchSockets })) } as any;
+
+    await gateway.removeUserFromSession('user-123', sessionId);
+
+    expect(ownSocket.leave).toHaveBeenCalledWith(`audio-session:${sessionId}`);
+    expect(ownSocket.data.sessionId).toBeUndefined();
+    expect(otherUserSocket.leave).not.toHaveBeenCalled();
+  });
+
   it('keeps participant presence when another socket for the same user remains connected', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     gateway.server = { in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([
