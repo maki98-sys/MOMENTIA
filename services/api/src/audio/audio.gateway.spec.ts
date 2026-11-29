@@ -193,6 +193,39 @@ describe('AudioGateway', () => {
     expect(socket.emit).toHaveBeenCalledWith('audio:snapshot', snapshot);
     expect(result).toEqual({ event: 'audio:joined', data: { sessionId: snapshot.id, serverVersion: 4 } });
   });
+  it('serializes a heartbeat received while the same socket is still joining', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    let finishJoin!: () => void;
+    let signalJoinStarted!: () => void;
+    const joinStarted = new Promise<void>(resolve => { signalJoinStarted = resolve; });
+    (audio.join as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => {
+      finishJoin = resolve;
+      signalJoinStarted();
+    }));
+    (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 3 });
+    (audio.heartbeat as jest.Mock).mockResolvedValueOnce({ sessionId, heartbeatAt: 'now' });
+    gateway.server = { to: jest.fn(() => ({ emit: jest.fn() })) } as any;
+    const socket = {
+      data: { userId: 'user-123' },
+      join: jest.fn().mockResolvedValue(undefined),
+      leave: jest.fn().mockResolvedValue(undefined),
+      emit: jest.fn(),
+      disconnect: jest.fn(),
+    } as any;
+
+    const joining = gateway.join(socket, { sessionId });
+    const heartbeat = gateway.heartbeat(socket);
+    await joinStarted;
+    expect(audio.heartbeat).not.toHaveBeenCalled();
+
+    finishJoin();
+    await expect(joining).resolves.toEqual({ event: 'audio:joined', data: { sessionId, serverVersion: 3 } });
+    await expect(heartbeat).resolves.toEqual({ event: 'audio:heartbeat:ack', data: { sessionId, heartbeatAt: 'now' } });
+    expect(audio.heartbeat).toHaveBeenCalledWith('user-123', sessionId);
+    expect(socket.data.sessionId).toBe(sessionId);
+    expect(socket.disconnect).not.toHaveBeenCalled();
+  });
+
   it('serializes a leave received while the same socket is still joining', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     let finishJoin!: () => void;

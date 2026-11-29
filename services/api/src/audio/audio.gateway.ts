@@ -222,20 +222,22 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
 
   @SubscribeMessage('audio:heartbeat')
   async heartbeat(@ConnectedSocket() client: Socket) {
-    const userId = client.data.userId;
-    const sessionId = client.data.sessionId;
-    if (typeof userId !== 'string' || typeof sessionId !== 'string') {
-      return { event: 'audio:error', data: { code: 'NOT_IN_SESSION' } };
-    }
-    try {
-      const result = await this.audio.heartbeat(userId, sessionId);
-      return { event: 'audio:heartbeat:ack', data: result };
-    } catch {
-      await client.leave(room(sessionId));
-      delete client.data.sessionId;
-      client.disconnect(true);
-      return { event: 'audio:error', data: { code: 'PARTICIPATION_INACTIVE' } };
-    }
+    return this.runSocketOperation(client, async () => {
+      const userId = client.data.userId;
+      const sessionId = client.data.sessionId;
+      if (typeof userId !== 'string' || typeof sessionId !== 'string') {
+        return { event: 'audio:error', data: { code: 'NOT_IN_SESSION' } };
+      }
+      try {
+        const result = await this.audio.heartbeat(userId, sessionId);
+        return { event: 'audio:heartbeat:ack', data: result };
+      } catch {
+        await client.leave(room(sessionId));
+        delete client.data.sessionId;
+        client.disconnect(true);
+        return { event: 'audio:error', data: { code: 'PARTICIPATION_INACTIVE' } };
+      }
+    });
   }
 
   async publishSession(userId: string, sessionId: string, event: string) {
