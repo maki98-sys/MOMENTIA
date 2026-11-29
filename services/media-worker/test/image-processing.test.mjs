@@ -59,7 +59,8 @@ test('variant storage keys are isolated by processing attempt', () => {
   assert.equal(buildVariantStorageKey(assetId,'video_poster',jobId,1,'jpg').endsWith('.jpg'),true);
   const posterKey=buildVariantStorageKey(assetId,'video_poster',jobId,1,'jpg');
   const temporaryPosterKey=buildTemporaryVariantStorageKey(posterKey,jobId);
-  assert.match(temporaryPosterKey,/\\.tmp-[0-9a-f-]+\\.jpg$/);
+  assert.equal(temporaryPosterKey.endsWith('.jpg'),true);
+  assert.ok(temporaryPosterKey.includes(`.tmp-${jobId}.`));
   assert.throws(()=>buildTemporaryVariantStorageKey(posterKey,'invalid-job-id'),/identity/);
   assert.throws(()=>buildVariantStorageKey(assetId,'thumbnail',jobId,0),/identity/);
 });
