@@ -786,4 +786,17 @@ describe('SyncService', () => {
     expect(query.mock.calls[0][0]).toContain("VALUES($1,$2,$3,$4,'rejected',$5,now())");
   });
 
+  it('rejects unsupported snapshot fields, invalid IDs, limits and offset shapes', async () => {
+    clientQuery.mockResolvedValue({ rowCount: 0, rows: [] });
+    await expect(service.snapshot('user-1', { injected: true })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { snapshotId: 'not-a-uuid' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { limit: 0 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { limit: 1001 })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { offsets: [] })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { offsets: { unknown: 1 } })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.snapshot('user-1', { sections: ['profile'], offsets: { posts: 1 } }))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).toHaveBeenCalledTimes(7);
+  });
+
 });
