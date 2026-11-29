@@ -188,7 +188,7 @@ describe('NotificationsService', () => {
     const deliveryService=new NotificationsService({query,transaction} as unknown as DatabaseService);
     await expect(deliveryService.claimPushDeliveries(0)).resolves.toEqual([]);
     expect(clientQuery).toHaveBeenCalledTimes(1);
-    expect(clientQuery.mock.calls[0][1]).toEqual([1]);
+    expect(clientQuery.mock.calls[0][1]).toEqual([50]);
     expect(clientQuery.mock.calls[0][0]).toContain('FOR UPDATE OF o SKIP LOCKED');
   });
 
@@ -266,6 +266,7 @@ describe('NotificationsService', () => {
   it('creates a notification and enqueues push for active registered devices', async () => {
     const notification={id:'11111111-1111-4111-8111-111111111111',category:'social.comment'};
     const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:'user-1'}],rowCount:1})
       .mockResolvedValueOnce({rows:[notification],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:0})
@@ -280,6 +281,7 @@ describe('NotificationsService', () => {
   it('returns the existing notification for an idempotent duplicate key', async () => {
     const existing={id:'11111111-1111-4111-8111-111111111111',category:'social.comment'};
     const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:'user-1'}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[existing],rowCount:1})
