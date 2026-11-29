@@ -87,4 +87,50 @@ describe('AlbumsService',()=>{
   expect(sql).toContain('ORDER BY sort_at DESC,i.id DESC');
  });
 
+
+ it('denies guests from adding media to a collaborative album',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'guest'}],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('guest','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+ it('requires an owned ready media asset before adding it to an album',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'member'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:0});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery.mock.calls[2][0]).toContain("owner_id=$2 AND status='ready'");
+ });
+ it('does not create a second album entry for the same media asset',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'member'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'m1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:0});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(BadRequestException);
+  expect(clientQuery.mock.calls[3][0]).toContain('ON CONFLICT(album_id,media_asset_id) DO NOTHING');
+  expect(clientQuery).toHaveBeenCalledTimes(4);
+ });
+ it('prevents a regular member from removing another member album entry',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'item1',added_by:'u2',role:'member'}],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.removeItem('u1','s1','a1','item1')).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+ it('hides admin-only albums from regular members during item pagination',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'admins',role:'member'}],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.listItems('u1','s1','a1')).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+
 });
