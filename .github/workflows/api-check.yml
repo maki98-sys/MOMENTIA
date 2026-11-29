@@ -73,6 +73,10 @@ jobs:
       - name: Install media worker dependencies
         working-directory: services/media-worker
         run: npm install --no-audit --no-fund
-      - name: Test media worker storage adapters
+      - name: Install FFmpeg for media worker integration tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes ffmpeg
+      - name: Test media worker storage adapters and FFmpeg integration
         working-directory: services/media-worker
         run: npm test
