@@ -109,6 +109,8 @@ describe('PrivacyService',()=>{
     await expect(service.completeDeletionRequest(worker,requestId,{attempts:3,success:false,errorCode:'PURGE_RETRY'}))
       .resolves.toMatchObject({id:requestId,status:'pending',retryable:true});
     expect(clientQuery.mock.calls[2][0]).toContain("status=CASE WHEN processing_attempts>=8 THEN 'failed' ELSE 'pending' END");
+    expect(clientQuery.mock.calls[2][0]).toContain('processing_attempts=$3');
+    expect(clientQuery.mock.calls[2][1]).toEqual([requestId,worker,3,'PURGE_RETRY']);
   });
 
   it('does not complete account purge while media remains',async()=>{
@@ -117,7 +119,7 @@ describe('PrivacyService',()=>{
       .mockResolvedValueOnce({rows:[{id:requestId,user_id:userId,processing_attempts:2}],rowCount:1})
       .mockResolvedValueOnce({rows:[{total:1}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.completeDeletionRequest(worker,requestId,{success:true,purged:true}))
+    await expect(service.completeDeletionRequest(worker,requestId,{attempts:2,success:true,purged:true}))
       .rejects.toBeInstanceOf(ConflictException);
     expect(clientQuery).toHaveBeenCalledTimes(5);
   });
@@ -133,7 +135,7 @@ describe('PrivacyService',()=>{
       return {rows:[],rowCount:0};
     });
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.completeDeletionRequest(worker,requestId,{success:true,purged:true}))
+    await expect(service.completeDeletionRequest(worker,requestId,{attempts:3,success:true,purged:true}))
       .resolves.toMatchObject({id:requestId,status:'completed'});
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('DELETE FROM sync_snapshot_sessions'))).toBe(true);
