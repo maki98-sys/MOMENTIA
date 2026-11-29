@@ -1,5 +1,20 @@
 import sharp from 'sharp';
 
+export function buildVariantStorageKey(
+  assetId: string,
+  variantType: 'thumbnail'|'preview'|'display'|'video_poster',
+  jobId: string,
+  attempt: number,
+  extension = 'webp',
+): string {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(assetId) || !uuid.test(jobId) || !Number.isSafeInteger(attempt) || attempt < 1 ||
+      !/^[a-z0-9]{2,5}$/.test(extension)) {
+    throw new Error('Invalid media variant attempt identity');
+  }
+  return `variants/${assetId}/${variantType}-${jobId}-attempt-${attempt}.${extension}`;
+}
+
 export type RenderedImageVariant = {
   size: number;
   width: number;
