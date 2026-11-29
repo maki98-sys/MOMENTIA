@@ -27,6 +27,8 @@ type Job = {
   size_bytes: number;
   checksum_sha256: string;
   storage_provider: 'local'|'s3';
+  attempts: number;
+  max_attempts: number;
 };
 type Variant = {
   variantType: 'thumbnail'|'preview'|'display'|'video_poster';
