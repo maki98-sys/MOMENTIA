@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -30,6 +30,21 @@ describe('MediaService',()=>{
   await expect(service.completeResumableUpload('u',uploadId)).rejects.toMatchObject({status:429});
   rejectPending(new Error('release test waiters'));
   await Promise.all([first,second]);
+ });
+ it('resets an interrupted resumable assembly to uploading so the owner can retry',async()=>{
+  const uploadId='123e4567-e89b-42d3-a456-426614174000';
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[{state:'uploading',uploader_id:'u',size_bytes:10,checksum_sha256:'a'.repeat(64),storage_provider:'local'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]});
+  transaction.mockImplementationOnce(async(operation:(client:unknown)=>Promise<unknown>)=>operation({query:clientQuery}));
+  query.mockResolvedValueOnce({rowCount:1,rows:[]});
+  await expect(service.completeResumableUpload('u',uploadId)).rejects.toBeInstanceOf(ConflictException);
+  expect(clientQuery.mock.calls[1][0]).toContain("state='assembling'");
+  expect(query).toHaveBeenCalledWith(
+   expect.stringContaining("SET state='uploading'"),
+   [uploadId,'u'],
+  );
  });
  it('checks upload ownership before accepting a request body',async()=>{
   query.mockResolvedValueOnce({rowCount:0,rows:[]});
