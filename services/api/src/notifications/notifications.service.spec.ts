@@ -102,4 +102,83 @@ describe('NotificationsService', () => {
     expect(query.mock.calls[1][1][1]).toBe('ACTOR_BLOCKED');
   });
 
+
+  it.each([0,-1,1.5,101,Number.NaN])('rejects invalid page limits: %s', async limit => {
+    await expect(service.list('user-1', undefined, limit)).rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('returns no next cursor when a page is shorter than its requested size', async () => {
+    query.mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',created_at:'2026-11-18T00:00:00.000Z'}]});
+    query.mockResolvedValueOnce({rows:[{count:1}]});
+    await expect(service.list('user-1', undefined, 2)).resolves.toMatchObject({unreadCount:1,nextCursor:null});
+  });
+
+  it('accepts a canonical cursor and passes its timestamp and id to the query', async () => {
+    const cursor=Buffer.from(JSON.stringify({createdAt:'2026-11-18T00:00:00.000Z',id:'11111111-1111-4111-8111-111111111111'})).toString('base64url');
+    query.mockResolvedValueOnce({rows:[]});
+    query.mockResolvedValueOnce({rows:[{count:0}]});
+    await service.list('user-1',cursor,10,true);
+    expect(query.mock.calls[0][1]).toEqual(['user-1','2026-11-18T00:00:00.000Z','11111111-1111-4111-8111-111111111111',true,10]);
+  });
+
+  it.each([
+    '!',
+    Buffer.from(JSON.stringify({createdAt:'not-a-date',id:'11111111-1111-4111-8111-111111111111'})).toString('base64url'),
+    Buffer.from(JSON.stringify({createdAt:'2026-11-18T00:00:00.000Z',id:'not-a-uuid'})).toString('base64url'),
+  ])('rejects malformed or non-canonical cursor payloads', async cursor => {
+    await expect(service.list('user-1',cursor)).rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('marks an owned notification read idempotently', async () => {
+    const row={id:'11111111-1111-4111-8111-111111111111',read_at:new Date()};
+    query.mockResolvedValueOnce({rows:[row],rowCount:1});
+    await expect(service.markRead('user-1',row.id)).resolves.toBe(row);
+    expect(query.mock.calls[0][0]).toContain('COALESCE(read_at, now())');
+  });
+
+  it('rejects invalid notification categories and payload shapes before a transaction', async () => {
+    const transaction=jest.fn();
+    const createService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(createService.createForUser('user-1','X',{})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(createService.createForUser('user-1','social.comment',[] as any)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(createService.createForUser('user-1','social.comment',{body:'x'},'   ')).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid preference patches and category names', async () => {
+    const transaction=jest.fn();
+    const preferenceService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(preferenceService.setPreference('user-1','INVALID',{pushEnabled:false})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(preferenceService.setPreference('user-1','social.comment',{})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(preferenceService.setPreference('user-1','social.comment',{pushEnabled:'false'})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(preferenceService.setPreference('user-1','social.comment',{pushEnabled:false,unexpected:true})).rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
+  it('updates a push preference and cancels queued deliveries when the user opts out', async () => {
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[{category:'social.comment',in_app_enabled:true,push_enabled:false}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:2});
+    const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+    const preferenceService=new NotificationsService({query,transaction} as unknown as DatabaseService);
+    await expect(preferenceService.setPreference('user-1','social.comment',{pushEnabled:false}))
+      .resolves.toMatchObject({push_enabled:false});
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[1][0]).toContain("PUSH_OPTED_OUT");
+  });
+
+  it('formats notification titles and bodies with safe fallbacks', () => {
+    const internals=service as any;
+    expect(internals.notificationTitle('social.comment')).toBe('Nuevo comentario');
+    expect(internals.notificationTitle('unknown.category')).toBe('Tienes una nueva notificación');
+    expect(internals.notificationBody(null)).toContain('MOMENTIA');
+    expect(internals.notificationBody({message:'Hola'})).toBe('Hola');
+    expect(internals.notificationBody({actorName:'Ana'})).toBe('Ana');
+    expect(internals.notificationBody({eventName:'Cena',reminder:'1h'})).toContain('en una hora');
+    expect(internals.notificationBody({eventName:'',reminder:'24h'})).toContain('mañana');
+    expect(internals.notificationBody({message:'x'.repeat(181)})).toContain('MOMENTIA');
+  });
+
 });
