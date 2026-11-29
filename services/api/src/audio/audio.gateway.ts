@@ -115,23 +115,30 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     }
   }
 
+  private async leavePresenceIfLastSocket(client: Socket, userId: string, sessionId: string) {
+    // Remove this connection first, then inspect the room across all API instances.
+    await client.leave(room(sessionId));
+    const remainingSockets = await this.server?.in(room(sessionId)).fetchSockets();
+    const sameUserStillConnected = (remainingSockets ?? []).some(socket => socket.data.userId === userId);
+    if (!sameUserStillConnected) {
+      await this.audio.leave(userId,sessionId);
+      await this.publishSession(userId,sessionId,'audio:participant:left');
+    }
+  }
+
   async handleDisconnect(client: Socket) {
     const sessionId = client.data.sessionId;
     const userId = client.data.userId;
     if (typeof sessionId === 'string') {
       if (typeof userId === 'string') {
         try {
-          const remainingSockets = await this.server?.in(room(sessionId)).fetchSockets();
-          const sameUserStillConnected = (remainingSockets ?? []).some(socket => socket.data.userId === userId);
-          if (!sameUserStillConnected) {
-            await this.audio.leave(userId,sessionId);
-            await this.publishSession(userId,sessionId,'audio:participant:left');
-          }
+          await this.leavePresenceIfLastSocket(client,userId,sessionId);
         } catch {
           // The REST leave path or a revocation may already have ended participation.
         }
+      } else {
+        await client.leave(room(sessionId));
       }
-      await client.leave(room(sessionId));
       delete client.data.sessionId;
     }
   }
@@ -147,12 +154,11 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
       const previous = client.data.sessionId;
       if (typeof previous === 'string' && previous !== sessionId) {
         try {
-          await this.audio.leave(userId,previous);
-          await this.publishSession(userId,previous,'audio:participant:left');
+          await this.leavePresenceIfLastSocket(client,userId,previous);
         } catch {
           // A stale or revoked previous participation is cleaned up by presence expiry.
+          await client.leave(room(previous));
         }
-        await client.leave(room(previous));
       }
       await this.audio.join(userId, sessionId);
       const snapshot = await this.audio.getSession(userId, sessionId);
@@ -173,13 +179,14 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     if (typeof sessionId === 'string') {
       if (typeof userId === 'string') {
         try {
-          await this.audio.leave(userId,sessionId);
-          await this.publishSession(userId,sessionId,'audio:participant:left');
+          await this.leavePresenceIfLastSocket(client,userId,sessionId);
         } catch {
           // Always leave the socket room even if participation already ended.
+          await client.leave(room(sessionId));
         }
+      } else {
+        await client.leave(room(sessionId));
       }
-      await client.leave(room(sessionId));
     }
     delete client.data.sessionId;
     return { event: 'audio:left', data: { sessionId: sessionId ?? null } };
