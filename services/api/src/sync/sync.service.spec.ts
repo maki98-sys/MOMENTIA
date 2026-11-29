@@ -497,12 +497,13 @@ describe('SyncService', () => {
     clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-remove-comment'}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:postId,author_id:'author-1',space_id:null,audience:'public',status:'published',comment_id:commentId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]}) // comment author/block visibility
       .mockResolvedValueOnce({rowCount:1,rows:[{id:commentId,post_id:postId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]});
     await expect(service.push('user-1',{operations:[{operationId,type:'comment.remove',payload:{commentId}}]}))
       .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'comment',id:commentId,postId,removed:true}}]});
-    expect(clientQuery.mock.calls[4][0]).toContain("author_id=$2 AND status='visible'");
-    expect(clientQuery.mock.calls[5][0]).toContain('DELETE FROM content_reactions');
+    expect(clientQuery.mock.calls[5][0]).toContain("author_id=$2 AND status='visible'");
+    expect(clientQuery.mock.calls[6][0]).toContain('DELETE FROM content_reactions');
   });
 
   it('adds a timeline post only for an active non-guest member and a visible space post', async () => {
