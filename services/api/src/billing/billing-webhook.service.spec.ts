@@ -298,4 +298,48 @@ describe('BillingWebhookService',()=>{
     await expect(service.retryDeadLetter(eventId)).rejects.toBeInstanceOf(BadRequestException);
   });
 
+
+  it('rejects customer identifiers longer than 255 characters', async () => {
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_long_customer',
+      event_type: 'subscription.updated', payload: { ...validPayload, customerId: 'c'.repeat(256) }, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: jest.fn() }));
+    query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    await expect(service.processBatch()).resolves.toMatchObject({ claimed: 1, failed: 1 });
+    expect(query.mock.calls[0][1][1]).toContain('Invalid customerId.');
+  });
+
+  it('uses the fallback claim size for a non-numeric limit', async () => {
+    const clientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: clientQuery }));
+    await expect(service.claimBatch('invalid' as any)).resolves.toEqual([]);
+    expect(clientQuery.mock.calls[0][1]).toEqual([30]);
+  });
+
+  it('processes an event without occurredAt and uses default maintenance limits', async () => {
+    const payload = { userId, planCode: 'pro', subscriptionId: 'sub_no_timestamp' };
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_no_timestamp',
+      event_type: 'subscription.updated', payload, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'plan-id' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [{ processing_status: 'processed' }], rowCount: 1 });
+    await expect(service.processBatch()).resolves.toMatchObject({ processed: 1, failed: 0 });
+    expect(applyQuery.mock.calls[3][1][9]).toBeNull();
+
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.recoverStale()).resolves.toEqual({ recovered: 0 });
+    expect(query.mock.calls[1][1]).toEqual([300]);
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.listDeadLetter()).resolves.toEqual({ items: [] });
+    expect(query.mock.calls[2][1]).toEqual([50]);
+  });
+
 });
