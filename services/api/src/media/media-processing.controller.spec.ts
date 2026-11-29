@@ -43,7 +43,7 @@ describe('MediaProcessingController worker authentication', () => {
 
   it('requires the shared secret before every internal worker operation', () => {
     const invalid = 'invalid';
-    expect(() => controller.complete(invalid, jobId, { workerId, success: true })).toThrow(UnauthorizedException);
+    expect(() => controller.complete(invalid, jobId, { workerId, attempts: 1, success: true })).toThrow(UnauthorizedException);
     expect(() => controller.claimDeletions(invalid, { workerId })).toThrow(UnauthorizedException);
     expect(() => controller.completeDeletion(invalid, deletionId, { workerId, success: true })).toThrow(UnauthorizedException);
     expect(() => controller.cleanupExpiredUploads(invalid, {})).toThrow(UnauthorizedException);
@@ -59,6 +59,12 @@ describe('MediaProcessingController worker authentication', () => {
     (processing.claim as jest.Mock).mockReturnValue([{ id: jobId }]);
     expect(controller.claim(token, { workerId, limit: 5 })).toEqual([{ id: jobId }]);
     expect(processing.claim).toHaveBeenCalledWith(workerId, 5);
+  });
+
+  it('forwards the attempt token to the processing service', () => {
+    (processing.complete as jest.Mock).mockReturnValue({ status: 'completed' });
+    expect(controller.complete(token, jobId, { workerId, attempts: 3, success: true })).toEqual({ status: 'completed' });
+    expect(processing.complete).toHaveBeenCalledWith(workerId, jobId, { attempts: 3, success: true });
   });
 
   it('rejects unexpected claim fields even with valid credentials', () => {

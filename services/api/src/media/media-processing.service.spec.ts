@@ -33,6 +33,17 @@ describe('MediaProcessingService',()=>{
     expect(clientQuery.mock.calls[1][0]).toContain('storage_key_original');
   });
 
+  it('rejects completion from a stale attempt even when worker identity matches',async()=>{
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[],rowCount:0});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,scanVerdict:'clean'}))
+      .rejects.toBeInstanceOf(NotFoundException);
+    expect(clientQuery.mock.calls[1][0]).toContain('j.attempts=$3');
+    expect(clientQuery.mock.calls[1][1]).toEqual([jobId,worker,1]);
+  });
+
   it('records a clean virus scan and schedules the correct variant stage',async()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
@@ -41,7 +52,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,scanVerdict:'clean'}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,scanVerdict:'clean'}))
       .resolves.toMatchObject({jobId,status:'completed',mediaAssetId:assetId,nextStage:'variants'});
     expect(clientQuery.mock.calls[2][0]).toContain('moderation_scan_status');
     expect(clientQuery.mock.calls[3][0]).toContain('VALUES($1,$2)');
@@ -56,7 +67,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,scanVerdict:'unavailable'}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,scanVerdict:'unavailable'}))
       .resolves.toMatchObject({jobId,status:'failed',retryable:true,mediaAssetId:assetId,nextStage:'blocked'});
     expect(clientQuery.mock.calls[2][0]).toContain("moderation_scan_status='unavailable'");
     expect(clientQuery.mock.calls[2][0]).toContain("THEN 'quarantined'");
@@ -72,7 +83,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,scanVerdict:'unavailable'}))
+    await expect(service.complete(worker,jobId,{attempts:5,success:true,scanVerdict:'unavailable'}))
       .resolves.toMatchObject({jobId,status:'failed',retryable:false,nextStage:'blocked'});
     expect(clientQuery.mock.calls[3][0]).toContain("last_error_code='SCANNER_UNAVAILABLE'");
     expect(clientQuery.mock.calls[3][0]).toContain("status='failed'");
@@ -83,7 +94,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing'}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,variants:[{...variant,storageKey:'variants/../secret'}]}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[{...variant,storageKey:'variants/../secret'}]}))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
@@ -93,7 +104,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing'}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,variants:[{...variant,storageKey:'variants/33333333-3333-4333-8333-333333333333/thumb.webp'}]}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[{...variant,storageKey:'variants/33333333-3333-4333-8333-333333333333/thumb.webp'}]}))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
@@ -103,7 +114,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing'}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,variants:[{...variant,width:10000,height:10000}]}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[{...variant,width:10000,height:10000}]}))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
@@ -113,7 +124,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing'}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,variants:[{...variant,sizeBytes:200*1024*1024+1}]}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[{...variant,sizeBytes:200*1024*1024+1}]}))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
@@ -126,7 +137,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true,variants:[variant]}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[variant]}))
       .resolves.toMatchObject({status:'completed',nextStage:'continue'});
     expect(clientQuery.mock.calls[2][0]).toContain('INSERT INTO media_variants');
     expect(clientQuery.mock.calls[2][1][8]).toBe('s3');
@@ -143,7 +154,7 @@ describe('MediaProcessingService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.complete(worker,jobId,{success:true}))
+    await expect(service.complete(worker,jobId,{attempts:1,success:true}))
       .resolves.toMatchObject({status:'completed',nextStage:'ready'});
     expect(clientQuery.mock.calls[3][0]).toContain('count(*)');
     expect(clientQuery.mock.calls[4][0]).toContain("status='ready'");

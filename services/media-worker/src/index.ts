@@ -221,7 +221,7 @@ async function deliverJob(job: Job): Promise<void> {
   try {
     storage = createMediaWorkerStorage(job.storage_provider);
     result=await processJob(job);
-    const completion=await api<{status?:string}>(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{workerId:WORKER_ID,...result});
+    const completion=await api<{status?:string}>(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{workerId:WORKER_ID,attempts:job.attempts,...result});
     // The API may have cancelled a job because its asset was deleted or failed
     // while the worker was generating variants. Those objects were never committed
     // to media_variants and must not be left orphaned in object storage.
@@ -233,7 +233,7 @@ async function deliverJob(job: Job): Promise<void> {
     if(result&&/API 404:/.test(String(error))) await removeUncommittedVariants(result);
     const errorCode=error instanceof Error?error.name||'WORKER_ERROR':'WORKER_ERROR';
     await api(`/internal/media-processing/jobs/${job.id}/complete`,'POST',{
-      workerId:WORKER_ID,success:false,errorCode,
+      workerId:WORKER_ID,attempts:job.attempts,success:false,errorCode,
     });
     process.stderr.write(`job ${job.id} failed: ${String(error)}\\n`);
   }

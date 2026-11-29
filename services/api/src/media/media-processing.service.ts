@@ -47,8 +47,10 @@ export class MediaProcessingService {
     }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Job result is required.');
     const value=input as Record<string,unknown>;
-    if (Object.keys(value).some(key=>!['success','errorCode','result','scanVerdict','variants'].includes(key)) ||
-        typeof value.success!=='boolean') throw new BadRequestException('Invalid job result.');
+    if (Object.keys(value).some(key=>!['attempts','success','errorCode','result','scanVerdict','variants'].includes(key)) ||
+        typeof value.attempts!=='number' || !Number.isSafeInteger(value.attempts) || value.attempts<1 || typeof value.success!=='boolean') {
+      throw new BadRequestException('Invalid job result.');
+    }
     if (value.errorCode!==undefined && (typeof value.errorCode!=='string'||value.errorCode.length>120)) throw new BadRequestException('Invalid error code.');
     if (value.result!==undefined && (!value.result || typeof value.result!=='object' || Array.isArray(value.result) || Buffer.byteLength(JSON.stringify(value.result))>12000)) throw new BadRequestException('Invalid result metadata.');
     if (value.scanVerdict!==undefined && !['clean','rejected','unavailable'].includes(String(value.scanVerdict))) throw new BadRequestException('Invalid scan verdict.');
@@ -57,8 +59,8 @@ export class MediaProcessingService {
       const locked=await client.query(
         `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected,a.storage_provider,a.status asset_status
          FROM media_processing_jobs j JOIN media_assets a ON a.id=j.media_asset_id
-         WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2
-         FOR UPDATE OF j,a`,[jobId,workerId]);
+         WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2 AND j.attempts=$3
+         FOR UPDATE OF j,a`,[jobId,workerId,value.attempts]);
       if(!locked.rowCount) throw new NotFoundException('Processing job not found or not owned by this worker.');
       const job=locked.rows[0];
       if(job.asset_status==='deleted'||job.asset_status==='failed') {
