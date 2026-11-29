@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
@@ -87,6 +89,58 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
   });
 
   afterAll(async () => { await pool?.end(); });
+
+  it('accepts a complete direct upload only after checksum and detected MIME validation', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-direct-upload-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      const result = await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      expect(result).toMatchObject({ state: 'uploaded', asset_status: 'quarantined', bytes_received: file.length });
+
+      const asset = await pool.query(
+        'SELECT status,mime_type_detected FROM media_assets WHERE id=$1',
+        [assetId],
+      );
+      expect(asset.rows[0]).toMatchObject({ status: 'quarantined', mime_type_detected: 'image/jpeg' });
+
+      const jobs = await pool.query(
+        'SELECT job_type,status FROM media_processing_jobs WHERE media_asset_id=$1 ORDER BY job_type',
+        [assetId],
+      );
+      expect(jobs.rows.map(row => row.job_type).sort()).toEqual(['inspect', 'virus_scan']);
+      expect(storage.putFile).toHaveBeenCalledTimes(1);
+      expect(objects.get(`pending/${userId}/${assetId}`)).toEqual(file);
+
+      const usage = await pool.query(
+        "SELECT bytes_delta FROM storage_usage_events WHERE user_id=$1 AND media_asset_id=$2 AND event_type='uploaded'",
+        [userId, assetId],
+      );
+      expect(usage.rows).toHaveLength(1);
+      expect(Number(usage.rows[0].bytes_delta)).toBe(file.length);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects a direct upload with a mismatched whole-file checksum before storage writes', async () => {
+    await seedUpload('0'.repeat(64));
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-direct-upload-invalid-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await expect(service.receiveUploadFile(userId, uploadId, staged, file.length))
+        .rejects.toThrow('SHA-256 checksum mismatch.');
+      expect(storage.putFile).not.toHaveBeenCalled();
+      const upload = await pool.query('SELECT state FROM media_uploads WHERE id=$1', [uploadId]);
+      expect(upload.rows[0].state).toBe('created');
+      const jobs = await pool.query('SELECT 1 FROM media_processing_jobs WHERE media_asset_id=$1', [assetId]);
+      expect(jobs.rowCount).toBe(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 
   it('rejects another account before storing an upload part', async () => {
     await seedUpload();
