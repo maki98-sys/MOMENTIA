@@ -196,4 +196,106 @@ describe('BillingWebhookService',()=>{
     expect(query).toHaveBeenCalledWith(expect.stringContaining("processing_status='dead_letter'"), [expected]);
   });
 
+
+  it('accepts a newly inserted verified event and rejects oversized payloads', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: eventId, processing_status: 'received' }], rowCount: 1 });
+    await expect(service.ingestVerifiedEvent('stripe', 'evt_new', 'subscription.activated', validPayload))
+      .resolves.toMatchObject({ accepted: true, duplicate: false, event: { id: eventId } });
+    await expect(service.ingestVerifiedEvent('stripe', 'evt_large', 'subscription.activated', { data: 'x'.repeat(32001) }))
+      .rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('returns a null prior event for a duplicate whose original row is missing', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }).mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.ingestVerifiedEvent('stripe', 'evt_missing', 'subscription.updated', validPayload))
+      .resolves.toEqual({ accepted: true, duplicate: true, event: null });
+  });
+
+  it.each([
+    ['subscription.cancelled', { cancelAtPeriodEnd: false }, 'cancelled', false],
+    ['subscription.cancelled', { cancelAtPeriodEnd: true, status: 'trialing' }, 'trialing', true],
+    ['subscription.payment_failed', {}, 'past_due', false],
+    ['subscription.expired', { cancelAtPeriodEnd: true }, 'expired', false],
+  ])('maps %s into the expected subscription state', async (eventType, overrides, expectedStatus, expectedCancel) => {
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_state', event_type: eventType,
+      payload: { ...validPayload, ...overrides }, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'plan-id' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [{ processing_status: 'processed' }], rowCount: 1 });
+
+    await expect(service.processBatch()).resolves.toMatchObject({ claimed: 1, processed: 1, failed: 0 });
+    const insert = applyQuery.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO user_subscriptions'));
+    expect(insert[1][2]).toBe(expectedStatus);
+    expect(insert[1][8]).toBe(expectedCancel);
+    expect(applyQuery.mock.calls.some(([sql]) => String(sql).includes("status='cancelled'"))).toBe(expectedStatus === 'trialing' || expectedStatus === 'past_due');
+  });
+
+  it.each([
+    ['unknown plan', { plan: { rows: [], rowCount: 0 }, user: { rows: [{ id: userId }], rowCount: 1 }, existing: { rows: [], rowCount: 0 } }],
+    ['unknown user', { plan: { rows: [{ id: 'plan-id' }], rowCount: 1 }, user: { rows: [], rowCount: 0 }, existing: { rows: [], rowCount: 0 } }],
+    ['subscription linked to another user', { plan: { rows: [{ id: 'plan-id' }], rowCount: 1 }, user: { rows: [{ id: userId }], rowCount: 1 }, existing: { rows: [{ id: 'sub-id', user_id: '33333333-3333-4333-8333-333333333333' }], rowCount: 1 } }],
+  ])('schedules retry when applying an event fails: %s', async (_label, results) => {
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_failure',
+      event_type: 'subscription.updated', payload: validPayload, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce(results.plan)
+      .mockResolvedValueOnce(results.user)
+      .mockResolvedValueOnce(results.existing);
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    await expect(service.processBatch()).resolves.toMatchObject({ claimed: 1, processed: 0, failed: 1 });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("processing_status=CASE WHEN attempts>=10 THEN 'dead_letter' ELSE 'failed' END"),
+      [eventId, expect.any(String)]);
+  });
+
+  it('moves exhausted attempts to dead letter and handles non-Error failures', async () => {
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_dead',
+      event_type: 'subscription.updated', payload: validPayload, attempts: 10 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockRejectedValueOnce('unexpected');
+    query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    await expect(service.processBatch()).resolves.toEqual({ claimed: 1, processed: 0, ignored: 0, failed: 1 });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("ELSE 'failed' END"),
+      [eventId, 'Unknown billing webhook error']);
+  });
+
+  it('uses the default claim size and counts a missing processing state as processed', async () => {
+    const event = { id: eventId, provider: 'stripe', provider_event_id: 'evt_default',
+      event_type: 'subscription.activated', payload: validPayload, attempts: 1 };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    const applyQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'plan-id' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: userId }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: applyQuery }));
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.processBatch(0)).resolves.toEqual({ claimed: 1, processed: 1, ignored: 0, failed: 0 });
+    expect(claimQuery.mock.calls[0][1]).toEqual([30]);
+  });
+
+  it('returns zero when stale recovery has a null row count and validates unsafe timeouts', async () => {
+    await expect(service.recoverStale(Number.NaN)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.recoverStale(3601)).rejects.toBeInstanceOf(BadRequestException);
+    query.mockResolvedValueOnce({ rows: [], rowCount: null });
+    await expect(service.recoverStale(60)).resolves.toEqual({ recovered: 0 });
+  });
+
+  it('rejects a dead-letter retry when the event is not retryable', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.retryDeadLetter(eventId)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
 });
