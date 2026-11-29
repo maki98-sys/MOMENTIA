@@ -117,7 +117,9 @@ describe('PrivacyService',()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:requestId,user_id:userId,processing_attempts:2}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{total:1}],rowCount:1});
+      .mockResolvedValueOnce({rows:[{total:1}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{total:0}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{total:0}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await expect(service.completeDeletionRequest(worker,requestId,{attempts:2,success:true,purged:true}))
       .rejects.toBeInstanceOf(ConflictException);
