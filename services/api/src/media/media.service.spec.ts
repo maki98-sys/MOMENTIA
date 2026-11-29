@@ -171,14 +171,20 @@ describe('MediaService',()=>{
    storage_key_original:'pending/u/asset-1',declared_mime_type:'image/jpeg',
   }]});
   query.mockResolvedValueOnce({rowCount:1,rows:[{id:uploadId,state:'uploaded',media_asset_id:'asset-1',asset_status:'quarantined'}]});
+  const transactionQueries:string[]=[];
   transaction.mockImplementation(async (operation:(client:unknown)=>Promise<unknown>) =>
-   operation({query:jest.fn().mockResolvedValue({rowCount:1,rows:[]})}));
+   operation({query:jest.fn(async(sql:string)=>{
+    transactionQueries.push(String(sql));
+    if(String(sql).includes('SELECT state FROM media_uploads')) return {rowCount:1,rows:[{state:'created'}]};
+    return {rowCount:1,rows:[]};
+   })}));
   try {
    const uploadService=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
    const result=await uploadService.receiveUpload('u',uploadId,bytes);
    const stored=await readFile(join(root,'pending','u','asset-1'));
    expect(stored).toEqual(bytes);
    expect(result).toMatchObject({state:'uploaded',asset_status:'quarantined'});
+   expect(transactionQueries[0]).toContain('FOR UPDATE');
    expect(transaction).toHaveBeenCalledTimes(1);
   } finally {
    if(previous===undefined) delete process.env.MEDIA_STORAGE_DIR;
@@ -200,11 +206,17 @@ describe('MediaService',()=>{
    storage_key_original:'pending/u/asset-stream',declared_mime_type:'image/jpeg',storage_provider:'local',
   }]});
   query.mockResolvedValueOnce({rowCount:1,rows:[{id:uploadId,state:'uploaded',media_asset_id:'asset-stream',asset_status:'quarantined'}]});
+  const transactionQueries:string[]=[];
   transaction.mockImplementation(async(operation:(client:unknown)=>Promise<unknown>)=>
-   operation({query:jest.fn().mockResolvedValue({rowCount:1,rows:[]})}));
+   operation({query:jest.fn(async(sql:string)=>{
+    transactionQueries.push(String(sql));
+    if(String(sql).includes('SELECT state FROM media_uploads')) return {rowCount:1,rows:[{state:'created'}]};
+    return {rowCount:1,rows:[]};
+   })}));
   try {
    const uploadService=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
    const result=await uploadService.receiveUploadFile('u',uploadId,staged,bytes.length);
+   expect(transactionQueries[0]).toContain('FOR UPDATE');
    expect(await readFile(join(root,'pending/u/asset-stream'))).toEqual(bytes);
    expect(result).toMatchObject({state:'uploaded',asset_status:'quarantined'});
   } finally {
