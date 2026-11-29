@@ -8,12 +8,14 @@ import { DatabaseService } from '../src/database/database.service';
 import { MediaService } from '../src/media/media.service';
 import { MediaProcessingService } from '../src/media/media-processing.service';
 import { MediaStorage } from '../src/media/media-storage.service';
+import { SocialService } from '../src/social/social.service';
 
 describe('Media resumable upload PostgreSQL lifecycle', () => {
   let pool: Pool;
   let database: DatabaseService;
   let service: MediaService;
   let processing: MediaProcessingService;
+  let social: SocialService;
   let userId: string;
   let otherUserId: string;
   let assetId: string;
@@ -79,12 +81,16 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     database = new DatabaseService(pool);
     service = new MediaService(database, storage);
     processing = new MediaProcessingService(database);
+    social = new SocialService(database);
   });
 
   beforeEach(() => { objects.clear(); jest.clearAllMocks(); });
 
   afterEach(async () => {
     if (!userId) return;
+    await pool.query('DELETE FROM user_blocks WHERE blocker_id=ANY($1::uuid[]) OR blocked_id=ANY($1::uuid[])', [[userId, otherUserId]]);
+    await pool.query('DELETE FROM user_relationships WHERE requester_id=ANY($1::uuid[]) OR target_id=ANY($1::uuid[])', [[userId, otherUserId]]);
+    await pool.query('DELETE FROM posts WHERE media_asset_id=$1', [assetId]);
     await pool.query('DELETE FROM storage_usage_events WHERE user_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM media_assets WHERE owner_id=ANY($1::uuid[])', [[userId, otherUserId]]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[userId, otherUserId]]);
@@ -567,6 +573,67 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     await seedUpload();
     await expect(service.getAssetContent(userId, assetId, 'original'))
       .rejects.toMatchObject({ status: 404 });
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('allows a viewer to resolve media attached to a published public post', async () => {
+    await seedUpload();
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+    await social.create(userId, {
+      body: 'Public media authorization fixture',
+      mediaAssetId: assetId,
+      audience: 'public',
+    });
+
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      storageKey: `pending/${userId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('allows an accepted follower to resolve media attached to a followers-only post', async () => {
+    await seedUpload();
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+    await pool.query(
+      "INSERT INTO user_relationships(requester_id,target_id,state) VALUES($1,$2,'accepted')",
+      [otherUserId, userId],
+    );
+    await social.create(userId, {
+      body: 'Followers media authorization fixture',
+      mediaAssetId: assetId,
+      audience: 'followers',
+    });
+
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      storageKey: `pending/${userId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('revokes media access immediately when either account blocks the other', async () => {
+    await seedUpload();
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+    await social.create(userId, {
+      body: 'Blocked media authorization fixture',
+      mediaAssetId: assetId,
+      audience: 'public',
+    });
+    await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+      mimeType: 'image/jpeg',
+    });
+
+    await social.block(otherUserId, userId);
+
     await expect(service.getAssetContent(otherUserId, assetId, 'original'))
       .rejects.toMatchObject({ status: 404 });
   });
