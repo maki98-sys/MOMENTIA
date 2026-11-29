@@ -899,6 +899,7 @@ describe('SyncService', () => {
       if (sql.includes('INSERT INTO sync_snapshot_sessions')) return { rows: [{
         id: '123e4567-e89b-42d3-a456-426614174099', created_at: new Date(0),
       }] };
+      if (sql.includes('ORDER BY created_at DESC OFFSET 1')) return { rowCount: 1, rows: [{ id: '123e4567-e89b-42d3-a456-426614174098' }] };
       return { rowCount: 0, rows: [] };
     });
 
@@ -958,6 +959,20 @@ describe('SyncService', () => {
       rejected: 1, results: [{ state: 'rejected', errorCode: 'SYNC_OPERATION_INTERRUPTED', replayed: true }],
     });
     expect(clientQuery.mock.calls[3][0]).toContain("SET state='rejected'");
+  });
+
+  it('does not allow snapshot sections to change during pagination', async () => {
+    const snapshotId = '123e4567-e89b-42d3-a456-426614174097';
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // isolation
+      .mockResolvedValueOnce({ rows: [] }) // shared authorization lock
+      .mockResolvedValueOnce({ rows: [] }) // user lock
+      .mockResolvedValueOnce({ rows: [] }) // expired session cleanup
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        sections: ['profile'], cursor: '8', created_at: new Date(0),
+      }] }); // saved snapshot
+    await expect(service.snapshot('user-1', { snapshotId, sections: ['posts'] }))
+      .rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('keeps a fresh processing receipt in processing state', async () => {
