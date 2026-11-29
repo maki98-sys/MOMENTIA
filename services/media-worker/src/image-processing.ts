@@ -15,6 +15,14 @@ export function buildVariantStorageKey(
   return `variants/${assetId}/${variantType}-${jobId}-attempt-${attempt}.${extension}`;
 }
 
+/** Keep the media extension last so FFmpeg can infer the output container. */
+export function buildTemporaryVariantStorageKey(storageKey: string, jobId: string): string {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const extension = storageKey.match(/\.([a-z0-9]{2,5})$/i)?.[1];
+  if (!uuid.test(jobId) || !extension) throw new Error('Invalid temporary media variant identity');
+  return `${storageKey.slice(0, -(extension.length + 1))}.tmp-${jobId}.${extension}`;
+}
+
 export type RenderedImageVariant = {
   size: number;
   width: number;

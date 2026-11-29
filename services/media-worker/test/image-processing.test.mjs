@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { buildVariantStorageKey, renderImageVariant } from '../dist/image-processing.js';
+import { buildTemporaryVariantStorageKey, buildVariantStorageKey, renderImageVariant } from '../dist/image-processing.js';
 
 test('image variants apply EXIF orientation and strip source metadata', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'momentia-image-test-'));
@@ -57,5 +57,10 @@ test('variant storage keys are isolated by processing attempt', () => {
   assert.notEqual(first,otherJob);
   assert.equal(first,`variants/${assetId}/thumbnail-${jobId}-attempt-1.webp`);
   assert.equal(buildVariantStorageKey(assetId,'video_poster',jobId,1,'jpg').endsWith('.jpg'),true);
+  const posterKey=buildVariantStorageKey(assetId,'video_poster',jobId,1,'jpg');
+  const temporaryPosterKey=buildTemporaryVariantStorageKey(posterKey,jobId);
+  assert.equal(temporaryPosterKey.endsWith('.jpg'),true);
+  assert.ok(temporaryPosterKey.includes(`.tmp-${jobId}.`));
+  assert.throws(()=>buildTemporaryVariantStorageKey(posterKey,'invalid-job-id'),/identity/);
   assert.throws(()=>buildVariantStorageKey(assetId,'thumbnail',jobId,0),/identity/);
 });
