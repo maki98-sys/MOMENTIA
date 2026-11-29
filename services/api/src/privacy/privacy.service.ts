@@ -209,6 +209,7 @@ export class PrivacyService {
       }
       return claimed.rows.map((request: Record<string,unknown>)=>({
         ...request,
+        processing_attempts:Number(request.processing_attempts),
         purgePreparation:'media_deletion_queued',
       }));
     });
