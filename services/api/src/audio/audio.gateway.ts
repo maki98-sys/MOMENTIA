@@ -189,10 +189,21 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
       const snapshot = await this.audio.getSession(userId, sessionId);
       await client.join(room(sessionId));
       client.data.sessionId = sessionId;
+      // REST leave can commit after audio.join but before this socket enters the room.
+      // Revalidate after joining so a REST leave cannot miss a pending socket join.
+      if (!(await this.audio.isActiveParticipant(userId, sessionId))) {
+        await client.leave(room(sessionId));
+        delete client.data.sessionId;
+        return { event: 'audio:error', data: { code: 'PARTICIPATION_INACTIVE' } };
+      }
       client.emit('audio:snapshot', snapshot);
       this.server.to(room(sessionId)).emit('audio:participant:joined', { sessionId, userId, serverVersion: snapshot.server_version });
       return { event: 'audio:joined', data: { sessionId, serverVersion: snapshot.server_version } };
     } catch {
+      if (client.data.sessionId === sessionId) {
+        await client.leave(room(sessionId));
+        delete client.data.sessionId;
+      }
       return { event: 'audio:error', data: { code: 'SESSION_ACCESS_DENIED' } };
     }
     });

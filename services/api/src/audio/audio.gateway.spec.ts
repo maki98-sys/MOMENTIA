@@ -185,6 +185,7 @@ describe('AudioGateway', () => {
     const snapshot = { id: '11111111-1111-4111-8111-111111111111', server_version: 4 };
     (audio.join as jest.Mock).mockResolvedValue({joined:true});
     (audio.getSession as jest.Mock).mockResolvedValue(snapshot);
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValue(true);
     gateway.server = {to:jest.fn(()=>({emit:jest.fn()}))} as any;
     const socket = { data: { userId: 'user-123' }, join: jest.fn(), emit: jest.fn() } as any;
     const result = await gateway.join(socket, { sessionId: snapshot.id });
@@ -193,6 +194,30 @@ describe('AudioGateway', () => {
     expect(socket.emit).toHaveBeenCalledWith('audio:snapshot', snapshot);
     expect(result).toEqual({ event: 'audio:joined', data: { sessionId: snapshot.id, serverVersion: 4 } });
   });
+  it('removes a socket if REST leave ended participation while the socket was joining', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    const emit = jest.fn();
+    (audio.join as jest.Mock).mockResolvedValue({ joined: true });
+    (audio.getSession as jest.Mock).mockResolvedValue({ id: sessionId, server_version: 5 });
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValue(false);
+    gateway.server = { to: jest.fn(() => ({ emit })) } as any;
+    const socket = {
+      data: { userId: 'user-123' },
+      join: jest.fn().mockResolvedValue(undefined),
+      leave: jest.fn().mockResolvedValue(undefined),
+      emit: jest.fn(),
+    } as any;
+
+    const result = await gateway.join(socket, { sessionId });
+
+    expect(result).toEqual({ event: 'audio:error', data: { code: 'PARTICIPATION_INACTIVE' } });
+    expect(audio.isActiveParticipant).toHaveBeenCalledWith('user-123', sessionId);
+    expect(socket.join).toHaveBeenCalledWith(`audio-session:${sessionId}`);
+    expect(socket.leave).toHaveBeenCalledWith(`audio-session:${sessionId}`);
+    expect(socket.data.sessionId).toBeUndefined();
+    expect(emit).not.toHaveBeenCalledWith('audio:participant:joined', expect.anything());
+  });
+
   it('serializes a heartbeat received while the same socket is still joining', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     let finishJoin!: () => void;
