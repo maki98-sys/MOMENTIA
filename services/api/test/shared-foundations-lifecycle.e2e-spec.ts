@@ -82,9 +82,9 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       startsAt: '2026-12-20T18:00:00-05:00',
       endsAt: '2026-12-20T22:00:00-05:00',
     });
-    const created = await spaces.create(ownerId, input);
-    createdSpaceIds.push(String(created.id));
-    return String(created.id);
+    const created = await spaces.create(ownerId, input) as unknown as { id: string };
+    createdSpaceIds.push(created.id);
+    return created.id;
   }
 
   it('provisions accounts, protects profiles, creates an event and accepts an invitation into a shared membership', async () => {
@@ -184,6 +184,6 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     );
     expect(activeMembers.rows).toHaveLength(2);
     expect(activeMembers.rows[0].role === 'owner' || activeMembers.rows[1].role === 'owner').toBe(true);
-    expect(activeMembers.some((member: { role: string }) => member.role === 'guest')).toBe(true);
+    expect(activeMembers.rows.some((member: { role: string }) => member.role === 'guest')).toBe(true);
   });
 });
