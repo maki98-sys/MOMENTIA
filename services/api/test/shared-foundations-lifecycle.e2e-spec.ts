@@ -367,7 +367,7 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       maxUses: 2,
     });
     await pool.query(
-      'UPDATE space_invitations SET expires_at=now()-interval \'1 minute\' WHERE id=$1',
+      'UPDATE space_invitations SET created_at=now()-interval \'2 minutes\', expires_at=now()-interval \'1 minute\' WHERE id=$1',
       [expired.id],
     );
     await expect(invitations.preview(expired.token))
