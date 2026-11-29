@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
+import { ConfigService } from '@nestjs/config';
 import { DatabaseService } from '../src/database/database.service';
 import { OidcIdentityService } from '../src/auth/oidc-identity.service';
+import { DeviceSessionService } from '../src/auth/device-session.service';
+import { SessionTokenService } from '../src/auth/session-token.service';
 import { ProfileService } from '../src/profile/profile.service';
 import { SpacesService } from '../src/spaces/spaces.service';
 import { InvitationsService } from '../src/invitations/invitations.service';
@@ -14,6 +17,11 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 8 });
   const database = new DatabaseService(pool);
   const identities = new OidcIdentityService(database);
+  const devices = new DeviceSessionService(database);
+  const sessionTokens = new SessionTokenService(
+    database,
+    new ConfigService({ MOMENTIA_SESSION_SECRET: 'momentia-shared-foundations-e2e-secret'.padEnd(64, 'x') }),
+  );
   const profiles = new ProfileService(database);
   const spaces = new SpacesService(database);
   const invitations = new InvitationsService(database);
@@ -93,6 +101,19 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       visibility: 'public',
     });
     expect((await profiles.getPublicProfile(inviteeId, ownerId)).displayName).toBe('Event Host');
+
+    const device = await devices.registerDevice(ownerId, {
+      deviceKey: randomUUID(),
+      platform: 'android',
+    });
+    const session = await sessionTokens.create(ownerId, device.id);
+    expect(await sessionTokens.verifyAccessToken(session.accessToken)).toMatchObject({
+      userId: ownerId,
+      sessionId: session.sessionId,
+    });
+    await devices.revokeDevice(ownerId, device.id);
+    await expect(sessionTokens.verifyAccessToken(session.accessToken))
+      .rejects.toThrow('MOMENTIA session is revoked or expired.');
 
     const spaceId = await createEvent();
     const invitationInput = invitations.validateCreateInput({
