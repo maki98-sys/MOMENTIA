@@ -519,6 +519,22 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO timeline_entries');
   });
 
+  it('locks a ready actor-owned media asset before adding it to a timeline', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174051';
+    const mediaAssetId='123e4567-e89b-42d3-a456-426614174052';
+    const entryId='123e4567-e89b-42d3-a456-426614174053';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-timeline-media'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{role:'member'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:mediaAssetId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId,space_id:spaceId,media_asset_id:mediaAssetId,source:'upload'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'timeline.add',payload:{spaceId,mediaAssetId,source:'upload'}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'timeline_entry',id:entryId}}]});
+    expect(clientQuery.mock.calls[3][0]).toContain("owner_id=$2 AND status='ready' FOR SHARE");
+    expect(clientQuery.mock.calls[3][1]).toEqual([mediaAssetId,'user-1']);
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO timeline_entries');
+  });
+
   it('adds a ready owned media asset to an accessible album and records timeline/audit entries', async () => {
     const spaceId='123e4567-e89b-42d3-a456-426614174035', albumId='123e4567-e89b-42d3-a456-426614174036';
     const mediaAssetId='123e4567-e89b-42d3-a456-426614174037', itemId='123e4567-e89b-42d3-a456-426614174038';
