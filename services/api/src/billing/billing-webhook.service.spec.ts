@@ -112,4 +112,42 @@ describe('BillingWebhookService',()=>{
     await expect(service.retryDeadLetter(eventId)).resolves.toMatchObject({retried:true,event:{id:eventId}});
     expect(query.mock.calls[0][0]).toContain("processing_status='dead_letter'");
   });
+  
+  it.each([
+    ['non-object payload', []],
+    ['invalid user UUID', { ...validPayload, userId: 'bad' }],
+    ['invalid plan code', { ...validPayload, planCode: 'INVALID' }],
+    ['empty subscription identity', { ...validPayload, subscriptionId: '   ' }],
+    ['oversized subscription identity', { ...validPayload, subscriptionId: 's'.repeat(256) }],
+    ['invalid period start', { ...validPayload, periodStart: 'not-a-date' }],
+    ['invalid period end', { ...validPayload, periodEnd: 'not-a-date' }],
+    ['non-increasing subscription period', { ...validPayload, periodStart: '2026-12-01T00:00:00.000Z' }],
+    ['invalid customer identity', { ...validPayload, customerId: 42 }],
+    ['invalid cancellation flag', { ...validPayload, cancelAtPeriodEnd: 'yes' }],
+    ['invalid provider timestamp', { ...validPayload, occurredAt: 'not-a-date' }],
+    ['unsupported subscription status', { ...validPayload, status: 'paused' }],
+  ])('rejects %s and schedules the verified event for retry', async (_label, payload) => {
+    const event = {
+      id: eventId,
+      provider: 'stripe',
+      provider_event_id: 'evt_invalid',
+      event_type: 'subscription.updated',
+      payload,
+      attempts: 1,
+    };
+    const claimQuery = jest.fn().mockResolvedValueOnce({ rows: [event], rowCount: 1 });
+    transaction
+      .mockImplementationOnce(async (work: any) => work({ query: claimQuery }))
+      .mockImplementationOnce(async (work: any) => work({ query: jest.fn() }));
+    query.mockResolvedValueOnce({ rows: [], rowCount: 1 });
+
+    await expect(service.processBatch()).resolves.toEqual({
+      claimed: 1, processed: 0, ignored: 0, failed: 1,
+    });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("processing_status=CASE WHEN attempts>=10 THEN 'dead_letter' ELSE 'failed' END"),
+      [eventId, expect.any(String)],
+    );
+  });
+
 });
