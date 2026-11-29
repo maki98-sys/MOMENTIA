@@ -43,7 +43,11 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
   const file = Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0x00, 0x43, 0x01, 0x02]);
   const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
-  async function seedUpload(expectedChecksum = sha256(file)) {
+  async function seedUpload(
+    expectedChecksum = sha256(file),
+    options: { bytes?: Buffer; declaredMime?: string; filename?: string } = {},
+  ) {
+    const uploadBytes = options.bytes ?? file;
     userId = randomUUID();
     otherUserId = randomUUID();
     assetId = randomUUID();
@@ -57,15 +61,15 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
       `INSERT INTO media_assets(
          id,owner_id,storage_key_original,storage_provider,original_filename,
          mime_type_detected,size_bytes,checksum_sha256,status
-       ) VALUES($1,$2,$3,'local','photo.jpg','application/octet-stream',$4,$5,'pending')`,
-      [assetId, userId, `pending/${userId}/${assetId}`, file.length, expectedChecksum],
+       ) VALUES($1,$2,$3,'local',$6,'application/octet-stream',$4,$5,'pending')`,
+      [assetId, userId, `pending/${userId}/${assetId}`, uploadBytes.length, expectedChecksum, options.filename ?? 'photo.jpg'],
     );
     await pool.query(
       `INSERT INTO media_uploads(
          id,media_asset_id,uploader_id,state,bytes_received,idempotency_key,
          declared_mime_type,request_fingerprint,expires_at
-       ) VALUES($1,$2,$3,'created',0,$4,'image/jpeg',$5,now()+interval '1 hour')`,
-      [uploadId, assetId, userId, `media-e2e-${uploadId}`, 'a'.repeat(64)],
+       ) VALUES($1,$2,$3,'created',0,$4,$5,$6,now()+interval '1 hour')`,
+      [uploadId, assetId, userId, `media-e2e-${uploadId}`, options.declaredMime ?? 'image/jpeg', 'a'.repeat(64)],
     );
   }
 
@@ -408,6 +412,82 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
         variant_type: 'thumbnail',
         mime_type: 'image/webp',
         storage_key: variant.storageKey,
+      }]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('processes an MP4 upload through clean scan, video poster registration and publication', async () => {
+    const video = Buffer.from([
+      0x00, 0x00, 0x00, 0x10, 0x66, 0x74, 0x79, 0x70,
+      0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x00, 0x00,
+    ]);
+    await seedUpload(sha256(video), {
+      bytes: video,
+      declaredMime: 'video/mp4',
+      filename: 'clip.mp4',
+    });
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-video-pipeline-e2e-'));
+    const staged = join(directory, 'clip.mp4');
+    await writeFile(staged, video);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, video.length);
+      const workerId = 'media-video-pipeline-e2e';
+      const initialJobs = await processing.claim(workerId, 10);
+      expect(initialJobs.map(job => job.job_type).sort()).toEqual(['inspect', 'virus_scan']);
+      for (const job of initialJobs) {
+        await processing.complete(workerId, String(job.id), {
+          attempts: Number(job.attempts),
+          success: true,
+          ...(job.job_type === 'virus_scan' ? { scanVerdict: 'clean' } : {}),
+        });
+      }
+
+      const [posterJob] = await processing.claim(workerId, 10);
+      expect(posterJob.job_type).toBe('video_poster');
+      const poster = {
+        variantType: 'video_poster',
+        storageKey: `variants/${assetId}/video-poster-e2e.jpg`,
+        mimeType: 'image/jpeg',
+        sizeBytes: 2048,
+        width: 320,
+        height: 240,
+        checksumSha256: 'c'.repeat(64),
+      };
+      await processing.complete(workerId, String(posterJob.id), {
+        attempts: Number(posterJob.attempts),
+        success: true,
+        variants: [poster],
+        result: { variantCount: 1 },
+      });
+
+      const [finalizeJob] = await processing.claim(workerId, 10);
+      expect(finalizeJob.job_type).toBe('finalize');
+      await processing.complete(workerId, String(finalizeJob.id), {
+        attempts: Number(finalizeJob.attempts),
+        success: true,
+      });
+
+      const asset = await pool.query(
+        'SELECT status,mime_type_detected,moderation_scan_status,processing_completed_at FROM media_assets WHERE id=$1',
+        [assetId],
+      );
+      expect(asset.rows[0].status).toBe('ready');
+      expect(asset.rows[0].mime_type_detected).toBe('video/mp4');
+      expect(asset.rows[0].moderation_scan_status).toBe('clean');
+      expect(asset.rows[0].processing_completed_at).not.toBeNull();
+
+      const upload = await pool.query('SELECT state FROM media_uploads WHERE id=$1', [uploadId]);
+      expect(upload.rows[0].state).toBe('completed');
+      const variants = await pool.query(
+        'SELECT variant_type,mime_type,storage_key FROM media_variants WHERE media_asset_id=$1',
+        [assetId],
+      );
+      expect(variants.rows).toEqual([{
+        variant_type: 'video_poster',
+        mime_type: 'image/jpeg',
+        storage_key: poster.storageKey,
       }]);
     } finally {
       await rm(directory, { recursive: true, force: true });
