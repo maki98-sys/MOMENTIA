@@ -109,4 +109,10 @@ describe('BillingService', () => {
     });
     expect(db.query).toHaveBeenCalledWith(expect.any(String), ['user-1']);
   });
+  
+  it('returns null when the database omits rowCount and returns no entitlement rows', async () => {
+    db.query.mockResolvedValue({ rows: [], rowCount: null } as never);
+    await expect(service.getEntitlements('user-1')).resolves.toBeNull();
+  });
+
 });
