@@ -228,4 +228,17 @@ describe('SocialService',()=>{
   expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
  });
 
+ it('prevents guests from removing reactions on visible space posts', async () => {
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{audience:'space',space_id:'s1',role:'guest'}]});
+  transaction.mockImplementationOnce(async(fn:any)=>fn({query:clientQuery}));
+  await expect(service.removeReaction('guest-1','space-post'))
+   .rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(3);
+  expect(clientQuery.mock.calls[2][0]).toContain('space_memberships');
+  expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('DELETE FROM content_reactions'))).toBe(false);
+ });
+
 });
