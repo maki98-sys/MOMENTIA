@@ -850,4 +850,41 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO event_rsvps'))).toBe(false);
   });
 
+
+  it('rejects invalid RSVP guest-count boundaries and oversized notes before querying the event', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174074';
+    const invalidCases = [
+      { payload:{spaceId,response:'going',guestCount:-1}, code:'INVALID_GUEST_COUNT' },
+      { payload:{spaceId,response:'going',guestCount:21}, code:'INVALID_GUEST_COUNT' },
+      { payload:{spaceId,response:'going',guestCount:1.5}, code:'INVALID_GUEST_COUNT' },
+      { payload:{spaceId,response:'going',guestCount:0,note:'x'.repeat(501)}, code:'INVALID_RSVP_NOTE' },
+    ];
+
+    for (const [index, item] of invalidCases.entries()) {
+      clientQuery.mockReset();
+      query.mockReset();
+      clientQuery.mockResolvedValueOnce({rows:[]})
+        .mockResolvedValueOnce({rowCount:1,rows:[{id:`receipt-rsvp-invalid-${index}`}]});
+      const canonicalPayload=Object.fromEntries(Object.entries(item.payload).sort(([a],[b])=>a.localeCompare(b)));
+      const requestHash=require('node:crypto').createHash('sha256')
+        .update(JSON.stringify({payload:canonicalPayload,type:'event.rsvp.set'})).digest('hex');
+      query.mockResolvedValueOnce({rowCount:1,rows:[]})
+        .mockResolvedValueOnce({rowCount:1,rows:[{
+          operation_type:'event.rsvp.set',state:'rejected',error_code:item.code,request_hash:requestHash,
+        }]});
+
+      await expect(service.push('user-1',{operations:[{
+        operationId:`123e4567-e89b-42d3-a456-4266141740${75+index}`,
+        type:'event.rsvp.set',payload:item.payload,
+      }]})).resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{state:'rejected',errorCode:item.code,replayed:true}],
+      });
+      expect(clientQuery).toHaveBeenCalledTimes(2);
+      expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('FROM event_details'))).toBe(false);
+      expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO event_rsvps'))).toBe(false);
+      expect(query.mock.calls[0][0]).toContain('INSERT INTO sync_operation_receipts');
+    }
+  });
+
 });
