@@ -82,6 +82,34 @@ describe('AudioGateway', () => {
     expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
+  it('keeps participant presence when another socket for the same user remains connected', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    gateway.server = { in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([
+      { data: { userId: 'user-123' } },
+      { data: { userId: 'another-user' } },
+    ]) })) } as any;
+    const socket = { data: { userId: 'user-123', sessionId }, leave: jest.fn() } as any;
+    await gateway.handleDisconnect(socket);
+    expect(audio.leave).not.toHaveBeenCalled();
+    expect(socket.leave).toHaveBeenCalledWith(`audio-session:${sessionId}`);
+  });
+
+  it('marks participation left when the disconnecting socket is the last one for that user', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    gateway.server = { in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([
+      { data: { userId: 'another-user' } },
+    ]) })) } as any;
+    (audio.leave as jest.Mock).mockResolvedValueOnce({ left: true });
+    (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId });
+    gateway.server = {
+      in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([{ data: { userId: 'another-user' } }]) })),
+      to: jest.fn(() => ({ emit: jest.fn() })),
+    } as any;
+    const socket = { data: { userId: 'user-123', sessionId }, leave: jest.fn() } as any;
+    await gateway.handleDisconnect(socket);
+    expect(audio.leave).toHaveBeenCalledWith('user-123', sessionId);
+  });
+
   it('does not join a session room when membership lookup fails', async () => {
     (audio.join as jest.Mock).mockResolvedValue({joined:true});
     (audio.getSession as jest.Mock).mockRejectedValue(new Error('not a member'));
