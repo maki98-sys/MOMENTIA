@@ -289,11 +289,15 @@ export class AudioService {
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
-      const r = await client.query(`UPDATE audio_queue_items q SET state='removed' FROM audio_sessions a
+      const session = await client.query(`SELECT a.id FROM audio_sessions a
         JOIN spaces sp ON sp.id=a.space_id AND sp.status='active'
-        JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$3 AND sm.state='active'
-        WHERE q.id=$1 AND q.session_id=$2 AND a.id=q.session_id AND a.host_user_id=$3
-        AND q.state IN ('queued','current') RETURNING q.id`, [itemId,sessionId,userId]);
+        JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$2 AND sm.state='active'
+        WHERE a.id=$1 AND a.host_user_id=$2 AND a.state IN ('created','playing','paused')
+        FOR UPDATE OF a`, [sessionId,userId]);
+      if (!session.rowCount) throw new NotFoundException('Queue item not found.');
+      const r = await client.query(`UPDATE audio_queue_items
+        SET state='removed' WHERE id=$1 AND session_id=$2 AND state IN ('queued','current')
+        RETURNING id`, [itemId,sessionId]);
       if (!r.rowCount) throw new NotFoundException('Queue item not found.');
       await client.query(`UPDATE audio_sessions SET server_version=server_version+1,updated_at=now() WHERE id=$1`, [sessionId]);
       return { removed: true };
@@ -372,7 +376,8 @@ export class AudioService {
         JOIN audio_sessions a ON a.id=q.session_id
         JOIN spaces sp ON sp.id=a.space_id AND sp.status='active'
         JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$3 AND sm.state='active'
-        WHERE q.id=$1 AND q.session_id=$2 AND p.user_id=$3 AND p.left_at IS NULL AND q.state='queued'`, [itemId,sessionId,userId]);
+        WHERE q.id=$1 AND q.session_id=$2 AND p.user_id=$3 AND p.left_at IS NULL AND q.state='queued'
+        FOR UPDATE OF a`, [itemId,sessionId,userId]);
       if (!allowed.rowCount) throw new NotFoundException('Queue item or active participant not found.');
       const r = await client.query(`INSERT INTO audio_votes(queue_item_id,user_id,vote) VALUES($1,$2,$3)
         ON CONFLICT(queue_item_id,user_id) DO UPDATE SET vote=EXCLUDED.vote RETURNING queue_item_id,vote`, [itemId,userId,value]);

@@ -147,6 +147,25 @@ describe('AudioService', () => {
     transaction.mockImplementationOnce(async(operation:any)=>operation({query:voteQuery}));
     await service.vote('user-1',sessionId,itemId,1);
     expect(voteQuery.mock.calls[3][0]).toContain("sp.status='active'");
+    expect(voteQuery.mock.calls[3][0]).toContain('FOR UPDATE OF a');
+  });
+
+  it('locks the audio session before removing a queue item', async () => {
+    const sessionId='11111111-1111-4111-8111-111111111111';
+    const itemId='22222222-2222-4222-8222-222222222222';
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:sessionId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:itemId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
+
+    await expect(service.removeQueueItem('user-1',sessionId,itemId)).resolves.toEqual({removed:true});
+    expect(clientQuery.mock.calls[3][0]).toContain('FOR UPDATE OF a');
+    expect(clientQuery.mock.calls[4][0]).toContain("state='removed'");
+    expect(clientQuery.mock.calls[5][0]).toContain('server_version=server_version+1');
   });
 
   it('requires an active account, membership and fresh heartbeat for socket participation', async () => {
