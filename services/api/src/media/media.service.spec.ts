@@ -551,3 +551,78 @@ describe('MediaService upload edge contracts',()=>{
   expect(query).toHaveBeenCalledWith(expect.stringContaining("SET state='uploading'"),[uploadId,'owner']);
  });
 });
+
+
+describe('MediaService asset read contracts',()=>{
+ const assetId='123e4567-e89b-42d3-a456-426614174000';
+ const asset={
+  id:assetId,status:'ready',owner_id:'owner',
+  storage_key_original:'original/asset.jpg',storage_provider:'s3',
+  mime_type_detected:'image/jpeg',original_filename:'memory.jpg',size_bytes:4096,
+  width:1920,height:1080,created_at:'2026-11-29T00:00:00.000Z',
+  processing_completed_at:'2026-11-29T00:01:00.000Z',moderation_scan_status:'clean',
+ };
+ const row=(rows:any[]=[])=>({rows,rowCount:rows.length});
+
+ it('returns original asset metadata for an authorized viewer',async()=>{
+  const query=jest.fn().mockResolvedValueOnce(row([asset]));
+  const storage={openReadStream:jest.fn()};
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,storage as any);
+  await expect(media.getAssetContent('viewer',assetId)).resolves.toEqual({
+   storageKey:'original/asset.jpg',mimeType:'image/jpeg',filename:'memory.jpg',
+   sizeBytes:4096,storageProvider:'s3',
+  });
+  expect(query).toHaveBeenCalledTimes(1);
+  expect(query.mock.calls[0][0]).toContain("a.status='ready'");
+ });
+
+ it('returns a requested variant with a safe derived filename',async()=>{
+  const query=jest.fn()
+   .mockResolvedValueOnce(row([asset]))
+   .mockResolvedValueOnce(row([{storage_key:'variants/preview.webp',mime_type:'image/webp',size_bytes:512,storage_provider:'s3'}]));
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  await expect(media.getAssetContent('viewer',assetId,'preview')).resolves.toEqual({
+   storageKey:'variants/preview.webp',mimeType:'image/webp',filename:'preview.webp',
+   sizeBytes:512,storageProvider:'s3',
+  });
+  expect(query.mock.calls[1][1]).toEqual([assetId,'preview']);
+ });
+
+ it('rejects unsupported or missing variants without exposing storage details',async()=>{
+  const query=jest.fn();
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  await expect(media.getAssetContent('viewer','invalid-id')).rejects.toBeInstanceOf(BadRequestException);
+  await expect(media.getAssetContent('viewer',assetId,'raw')).rejects.toBeInstanceOf(BadRequestException);
+  expect(query).not.toHaveBeenCalled();
+
+  query.mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row());
+  await expect(media.getAssetContent('viewer',assetId,'thumbnail')).rejects.toBeInstanceOf(NotFoundException);
+ });
+
+ it('opens the authorized original stream using its exact storage provider and size',async()=>{
+  const stream={marker:'readable-stream'};
+  const query=jest.fn().mockResolvedValueOnce(row([asset]));
+  const openReadStream=jest.fn().mockResolvedValueOnce({stream,sizeBytes:4096});
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream} as any);
+  await expect(media.openAssetContent('viewer',assetId)).resolves.toEqual({
+   stream,mimeType:'image/jpeg',filename:'memory.jpg',sizeBytes:4096,
+  });
+  expect(openReadStream).toHaveBeenCalledWith('original/asset.jpg',4096,'s3');
+ });
+
+ it('returns asset details together with the available variant metadata',async()=>{
+  const variants=[{variant_type:'thumbnail',mime_type:'image/webp',size_bytes:256,width:160,height:90}];
+  const query=jest.fn().mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row(variants));
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  await expect(media.getAsset('viewer',assetId)).resolves.toMatchObject({...asset,variants});
+  expect(query.mock.calls[1][0]).toContain('FROM media_variants');
+  expect(query.mock.calls[1][1]).toEqual([assetId]);
+ });
+
+ it('does not return media that the viewer is not authorized to access',async()=>{
+  const query=jest.fn().mockResolvedValueOnce(row());
+  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
+  expect(query).toHaveBeenCalledTimes(1);
+ });
+});
