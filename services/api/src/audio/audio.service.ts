@@ -157,12 +157,22 @@ export class AudioService {
       throw new BadRequestException('Invalid stale participant timeout.');
     }
     return this.db.transaction(async client => {
-      const result = await client.query<{ id: string }>(`WITH stale AS (
+      const result = await client.query<{ id: string }>(`WITH locked_sessions AS MATERIALIZED (
+          SELECT a.id
+          FROM audio_sessions a
+          WHERE a.state IN ('created','playing','paused')
+            AND EXISTS (
+              SELECT 1 FROM audio_participants p
+              WHERE p.session_id=a.id AND p.left_at IS NULL
+                AND p.last_heartbeat_at < now() - ($1 * interval '1 second')
+            )
+          ORDER BY a.id
+          FOR UPDATE
+        ), stale AS (
           UPDATE audio_participants p SET left_at=now()
-          FROM audio_sessions s
-          WHERE p.session_id=s.id AND p.left_at IS NULL
+          FROM locked_sessions ls
+          WHERE p.session_id=ls.id AND p.left_at IS NULL
             AND p.last_heartbeat_at < now() - ($1 * interval '1 second')
-            AND s.state IN ('created','playing','paused')
           RETURNING p.session_id,p.user_id,p.role
         ), affected AS (
           SELECT DISTINCT session_id FROM stale
