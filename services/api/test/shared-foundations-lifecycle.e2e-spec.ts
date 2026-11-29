@@ -386,6 +386,28 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     expect(await invitations.list(ownerId, spaceId)).toHaveLength(2);
   });
 
+  it('prevents banned members from rejoining through an invitation', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await pool.query(
+      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at,left_at)
+       VALUES($1,$2,'member','banned',now(),now())`,
+      [spaceId, inviteeId],
+    );
+
+    await expect(invitations.accept(inviteeId, invitation.token))
+      .rejects.toThrow('A banned member cannot rejoin using an invitation.');
+    const stored = await pool.query(
+      'SELECT uses FROM space_invitations WHERE id=$1',
+      [invitation.id],
+    );
+    expect(stored.rows[0].uses).toBe(0);
+  });
+
   it('blocks banned users from requesting or receiving circle approval', async () => {
     const circleInput = spaces.validateCreateInput({
       type: 'CIRCLE',
