@@ -196,4 +196,37 @@ describe('AudioService', () => {
     expect(clientQuery.mock.calls[1][0]).toContain("state='ended'");
   });
 
+  it('rejects stale playback commands using the locked server version', async () => {
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'s',host_user_id:'user-1',state:'playing',server_version:4}],rowCount:1});
+    transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
+
+    await expect(service.updatePlayback(
+      'user-1','11111111-1111-4111-8111-111111111111',{action:'pause',expectedVersion:3},
+    )).rejects.toThrow('Playback state changed; refresh and retry.');
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[3][0]).toContain('FOR UPDATE OF a');
+    expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('UPDATE audio_sessions SET'))).toBe(false);
+  });
+
+  it('rejects queue votes unless the user is an active session participant', async () => {
+    const sessionId='11111111-1111-4111-8111-111111111111';
+    const itemId='22222222-2222-4222-8222-222222222222';
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:0});
+    transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
+
+    await expect(service.vote('user-1',sessionId,itemId,1)).rejects.toBeInstanceOf(NotFoundException);
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[3][0]).toContain('p.left_at IS NULL');
+    expect(clientQuery.mock.calls[3][0]).toContain("q.state='queued'");
+    expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('INSERT INTO audio_votes'))).toBe(false);
+  });
+
 });
