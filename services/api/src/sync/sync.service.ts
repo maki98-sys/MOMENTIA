@@ -621,11 +621,13 @@ export class SyncService {
     // Rebuild every requested section from current database permissions on every page.
     // This trades strict point-in-time pagination for fail-closed authorization freshness.
     let continuationSnapshotId: string | null = null;
+    let continuationCursor: string | null = null;
+    let continuationCreatedAt: unknown = null;
     let frozenData: Record<string, unknown[]> | null = null;
     let frozenCursor: string | null = null;
     if (snapshotId) {
       const saved = await client.query(
-        `SELECT sections FROM sync_snapshot_sessions
+        `SELECT sections,cursor,created_at FROM sync_snapshot_sessions
          WHERE id=$1 AND user_id=$2 AND expires_at>now() FOR UPDATE`,
         [snapshotId,userId],
       );
@@ -636,6 +638,8 @@ export class SyncService {
       }
       requested = savedSections;
       continuationSnapshotId = String(snapshotId);
+      continuationCursor = String(saved.rows[0].cursor);
+      continuationCreatedAt = saved.rows[0].created_at;
       await client.query(
         `DELETE FROM sync_snapshot_sessions WHERE id=$1 AND user_id=$2`,
         [snapshotId,userId],
@@ -899,13 +903,13 @@ export class SyncService {
     if (!frozenData) {
       const totalRows = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
       if (totalRows > 25000 || Buffer.byteLength(JSON.stringify(data)) > 24 * 1024 * 1024) throw new BadRequestException('Snapshot exceeds the maximum materialized size; request fewer sections.');
-      cursorValue = String(cursor.rows[0].cursor);
+      cursorValue = continuationCursor ?? String(cursor.rows[0].cursor);
       const saved = continuationSnapshotId
         ? await client.query(
-            `INSERT INTO sync_snapshot_sessions(id,user_id,sections,data,cursor,expires_at)
-             VALUES($1,$2,$3::text[],$4::jsonb,$5::bigint,now()+interval '30 minutes')
+            `INSERT INTO sync_snapshot_sessions(id,user_id,sections,data,cursor,expires_at,created_at)
+             VALUES($1,$2,$3::text[],$4::jsonb,$5::bigint,now()+interval '30 minutes',$6)
              RETURNING id,created_at`,
-            [continuationSnapshotId,userId,requested,JSON.stringify({}),cursorValue],
+            [continuationSnapshotId,userId,requested,JSON.stringify({}),cursorValue,continuationCreatedAt],
           )
         : await client.query(
             `INSERT INTO sync_snapshot_sessions(user_id,sections,data,cursor,expires_at)
