@@ -347,6 +347,67 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
   });
 
 
+  it('enforces invitation expiry, use limits and manager-only invitation permissions', async () => {
+    const spaceId = await createEvent();
+    const singleUse = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+
+    await invitations.accept(inviteeId, singleUse.token);
+    await expect(invitations.preview(singleUse.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    await expect(invitations.accept(outsiderId, singleUse.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+
+    const expired = await invitations.create(ownerId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await pool.query(
+      'UPDATE space_invitations SET created_at=now()-interval \'2 minutes\', expires_at=now()-interval \'1 minute\' WHERE id=$1',
+      [expired.id],
+    );
+    await expect(invitations.preview(expired.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    await expect(invitations.accept(outsiderId, expired.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+
+    await expect(invitations.create(inviteeId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 1,
+    })).rejects.toThrow('Space was not found or invitation permission is missing.');
+    await expect(invitations.revoke(outsiderId, spaceId, expired.id))
+      .rejects.toThrow('Invitation was not found or cannot be revoked.');
+    expect(await invitations.list(outsiderId, spaceId)).toHaveLength(0);
+    expect(await invitations.list(ownerId, spaceId)).toHaveLength(2);
+  });
+
+  it('prevents banned members from rejoining through an invitation', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await pool.query(
+      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at,left_at)
+       VALUES($1,$2,'member','banned',now(),now())`,
+      [spaceId, inviteeId],
+    );
+
+    await expect(invitations.accept(inviteeId, invitation.token))
+      .rejects.toThrow('A banned member cannot rejoin using an invitation.');
+    const stored = await pool.query(
+      'SELECT uses FROM space_invitations WHERE id=$1',
+      [invitation.id],
+    );
+    expect(stored.rows[0].uses).toBe(0);
+  });
+
   it('blocks banned users from requesting or receiving circle approval', async () => {
     const circleInput = spaces.validateCreateInput({
       type: 'CIRCLE',
