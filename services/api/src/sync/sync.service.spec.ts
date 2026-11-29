@@ -909,7 +909,7 @@ describe('SyncService', () => {
       .mockResolvedValueOnce({rows:[]}) // shared authorization lock
       .mockResolvedValueOnce({rows:[]}) // user lock
       .mockResolvedValueOnce({rows:[]}) // expired session cleanup
-      .mockResolvedValueOnce({rows:[{sections:[],cursor:'10',created_at:createdAt}]}) // saved session
+      .mockResolvedValueOnce({rowCount:1,rows:[{sections:[],cursor:'10',created_at:createdAt}]}) // saved session
       .mockResolvedValueOnce({rows:[]}) // consume prior session
       .mockResolvedValueOnce({rows:[{cursor:'25'}]}) // newer changes exist
       .mockResolvedValueOnce({rows:[{id:snapshotId,created_at:createdAt}]}) // recreate same session
