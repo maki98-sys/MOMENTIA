@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { parseClamAvResponse, runFfmpeg as executeFfmpeg } from './process-utils';
 import { createMediaWorkerStorage } from './storage';
-import { renderImageVariant } from './image-processing';
+import { buildVariantStorageKey, renderImageVariant } from './image-processing';
 import { assertFileIntegrity } from './file-integrity';
 import sharp from 'sharp';
 
@@ -119,7 +119,7 @@ async function makeImageVariants(job: Job): Promise<Variant[]> {
     const variants:Variant[]=[];
     try {
     for(const definition of definitions) {
-      const storageKey=`variants/${job.media_asset_id}/${definition.type}.webp`;
+      const storageKey=buildVariantStorageKey(job.media_asset_id,definition.type,job.id,job.attempts);
       const target=safePath(storageKey);
       await storage.ensureParent(storageKey);
       try {
@@ -148,7 +148,7 @@ async function makeImageVariants(job: Job): Promise<Variant[]> {
 
 async function makeVideoPoster(job: Job): Promise<Variant[]> {
   const source=await storage.materialize(job.storage_key_original,Number(job.size_bytes));
-  const storageKey=`variants/${job.media_asset_id}/video_poster.jpg`;
+  const storageKey=buildVariantStorageKey(job.media_asset_id,'video_poster',job.id,job.attempts,'jpg');
   // Never let FFmpeg write directly over a previously published poster. Local
   // storage atomically renames this staged file; S3 uploads it only after checks.
   const temporaryKey=`${storageKey}.tmp-${job.id}`;
