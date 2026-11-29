@@ -542,7 +542,8 @@ describe('SyncService', () => {
       .mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]});
     await expect(service.push('user-1',{operations:[{operationId,type:'album.item.remove',payload:{spaceId,albumId,itemId}}]}))
       .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'album_item',id:itemId,removed:true}}]});
-    expect(clientQuery.mock.calls[2][0]).toContain('FOR UPDATE OF i,sm');
+    expect(clientQuery.mock.calls[2][0]).toContain("s.status='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain('FOR UPDATE OF i,sm,s');
     expect(clientQuery.mock.calls[3][0]).toContain("status='removed'");
     expect(clientQuery.mock.calls[4][0]).toContain('album.item_removed');
   });
@@ -595,15 +596,18 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[5][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
   });
 
-  it('soft-deletes only the author-owned couple journal entry after membership and entitlement checks', async () => {
+  it('allows the author to delete a couple journal entry after plan entitlement expires', async () => {
     const spaceId='123e4567-e89b-42d3-a456-426614174049', entryId='123e4567-e89b-42d3-a456-426614174050';
     clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-remove'}]})
-      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId}]}).mockResolvedValueOnce({rowCount:1,rows:[]});
     await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.remove',payload:{spaceId,entryId}}]}))
       .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId,deleted:true}}]});
-    expect(clientQuery.mock.calls[4][0]).toContain('author_id=$3');
-    expect(clientQuery.mock.calls[4][0]).toContain('deleted_at IS NULL');
+    expect(clientQuery).toHaveBeenCalledTimes(5);
+    expect(clientQuery.mock.calls[2][0]).toContain("s.type='COUPLE' AND s.status='active'");
+    expect(clientQuery.mock.calls[3][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[3][0]).toContain('deleted_at IS NULL');
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('subscription_plans'))).toBe(false);
   });
 
 });
