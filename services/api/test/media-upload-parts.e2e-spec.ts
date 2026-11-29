@@ -346,4 +346,72 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     );
     expect(cleanup.rows[0].total).toBe(1);
   });
+
+  it('processes a direct image upload through clean scan, variants and final publication', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-pipeline-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const workerId = 'media-pipeline-e2e';
+      const initialJobs = await processing.claim(workerId, 10);
+      expect(initialJobs.map(job => job.job_type).sort()).toEqual(['inspect', 'virus_scan']);
+      for (const job of initialJobs) {
+        await processing.complete(workerId, String(job.id), {
+          attempts: Number(job.attempts),
+          success: true,
+          ...(job.job_type === 'virus_scan' ? { scanVerdict: 'clean' } : {}),
+        });
+      }
+
+      const [variantJob] = await processing.claim(workerId, 10);
+      expect(variantJob.job_type).toBe('image_variants');
+      const variant = {
+        variantType: 'thumbnail',
+        storageKey: `variants/${assetId}/thumbnail-e2e.webp`,
+        mimeType: 'image/webp',
+        sizeBytes: 512,
+        width: 320,
+        height: 240,
+        checksumSha256: 'b'.repeat(64),
+      };
+      await processing.complete(workerId, String(variantJob.id), {
+        attempts: Number(variantJob.attempts),
+        success: true,
+        variants: [variant],
+        result: { variantCount: 1 },
+      });
+
+      const [finalizeJob] = await processing.claim(workerId, 10);
+      expect(finalizeJob.job_type).toBe('finalize');
+      await processing.complete(workerId, String(finalizeJob.id), {
+        attempts: Number(finalizeJob.attempts),
+        success: true,
+      });
+
+      const asset = await pool.query(
+        'SELECT status,moderation_scan_status,processing_completed_at FROM media_assets WHERE id=$1',
+        [assetId],
+      );
+      expect(asset.rows[0].status).toBe('ready');
+      expect(asset.rows[0].moderation_scan_status).toBe('clean');
+      expect(asset.rows[0].processing_completed_at).not.toBeNull();
+
+      const upload = await pool.query('SELECT state FROM media_uploads WHERE id=$1', [uploadId]);
+      expect(upload.rows[0].state).toBe('completed');
+      const variants = await pool.query(
+        'SELECT variant_type,mime_type,storage_key FROM media_variants WHERE media_asset_id=$1',
+        [assetId],
+      );
+      expect(variants.rows).toEqual([{
+        variant_type: 'thumbnail',
+        mime_type: 'image/webp',
+        storage_key: variant.storageKey,
+      }]);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });
