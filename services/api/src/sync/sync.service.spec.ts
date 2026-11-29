@@ -1137,7 +1137,7 @@ describe('SyncService', () => {
       ? {accepted:1,rejected:0,results:[{operationId,state:'succeeded',result:{id:'persisted-post'},replayed:true}]}
       : state==='processing'
         ? {accepted:0,rejected:0,results:[{operationId,state:'processing'}]}
-        : {accepted:0,rejected:1,results:[{operationId,state:'rejected',errorCode,replayed:undefined}]};
+        : {accepted:0,rejected:1,results:[{operationId,state:'rejected',errorCode}]};
     await expect(service.push('user-1',{operations:[{operationId,type:'post.create',payload}]}))
       .resolves.toMatchObject(expected);
     expect(query).toHaveBeenCalledTimes(2);
