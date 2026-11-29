@@ -274,8 +274,8 @@ describe('NotificationsService', () => {
     const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
     const createService=new NotificationsService({query,transaction} as unknown as DatabaseService);
     await expect(createService.createForUser('user-1','social.comment',{postId:'post-1'},'dedupe-1')).resolves.toBe(notification);
-    expect(clientQuery).toHaveBeenCalledTimes(4);
-    expect(clientQuery.mock.calls[3][0]).toContain('push_token_encrypted IS NOT NULL');
+    expect(clientQuery).toHaveBeenCalledTimes(5);
+    expect(clientQuery.mock.calls[4][0]).toContain('push_token_encrypted IS NOT NULL');
   });
 
   it('returns the existing notification for an idempotent duplicate key', async () => {
@@ -289,7 +289,7 @@ describe('NotificationsService', () => {
     const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
     const createService=new NotificationsService({query,transaction} as unknown as DatabaseService);
     await expect(createService.createForUser('user-1','social.comment',{postId:'post-1'},'dedupe-1')).resolves.toBe(existing);
-    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery).toHaveBeenCalledTimes(5);
   });
 
 });
