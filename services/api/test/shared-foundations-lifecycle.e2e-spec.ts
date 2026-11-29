@@ -347,6 +347,45 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
   });
 
 
+  it('enforces invitation expiry, use limits and manager-only invitation permissions', async () => {
+    const spaceId = await createEvent();
+    const singleUse = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+
+    await invitations.accept(inviteeId, singleUse.token);
+    await expect(invitations.preview(singleUse.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    await expect(invitations.accept(outsiderId, singleUse.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+
+    const expired = await invitations.create(ownerId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await pool.query(
+      'UPDATE space_invitations SET expires_at=now()-interval \'1 minute\' WHERE id=$1',
+      [expired.id],
+    );
+    await expect(invitations.preview(expired.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+    await expect(invitations.accept(outsiderId, expired.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+
+    await expect(invitations.create(inviteeId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 1,
+    })).rejects.toThrow('Space was not found or invitation permission is missing.');
+    await expect(invitations.revoke(outsiderId, spaceId, expired.id))
+      .rejects.toThrow('Invitation was not found or cannot be revoked.');
+    expect(await invitations.list(outsiderId, spaceId)).toHaveLength(0);
+    expect(await invitations.list(ownerId, spaceId)).toHaveLength(2);
+  });
+
   it('blocks banned users from requesting or receiving circle approval', async () => {
     const circleInput = spaces.validateCreateInput({
       type: 'CIRCLE',
