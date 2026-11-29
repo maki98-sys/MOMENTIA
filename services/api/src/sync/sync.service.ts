@@ -309,7 +309,9 @@ export class SyncService {
     if (postId) {
       if (typeof postId !== 'string' || !UUID.test(postId)) throw new Error('INVALID_POST_ID');
       const post = await client.query(
-        `SELECT p.id FROM posts p WHERE p.id=$1 AND p.space_id=$2
+        `SELECT p.id FROM posts p
+         JOIN users u ON u.id=p.author_id AND u.status='active'
+         WHERE p.id=$1 AND p.space_id=$2
            AND p.status='published' AND p.audience='space'
            AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
              (b.blocker_id=$3 AND b.blocked_id=p.author_id)
