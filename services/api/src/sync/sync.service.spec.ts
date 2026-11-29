@@ -332,4 +332,66 @@ describe('SyncService', () => {
     })).rejects.toBeInstanceOf(BadRequestException);
     expect(transaction).toHaveBeenCalledTimes(1);
   });
+
+  it('creates a comment only after confirming the target post is visible to the actor', async () => {
+    const postId = '123e4567-e89b-42d3-a456-426614174010';
+    const comment = {
+      id: '123e4567-e89b-42d3-a456-426614174011',
+      post_id: postId, author_id: 'user-1', body: 'hello world',
+      status: 'visible', created_at: new Date(0),
+    };
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-comment' }] }) // idempotency receipt
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        id: postId, author_id: 'author-1', space_id: null,
+        audience: 'public', status: 'published', comment_id: null,
+      }] }) // target post
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ '?column?': 1 }] }) // visibility and block check
+      .mockResolvedValueOnce({ rowCount: 1, rows: [comment] }) // comment insert
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }); // successful receipt
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'comment.create', payload: { postId, body: '  hello world  ' },
+    }] })).resolves.toMatchObject({
+      accepted: 1, rejected: 0,
+      results: [{ operationId, state: 'succeeded', result: {
+        entityType: 'comment', id: comment.id, body: 'hello world',
+      } }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(6);
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO post_comments');
+    expect(clientQuery.mock.calls[4][1]).toEqual([postId, 'user-1', 'hello world']);
+    expect(clientQuery.mock.calls[5][0]).toContain("SET state='succeeded'");
+  });
+
+  it('rejects comment creation when the actor cannot access the target post', async () => {
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-comment' }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        id: '123e4567-e89b-42d3-a456-426614174010', author_id: 'author-1',
+        space_id: null, audience: 'private', status: 'published', comment_id: null,
+      }] })
+      .mockResolvedValueOnce({ rowCount: 0, rows: [] });
+    query
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: 'comment.create', state: 'rejected',
+        error_code: 'TARGET_NOT_ACCESSIBLE',
+        request_hash: require('node:crypto').createHash('sha256')
+          .update(JSON.stringify({ payload: {
+            body: 'not allowed', postId: '123e4567-e89b-42d3-a456-426614174010',
+          }, type: 'comment.create' })).digest('hex'),
+      }] });
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'comment.create',
+      payload: { postId: '123e4567-e89b-42d3-a456-426614174010', body: 'not allowed' },
+    }] })).resolves.toMatchObject({
+      accepted: 0, rejected: 1,
+      results: [{ operationId, state: 'rejected', errorCode: 'TARGET_NOT_ACCESSIBLE', replayed: true }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls.some(call => String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
+  });
 });
