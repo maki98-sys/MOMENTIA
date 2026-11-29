@@ -826,4 +826,28 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO timeline_entries'))).toBe(false);
   });
 
+
+  it('rejects guest counts for interested or declined RSVPs and persists the rejection receipt', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174073';
+    const payload={spaceId,response:'interested',guestCount:1};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{guestCount:1,response:'interested',spaceId},type:'event.rsvp.set'})).digest('hex');
+    clientQuery.mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-rsvp-guests-invalid'}]});
+    query.mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'event.rsvp.set',state:'rejected',
+        error_code:'GUESTS_REQUIRE_GOING_RSVP',request_hash:requestHash,
+      }]});
+
+    await expect(service.push('user-1',{operations:[{operationId,type:'event.rsvp.set',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'GUESTS_REQUIRE_GOING_RSVP',replayed:true}],
+      });
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('FROM event_details'))).toBe(false);
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO event_rsvps'))).toBe(false);
+  });
+
 });
