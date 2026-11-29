@@ -727,4 +727,61 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
       .rejects.toMatchObject({ status: 404 });
   });
 
+  it('keeps rejected media quarantined and does not enqueue variant generation', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-rejected-scan-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const workerId = 'media-rejected-scan-e2e';
+      const jobs = await processing.claim(workerId, 10);
+      const scanJob = jobs.find(job => job.job_type === 'virus_scan');
+      expect(scanJob).toBeDefined();
+      await processing.complete(workerId, String(scanJob!.id), {
+        attempts: Number(scanJob!.attempts), success: true, scanVerdict: 'rejected',
+      });
+      const asset = await pool.query('SELECT status,moderation_scan_status FROM media_assets WHERE id=$1', [assetId]);
+      expect(asset.rows[0]).toEqual({ status: 'quarantined', moderation_scan_status: 'rejected' });
+      const variants = await pool.query(
+        "SELECT count(*)::int total FROM media_processing_jobs WHERE media_asset_id=$1 AND job_type IN ('image_variants','video_poster','finalize')",
+        [assetId],
+      );
+      expect(variants.rows[0].total).toBe(0);
+      await expect(service.getAssetContent(userId, assetId, 'original')).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps media private and retries when the virus scanner is unavailable', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-unavailable-scan-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const workerId = 'media-unavailable-scan-e2e';
+      const jobs = await processing.claim(workerId, 10);
+      const scanJob = jobs.find(job => job.job_type === 'virus_scan');
+      expect(scanJob).toBeDefined();
+      await expect(processing.complete(workerId, String(scanJob!.id), {
+        attempts: Number(scanJob!.attempts), success: true, scanVerdict: 'unavailable',
+      })).resolves.toMatchObject({ status: 'failed', retryable: true, nextStage: 'blocked' });
+      const asset = await pool.query('SELECT status,moderation_scan_status FROM media_assets WHERE id=$1', [assetId]);
+      expect(asset.rows[0]).toEqual({ status: 'quarantined', moderation_scan_status: 'unavailable' });
+      const job = await pool.query('SELECT status,last_error_code FROM media_processing_jobs WHERE id=$1', [scanJob!.id]);
+      expect(job.rows[0]).toEqual({ status: 'failed', last_error_code: 'SCANNER_UNAVAILABLE' });
+      const variants = await pool.query(
+        "SELECT count(*)::int total FROM media_processing_jobs WHERE media_asset_id=$1 AND job_type IN ('image_variants','video_poster','finalize')",
+        [assetId],
+      );
+      expect(variants.rows[0].total).toBe(0);
+      await expect(service.getAssetContent(userId, assetId, 'original')).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+
 });
