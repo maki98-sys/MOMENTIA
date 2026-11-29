@@ -91,3 +91,19 @@ El gateway autoriza cada unión de sala en servidor; el cliente no puede elegir 
 - La desconexión de red aún no marca automáticamente la participación como salida ni hace limpieza por timeout.
 - No hay Redis adapter ni fan-out multi-instancia: este gateway funciona en una instancia API. Antes de escalar horizontalmente se necesita un adapter compartido y una estrategia de presencia distribuida.
 - No se transmite audio ni se sincroniza la posición del reproductor del proveedor. Cada cliente necesitará SDK y autorización del proveedor musical compatible.
+
+
+## Recuperación y expiración de presencia (actualización)
+
+- El cliente debe emitir `audio:heartbeat` aproximadamente cada 15 segundos mientras participa.
+- Al reconectar el socket, el cliente debe volver a emitir `audio:join`; el servidor vuelve a validar la participación, lo añade a la sala y devuelve un `audio:snapshot`. El cliente debe reemplazar su estado local con el snapshot más reciente y respetar `server_version`.
+- El gateway ejecuta limpieza de presencia cada 15 segundos. Los participantes sin heartbeat durante 45 segundos se marcan como salidos; el valor se configura con `AUDIO_PRESENCE_TIMEOUT_SECONDS` (15–3600 segundos).
+- La limpieza incrementa `server_version` por cada sesión afectada. Si el anfitrión pierde presencia o no quedan oyentes activos, la sesión se cierra y se limpia la pista/reproducción actual.
+- Las salas afectadas reciben `audio:presence:expired`; los sockets que ya no tienen participación activa se expulsan.
+- El timer se detiene al cerrar el módulo. Los errores se registran y se reintenta en el siguiente ciclo.
+- Para varias instancias se utiliza Redis adapter cuando `AUDIO_REDIS_URL` está configurada. En producción, la ausencia o fallo de Redis impide iniciar el gateway; en desarrollo local puede ejecutarse en modo de una instancia.
+
+## Dependencias pendientes del cliente
+
+- El cliente móvil aún debe implementar heartbeat periódico y reingreso automático tras reconexión.
+- No se transmite audio ni se sincroniza la posición del reproductor del proveedor musical. Cada cliente necesitará SDK y autorización del proveedor musical compatible.
