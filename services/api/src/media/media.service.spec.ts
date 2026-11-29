@@ -218,3 +218,169 @@ describe('MediaService',()=>{
  });
 
 });
+
+
+describe('MediaService upload metadata, quota and library lifecycle',()=>{
+ const uploadId='123e4567-e89b-42d3-a456-426614174000';
+ const assetId='223e4567-e89b-42d3-a456-426614174000';
+ const valid={
+  fileName:'moment.jpg',mimeType:'image/jpeg',sizeBytes:10,
+  checksumSha256:'a'.repeat(64),capturedAt:'2026-11-29T12:00:00.000Z',
+  capturedTimezone:'America/Guayaquil',gpsConsent:true,
+ };
+ const runTransaction=(results:any[])=>{
+  const clientQuery=jest.fn();
+  for(const result of results) clientQuery.mockResolvedValueOnce(result);
+  transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
+  return clientQuery;
+ };
+ const row=(rows:any[]=[])=>({rows,rowCount:rows.length});
+
+ beforeEach(()=>{query.mockReset();transaction.mockReset();});
+
+ it.each([
+  ['null payload',null],
+  ['array payload',[]],
+  ['unsupported property',{...valid,unexpected:true}],
+  ['blank file name',{...valid,fileName:'  '}],
+  ['overlong file name',{...valid,fileName:'x'.repeat(256)}],
+  ['unsupported mime type',{...valid,mimeType:'text/plain'}],
+  ['unsafe integer size',{...valid,sizeBytes:Number.MAX_SAFE_INTEGER+1}],
+  ['invalid capture date',{...valid,capturedAt:'yesterday-ish'}],
+  ['oversized timezone',{...valid,capturedTimezone:'x'.repeat(65)}],
+  ['non-boolean GPS consent',{...valid,gpsConsent:'yes'}],
+ ])('rejects invalid upload metadata (%s)',async(_label,input)=>{
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.createUpload('owner',input,'key')).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
+ it('returns the prior upload when the same idempotency key and fingerprint are replayed',async()=>{
+  const prior={upload_id:uploadId,state:'created',request_fingerprint:'fingerprint'};
+  const clientQuery=runTransaction([row(),row([prior])]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  const input={...valid,capturedAt:undefined,capturedTimezone:undefined,gpsConsent:false};
+  const expected=await media.createUpload('owner',input,'idem-1');
+  expect(expected).toEqual(prior);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+
+ it('rejects reusing an idempotency key for a different upload request',async()=>{
+  runTransaction([row(),row([{request_fingerprint:'different'}])]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.createUpload('owner',valid,'idem-1')).rejects.toMatchObject({status:409});
+ });
+
+ it('creates a pending asset and records metadata when the free storage quota permits it',async()=>{
+  const clientQuery=runTransaction([
+   row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'100',used_bytes:'20'}]),
+   row([{id:assetId,status:'pending',size_bytes:10,created_at:'now'}]),
+   row(),row([{id:uploadId,state:'created',created_at:'now'}]),
+  ]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.createUpload('owner',valid,'idem-2')).resolves.toMatchObject({
+   id:uploadId,state:'created',media_asset_id:assetId,asset_status:'pending',size_bytes:10,
+  });
+  expect(clientQuery.mock.calls[0][1]).toEqual(['owner:idem-2']);
+  expect(clientQuery.mock.calls[1][0]).toContain('media_uploads');
+  expect(clientQuery.mock.calls[2][0]).toContain('storage_quota_bytes');
+  expect(clientQuery.mock.calls[3][0]).toContain('INSERT INTO media_assets');
+  expect(clientQuery.mock.calls[4][1]).toEqual([assetId,valid.capturedAt,valid.capturedTimezone,true]);
+  expect(clientQuery.mock.calls[5][0]).toContain('request_fingerprint');
+ });
+
+ it('fails closed when storage plans are missing',async()=>{
+  runTransaction([row(),row(),row()]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.createUpload('owner',valid,'idem-3')).rejects.toMatchObject({status:503});
+ });
+
+ it('enforces the plan upload-size ceiling and total storage quota',async()=>{
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  runTransaction([row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'5',used_bytes:'0'}])]);
+  await expect(media.createUpload('owner',valid,'idem-4')).rejects.toMatchObject({status:413});
+  runTransaction([row(),row(),row([{storage_quota_bytes:'10',max_upload_bytes:'100',used_bytes:'5'}])]);
+  await expect(media.createUpload('owner',valid,'idem-5')).rejects.toMatchObject({status:413});
+ });
+
+ it('rejects an upload key longer than the supported idempotency limit',async()=>{
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.createUpload('owner',valid,'x'.repeat(129))).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
+ it('cancels an owned pending upload and queues its part objects for deletion',async()=>{
+  const clientQuery=runTransaction([
+   row([{id:uploadId,state:'uploading',media_asset_id:assetId,asset_status:'pending',storage_provider:'local'}]),
+   row(),row(),row(),row(),
+  ]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.cancelUpload('owner',uploadId)).resolves.toEqual({cancelled:true,alreadyCancelled:false});
+  expect(clientQuery.mock.calls[2][0]).toContain('media_upload_parts');
+  expect(clientQuery.mock.calls[3][0]).toContain("state='cancelled'");
+  expect(clientQuery.mock.calls[4][0]).toContain("status='deleted'");
+ });
+
+ it('returns an idempotent result for an already cancelled upload',async()=>{
+  const clientQuery=runTransaction([row([{state:'cancelled'}])]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.cancelUpload('owner',uploadId)).resolves.toEqual({cancelled:true,alreadyCancelled:true});
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+
+ it('rejects cancellation of received uploads and uploads owned by another user',async()=>{
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  runTransaction([row([{state:'uploaded'}])]);
+  await expect(media.cancelUpload('owner',uploadId)).rejects.toMatchObject({status:409});
+  runTransaction([row()]);
+  await expect(media.cancelUpload('attacker',uploadId)).rejects.toMatchObject({status:404});
+  await expect(media.cancelUpload('owner','bad-id')).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('retrieves one upload and returns a bounded list of the caller uploads',async()=>{
+  const upload={id:uploadId,state:'uploading',received_parts:[{partNumber:0}]};
+  query.mockResolvedValueOnce(row([upload])).mockResolvedValueOnce(row([upload]));
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.getUpload('owner',uploadId)).resolves.toEqual(upload);
+  await expect(media.listMine('owner',1000)).resolves.toEqual([upload]);
+  expect(query.mock.calls[1][1]).toEqual(['owner',100]);
+ });
+
+ it('does not disclose an upload that is not owned by the caller',async()=>{
+  query.mockResolvedValueOnce(row());
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.getUpload('attacker',uploadId)).rejects.toMatchObject({status:404});
+ });
+
+ it('returns an idempotent result when an asset is already deleted',async()=>{
+  const clientQuery=runTransaction([row([{status:'deleted'}])]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.deleteAsset('owner',assetId)).resolves.toEqual({deleted:true,alreadyDeleted:true});
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+
+ it('queues original and variant objects and detaches all references on asset deletion',async()=>{
+  const clientQuery=runTransaction([
+   row([{id:assetId,status:'ready',size_bytes:100,storage_key_original:'original/key',storage_provider:'s3'}]),
+   row([{storage_key:'variants/thumb.webp',size_bytes:20,storage_provider:'s3'}]),
+   row(),row(),row(),row(),row(),row(),row(),row(),row(),
+  ]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.deleteAsset('owner',assetId)).resolves.toEqual({deleted:true,queuedStorageObjects:2});
+  expect(clientQuery.mock.calls[2][0]).toContain('media_storage_deletions');
+  expect(clientQuery.mock.calls[3][0]).toContain('media_processing_jobs');
+  expect(clientQuery.mock.calls[4][0]).toContain('UPDATE posts');
+  expect(clientQuery.mock.calls[5][0]).toContain('space_album_items');
+  expect(clientQuery.mock.calls[6][0]).toContain('DELETE FROM timeline_entries');
+  expect(clientQuery.mock.calls[7][0]).toContain('user_profiles');
+  expect(clientQuery.mock.calls[8][0]).toContain("status='deleted'");
+  expect(clientQuery.mock.calls[10][0]).toContain('storage_usage_events');
+ });
+
+ it('rejects deletion of assets that are not owned by the caller',async()=>{
+  runTransaction([row()]);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
+  await expect(media.deleteAsset('attacker',assetId)).rejects.toMatchObject({status:404});
+  await expect(media.deleteAsset('owner','not-a-uuid')).rejects.toBeInstanceOf(BadRequestException);
+ });
+});
