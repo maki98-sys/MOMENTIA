@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, PayloadTooLargeException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -422,5 +422,132 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.deleteAsset('attacker',assetId)).rejects.toMatchObject({status:404});
   await expect(media.deleteAsset('owner','not-a-uuid')).rejects.toBeInstanceOf(BadRequestException);
+ });
+});
+
+
+describe('MediaService upload edge contracts',()=>{
+ const query=jest.fn(),transaction=jest.fn();
+ const uploadId='123e4567-e89b-42d3-a456-426614174000';
+ const bytes=Buffer.from('edge-contract-part');
+ const checksum=createHash('sha256').update(bytes).digest('hex');
+ const storage=new LocalMediaStorage();
+ const media=new MediaService({query,transaction} as unknown as DatabaseService,storage);
+ const row=(rows:any[]=[])=>({rows,rowCount:rows.length});
+ const runTransaction=(results:any[])=>{
+  const clientQuery=jest.fn();
+  for(const result of results) clientQuery.mockResolvedValueOnce(result);
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  return clientQuery;
+ };
+ beforeEach(()=>{query.mockReset();transaction.mockReset();});
+
+ it.each([
+  ['JPEG',Buffer.from([0xff,0xd8,0xff,0x00]),'image/jpeg'],
+  ['PNG',Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),'image/png'],
+  ['WebP',Buffer.from('RIFFxxxxWEBP'),'image/webp'],
+  ['HEIC',Buffer.from('xxxxftypheic'),'image/heic'],
+  ['HEIF sequence',Buffer.from('xxxxftypmsf1'),'image/heif'],
+  ['QuickTime',Buffer.from('xxxxftypqt  '),'video/quicktime'],
+  ['MP4',Buffer.from('xxxxftypisom'),'video/mp4'],
+  ['unknown',Buffer.from('not-media'),null],
+ ])('detects the content signature for %s',(_label,signature,expected)=>{
+  expect((media as any).detectMime(signature)).toBe(expected);
+ });
+
+ it('rejects part uploads once the parent upload has left the receiving states',async()=>{
+  query.mockResolvedValueOnce(row([{state:'assembling',size_bytes:100,storage_provider:'local'}]));
+  const put=jest.spyOn(storage,'put');
+  await expect(media.receiveUploadPart('owner',uploadId,0,bytes,checksum))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(put).not.toHaveBeenCalled();
+  expect(transaction).not.toHaveBeenCalled();
+  put.mockRestore();
+ });
+
+ it('removes a stored part when its transaction discovers the upload is no longer accepting parts',async()=>{
+  query.mockResolvedValueOnce(row([{state:'uploading',size_bytes:100,storage_provider:'local'}]));
+  query.mockResolvedValueOnce(row());
+  const put=jest.spyOn(storage,'put').mockResolvedValue(undefined);
+  const remove=jest.spyOn(storage,'remove').mockResolvedValue(undefined);
+  transaction.mockImplementationOnce(async(work:any)=>work({query:jest.fn().mockResolvedValueOnce(row([{state:'assembling',size_bytes:100}]))}));
+  await expect(media.receiveUploadPart('owner',uploadId,0,bytes,checksum))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(put).toHaveBeenCalledWith(expect.stringContaining('/0-'+checksum),bytes,'local');
+  expect(remove).toHaveBeenCalledWith(expect.stringContaining('/0-'+checksum),'local');
+  put.mockRestore();remove.mockRestore();
+ });
+
+ it('rejects a part when the accumulated bytes would exceed the declared upload size and removes its object',async()=>{
+  query.mockResolvedValueOnce(row([{state:'uploading',size_bytes:bytes.length,storage_provider:'local'}]));
+  query.mockResolvedValueOnce(row());
+  const put=jest.spyOn(storage,'put').mockResolvedValue(undefined);
+  const remove=jest.spyOn(storage,'remove').mockResolvedValue(undefined);
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce(row([{state:'uploading',size_bytes:bytes.length}]))
+   .mockResolvedValueOnce(row([{total:String(bytes.length)}]));
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(media.receiveUploadPart('owner',uploadId,0,bytes,checksum))
+   .rejects.toBeInstanceOf(PayloadTooLargeException);
+  expect(remove).toHaveBeenCalledWith(expect.stringContaining('/0-'+checksum),'local');
+  put.mockRestore();remove.mockRestore();
+ });
+
+ it('returns a duplicate when a concurrent transaction inserted the identical part first',async()=>{
+  query.mockResolvedValueOnce(row([{state:'uploading',size_bytes:100,storage_provider:'local'}]));
+  query.mockResolvedValueOnce(row());
+  const put=jest.spyOn(storage,'put').mockResolvedValue(undefined);
+  const remove=jest.spyOn(storage,'remove').mockResolvedValue(undefined);
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce(row([{state:'uploading',size_bytes:100}]))
+   .mockResolvedValueOnce(row([{total:0}]))
+   .mockResolvedValueOnce(row())
+   .mockResolvedValueOnce(row([{byte_size:bytes.length,checksum_sha256:checksum,storage_key:'parts/owner/'+uploadId+'/0-'+checksum}]))
+   .mockResolvedValueOnce(row());
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(media.receiveUploadPart('owner',uploadId,0,bytes,checksum))
+   .resolves.toEqual({uploadId,partNumber:0,received:true,duplicate:true});
+  expect(remove).not.toHaveBeenCalled();
+  put.mockRestore();remove.mockRestore();
+ });
+
+ it('removes a newly stored part when the database transaction fails',async()=>{
+  query.mockResolvedValueOnce(row([{state:'uploading',size_bytes:100,storage_provider:'local'}]));
+  query.mockResolvedValueOnce(row());
+  const put=jest.spyOn(storage,'put').mockResolvedValue(undefined);
+  const remove=jest.spyOn(storage,'remove').mockResolvedValue(undefined);
+  transaction.mockRejectedValueOnce(new Error('database unavailable'));
+  await expect(media.receiveUploadPart('owner',uploadId,0,bytes,checksum))
+   .rejects.toThrow('database unavailable');
+  expect(remove).toHaveBeenCalledWith(expect.stringContaining('/0-'+checksum),'local');
+  put.mockRestore();remove.mockRestore();
+ });
+
+ it('rejects an assembly request with a malformed upload id before opening a transaction',async()=>{
+  await expect(media.completeResumableUpload('owner','invalid-id')).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
+ it('rejects assembly when the owned upload has no received parts and restores its state',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce(row([{state:'uploading',uploader_id:'owner',size_bytes:bytes.length,checksum_sha256:checksum,storage_provider:'local'}]))
+   .mockResolvedValueOnce(row())
+   .mockResolvedValueOnce(row());
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  query.mockResolvedValueOnce(row());
+  await expect(media.completeResumableUpload('owner',uploadId)).rejects.toBeInstanceOf(ConflictException);
+  expect(clientQuery.mock.calls[1][0]).toContain("state='assembling'");
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("SET state='uploading'"),[uploadId,'owner']);
+ });
+
+ it('rejects an assembly with a missing part number and restores the upload state',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce(row([{state:'uploading',uploader_id:'owner',size_bytes:bytes.length,checksum_sha256:checksum,storage_provider:'local'}]))
+   .mockResolvedValueOnce(row())
+   .mockResolvedValueOnce(row([{part_number:1,byte_size:bytes.length,checksum_sha256:checksum,storage_key:'parts/owner/'+uploadId+'/1-'+checksum,storage_provider:'local'}]));
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  query.mockResolvedValueOnce(row());
+  await expect(media.completeResumableUpload('owner',uploadId)).rejects.toBeInstanceOf(ConflictException);
+  expect(query).toHaveBeenCalledWith(expect.stringContaining("SET state='uploading'"),[uploadId,'owner']);
  });
 });
