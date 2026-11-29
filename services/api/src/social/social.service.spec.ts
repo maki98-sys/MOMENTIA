@@ -214,5 +214,18 @@ describe('SocialService',()=>{
   expect(clientQuery).toHaveBeenCalledTimes(2);
  });
 
+ it('prevents guest members from commenting on space posts even when they can view them', async () => {
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{audience:'space',space_id:'s1',role:'guest'}]});
+  transaction.mockImplementationOnce(async(fn:any)=>fn({query:clientQuery}));
+  await expect(service.addComment('guest-1','space-post','hello'))
+   .rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(3);
+  expect(clientQuery.mock.calls[1][0]).toContain('SELECT 1 FROM posts');
+  expect(clientQuery.mock.calls[2][0]).toContain('space_memberships');
+  expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
+ });
 
 });
