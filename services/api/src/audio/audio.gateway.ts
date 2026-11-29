@@ -26,6 +26,7 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
   @WebSocketServer() server!: Server;
   private readonly logger = new Logger(AudioGateway.name);
   private cleanupTimer?: ReturnType<typeof setInterval>;
+  private readonly socketOperations = new WeakMap<Socket, Promise<unknown>>();
   private redisPublisher?: ReturnType<typeof createClient>;
   private redisSubscriber?: ReturnType<typeof createClient>;
 
@@ -115,6 +116,17 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     }
   }
 
+  private runSocketOperation<T>(client: Socket, operation: () => Promise<T>): Promise<T> {
+    const previous = this.socketOperations.get(client) ?? Promise.resolve();
+    const current = previous.catch(() => undefined).then(operation);
+    this.socketOperations.set(client, current);
+    void current.then(
+      () => { if (this.socketOperations.get(client) === current) this.socketOperations.delete(client); },
+      () => { if (this.socketOperations.get(client) === current) this.socketOperations.delete(client); },
+    );
+    return current;
+  }
+
   private async leavePresenceIfLastSocket(client: Socket, userId: string, sessionId: string) {
     // Remove this connection first, then inspect the room across all API instances.
     await client.leave(room(sessionId));
@@ -137,6 +149,7 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
   }
 
   async handleDisconnect(client: Socket) {
+    return this.runSocketOperation(client, async () => {
     const sessionId = client.data.sessionId;
     const userId = client.data.userId;
     if (typeof sessionId === 'string') {
@@ -151,10 +164,12 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
       }
       delete client.data.sessionId;
     }
+    });
   }
 
   @SubscribeMessage('audio:join')
   async join(@ConnectedSocket() client: Socket, @MessageBody() payload: { sessionId?: unknown }) {
+    return this.runSocketOperation(client, async () => {
     const userId = client.data.userId;
     const sessionId = payload?.sessionId;
     if (typeof userId !== 'string' || typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
@@ -180,10 +195,12 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     } catch {
       return { event: 'audio:error', data: { code: 'SESSION_ACCESS_DENIED' } };
     }
+    });
   }
 
   @SubscribeMessage('audio:leave')
   async leave(@ConnectedSocket() client: Socket) {
+    return this.runSocketOperation(client, async () => {
     const sessionId = client.data.sessionId;
     const userId = client.data.userId;
     if (typeof sessionId === 'string') {
@@ -200,6 +217,7 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     }
     delete client.data.sessionId;
     return { event: 'audio:left', data: { sessionId: sessionId ?? null } };
+    });
   }
 
   @SubscribeMessage('audio:heartbeat')
