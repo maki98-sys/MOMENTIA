@@ -155,6 +155,7 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     expect(task).toMatchObject({ storage_key: storageKey, attempts: 12 });
 
     await expect(processing.completeDeletion(workerId, String(task.id), {
+      attempts: task.attempts,
       success: false,
       errorCode: 'STORAGE_UNAVAILABLE',
     })).resolves.toMatchObject({ status: 'failed' });
