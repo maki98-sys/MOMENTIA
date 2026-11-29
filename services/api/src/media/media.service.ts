@@ -136,7 +136,7 @@ export class MediaService {
        JOIN media_assets a ON a.id=u.media_asset_id WHERE u.id=$1 AND u.uploader_id=$2`,[uploadId,userId]);
     if(!upload.rowCount) throw new NotFoundException('Upload not found.');
     if(!['created','uploading'].includes(String(upload.rows[0].state))) throw new ConflictException('Upload is not accepting parts.');
-    const key='parts/'+userId+'/'+uploadId+'/'+partNumber+'-'+checksum;
+    const key='parts/'+userId+'/'+uploadId+'/'+partNumber+'-'+checksum+'-'+randomUUID();
     const existing=await this.db.query(
       `SELECT byte_size,checksum_sha256,storage_key,storage_provider FROM media_upload_parts WHERE upload_id=$1 AND part_number=$2`,[uploadId,partNumber]);
     if(existing.rowCount) {
@@ -202,7 +202,7 @@ export class MediaService {
        JOIN media_assets a ON a.id=u.media_asset_id WHERE u.id=$1 AND u.uploader_id=$2`,[uploadId,userId]);
     if(!upload.rowCount) throw new NotFoundException('Upload not found.');
     if(!['created','uploading'].includes(String(upload.rows[0].state))) throw new ConflictException('Upload is not accepting parts.');
-    const key='parts/'+userId+'/'+uploadId+'/'+partNumber+'-'+checksum;
+    const key='parts/'+userId+'/'+uploadId+'/'+partNumber+'-'+checksum+'-'+randomUUID();
     const existing=await this.db.query(
       `SELECT byte_size,checksum_sha256,storage_key,storage_provider FROM media_upload_parts WHERE upload_id=$1 AND part_number=$2`,[uploadId,partNumber]);
     if(existing.rowCount) {
