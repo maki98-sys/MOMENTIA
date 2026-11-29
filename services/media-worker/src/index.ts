@@ -159,7 +159,7 @@ async function makeVideoPoster(job: Job): Promise<Variant[]> {
   try {
     await assertFileIntegrity(source,Number(job.size_bytes),job.checksum_sha256);
     await storage.ensureParent(temporaryKey);
-    await runFfmpeg(['-nostdin','-y','-protocol_whitelist','file,pipe','-max_alloc','67108864','-ss','1','-i',source,'-frames:v','1','-vf','scale=min(1280\\,iw):-2','-q:v','3','-fs','20971520',target]);
+    await runFfmpeg(buildVideoPosterArgs(source, target));
     const meta=await sharp(target).metadata();
     const info=await stat(target);
     if(!meta.width||!meta.height) throw new Error('Video poster dimensions could not be read');
