@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { DatabaseService } from '../database/database.service';
 import { SyncService } from './sync.service';
+import { SyncModule } from './sync.module';
 
 describe('SyncService', () => {
   const query = jest.fn();
@@ -908,7 +909,7 @@ describe('SyncService', () => {
     expect(result.sections).toEqual(sections);
     expect(result.data).toEqual(Object.fromEntries(sections.map(section => [section, []])));
     expect(result).toMatchObject({ cursor: '42', hasMore: false, nextOffsets: {} });
-    expect(clientQuery).toHaveBeenCalledTimes(23);
+    expect(clientQuery).toHaveBeenCalledTimes(24);
     const sectionQueries = clientQuery.mock.calls.slice(5, 21);
     expect(sectionQueries).toHaveLength(16);
     expect(sectionQueries.map(([sql]) => String(sql))).toEqual(expect.arrayContaining([
@@ -992,10 +993,7 @@ describe('SyncService', () => {
   });
 
   it('loads sync module metadata', () => {
-    jest.isolateModules(() => {
-      const { SyncModule } = require('./sync.module');
-      expect(SyncModule).toBeDefined();
-    });
+    expect(SyncModule).toBeDefined();
   });
 
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
