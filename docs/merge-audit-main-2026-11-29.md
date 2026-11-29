@@ -31,13 +31,27 @@ No se recomienda fusionar las ramas mediante un merge directo todavía. Las hist
 2. Actualizada la documentación de Social Audio con heartbeat, reingreso después de reconexión, snapshots versionados, expiración, expulsión de sockets inactivos y requisitos de Redis en producción.
 3. Añadida a la documentación móvil la captura local persistente y la distinción entre borrador local y carga sincronizada.
 
-## Estrategia segura de ramas
+## Integración de historial realizada
 
-- Mantener la rama de trabajo como fuente de verdad para el desarrollo actual.
-- No hacer merge directo de `main` sobre ella ni de ella sobre `main` hasta revisar el diff completo, los conflictos y el resultado de CI.
-- No hacer force-push ni mover referencias de ramas.
-- Cuando el backend esté auditado, preparar una integración controlada hacia una rama nueva basada en el `main` actualizado, o un PR que permita revisar el conjunto exacto de cambios. La selección final debe preservar los cambios únicos de ambos lados.
+Después de revisar los 11 commits y portar las diferencias necesarias, se creó el commit de fusión:
 
-## Verificación pendiente
+- **Merge commit:** `1dbac5dd1f52e99ce44e968e3950ceb385b8c07e`
+- **Primer padre:** rama de trabajo `c86b930599e1c6c14354d27c8f6fe5310f395711`
+- **Segundo padre:** `main` `50a02c05e22bdded65e73c6cb7418174bc4168e5`
+- **Árbol conservado:** `8b988069a9d352850e16dad75431d11854f0a4b9` (el árbol validado por CI).
 
-Los cambios de esta auditoría deben pasar los workflows de API y cobertura. Este informe no declara aprobada la integración ni afirma que las ramas estén fusionadas.
+La fusión se registró únicamente en `docs/arquitectura-y-alcance-v1`; no se modificó `main`, no hubo force-push y no se reemplazó el árbol de trabajo. La comparación posterior confirma `ahead=797`, `behind=0`: la rama de trabajo ya contiene la historia de `main` como ancestro y conserva sus propios cambios.
+
+## Verificación de CI del árbol fusionado
+
+En el commit de código `c86b930599e1c6c14354d27c8f6fe5310f395711`, cuyo árbol es idéntico al del merge commit, terminaron correctamente:
+
+- Migraciones de base de datos.
+- Typecheck.
+- 457 pruebas unitarias.
+- Pruebas E2E PostgreSQL.
+- Build de API y contenedor de producción.
+- Dependencias y pruebas de adaptadores de almacenamiento del media worker.
+- Cobertura: 60 suites, 457 pruebas; 68.02% líneas globales y 74.88% líneas de `SyncService`.
+
+Esto valida el árbol de código integrado en la rama de trabajo. No significa que `main` haya recibido el backend ni que el producto esté listo para producción. La integración hacia `main` queda para un PR revisable cuando concluya la auditoría global del backend.
