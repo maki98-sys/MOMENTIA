@@ -121,8 +121,12 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     if (typeof sessionId === 'string') {
       if (typeof userId === 'string') {
         try {
-          await this.audio.leave(userId,sessionId);
-          await this.publishSession(userId,sessionId,'audio:participant:left');
+          const remainingSockets = await this.server?.in(room(sessionId)).fetchSockets();
+          const sameUserStillConnected = (remainingSockets ?? []).some(socket => socket.data.userId === userId);
+          if (!sameUserStillConnected) {
+            await this.audio.leave(userId,sessionId);
+            await this.publishSession(userId,sessionId,'audio:participant:left');
+          }
         } catch {
           // The REST leave path or a revocation may already have ended participation.
         }
