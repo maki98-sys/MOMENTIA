@@ -10,11 +10,12 @@ describe('AudioController',()=>{
  const methods=['createSession','getActiveSession','getSession','join','heartbeat','leave','addQueueItem','removeQueueItem','updatePlayback','vote'] as const;
  const audioMock=Object.fromEntries(methods.map(name=>[name,jest.fn()]));
  const publishSession=jest.fn();
+ const removeUserFromSession=jest.fn();
  const audio=audioMock as unknown as AudioService;
- const gateway={publishSession} as unknown as AudioGateway;
+ const gateway={publishSession,removeUserFromSession} as unknown as AudioGateway;
  const controller=new AudioController(audio,gateway);
  const req={userId:'user-1'} as Request&AuthenticatedRequest;
- beforeEach(()=>{for(const fn of Object.values(audioMock))fn.mockReset();publishSession.mockReset();});
+ beforeEach(()=>{for(const fn of Object.values(audioMock))fn.mockReset();publishSession.mockReset();removeUserFromSession.mockReset();});
  it('creates a session using authenticated identity, space and provider',async()=>{
   const body={sourceProvider:'spotify'};audioMock.createSession.mockResolvedValueOnce({id:'session-1'});
   await expect(controller.create(req,'space-1',body)).resolves.toEqual({id:'session-1'});
@@ -45,8 +46,11 @@ describe('AudioController',()=>{
  });
  it('leaves and publishes participant-left after service success',async()=>{
   audioMock.leave.mockResolvedValueOnce({left:true,sessionEnded:false});
+  removeUserFromSession.mockResolvedValueOnce(undefined);
   publishSession.mockResolvedValueOnce({});
   await expect(controller.leave(req,'session-5')).resolves.toEqual({left:true,sessionEnded:false});
+  expect(audioMock.leave).toHaveBeenCalledWith('user-1','session-5');
+  expect(removeUserFromSession).toHaveBeenCalledWith('user-1','session-5');
   expect(publishSession).toHaveBeenCalledWith('user-1','session-5','audio:participant:left');
  });
  it('adds queue items and broadcasts the updated queue',async()=>{
