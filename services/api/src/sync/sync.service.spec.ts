@@ -911,10 +911,10 @@ describe('SyncService', () => {
     const sectionQueries = clientQuery.mock.calls.slice(5, 21);
     expect(sectionQueries).toHaveLength(16);
     expect(sectionQueries.map(([sql]) => String(sql))).toEqual(expect.arrayContaining([
-      expect.stringContaining('FROM user_profiles'),
+      expect.stringContaining('user_profiles'),
       expect.stringContaining('FROM user_relationships'),
       expect.stringContaining('FROM user_blocks'),
-      expect.stringContaining('FROM spaces'),
+      expect.stringContaining('spaces s'),
       expect.stringContaining('FROM posts'),
       expect.stringContaining('FROM post_comments'),
       expect.stringContaining('FROM content_reactions'),
