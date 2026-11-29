@@ -1,10 +1,10 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { DeleteObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { LocalMediaStorage, S3MediaStorage } from './media-storage.service';
+import { LocalMediaStorage, RoutedMediaStorage, S3MediaStorage } from './media-storage.service';
 
 describe('LocalMediaStorage symlink path hardening', () => {
   let root: string;
@@ -240,5 +240,139 @@ describe('S3MediaStorage server-side encryption', () => {
     const command = sendSpy.mock.calls[0][0] as PutObjectCommand;
     expect(command.input.ServerSideEncryption).toBe('aws:kms');
     expect(command.input.SSEKMSKeyId).toBe(process.env.MEDIA_S3_SSE_KMS_KEY_ID);
+  });
+});
+
+
+describe('S3MediaStorage read and delete contract', () => {
+  const originalBucket = process.env.MEDIA_S3_BUCKET;
+  let sendSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    process.env.MEDIA_S3_BUCKET = 'momentia-test';
+    sendSpy = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
+  });
+
+  afterEach(() => {
+    sendSpy.mockRestore();
+    if (originalBucket === undefined) delete process.env.MEDIA_S3_BUCKET;
+    else process.env.MEDIA_S3_BUCKET = originalBucket;
+  });
+
+  it('reads the complete object body from S3', async () => {
+    const payload = Buffer.from('remote-media');
+    sendSpy.mockResolvedValueOnce({
+      Body: { transformToByteArray: async () => new Uint8Array(payload) },
+    } as never);
+    const storage = new S3MediaStorage();
+    await expect(storage.read('users/u1/photo.bin')).resolves.toEqual(payload);
+    expect(sendSpy.mock.calls[0][0]).toBeInstanceOf(GetObjectCommand);
+  });
+
+  it('rejects an S3 read response without a body', async () => {
+    sendSpy.mockResolvedValueOnce({ Body: undefined } as never);
+    const storage = new S3MediaStorage();
+    await expect(storage.read('users/u1/missing.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('opens an S3 object as a stream and reports its verified content length', async () => {
+    const chunks = [Buffer.from('remote-'), Buffer.from('stream')];
+    const body = {
+      async *[Symbol.asyncIterator]() {
+        for (const chunk of chunks) yield chunk;
+      },
+    };
+    sendSpy.mockResolvedValueOnce({ Body: body, ContentLength: 13 } as never);
+    const storage = new S3MediaStorage();
+    const opened = await storage.openReadStream('users/u1/stream.bin', 13);
+    const received: Buffer[] = [];
+    for await (const chunk of opened.stream) received.push(Buffer.from(chunk));
+    expect(opened.sizeBytes).toBe(13);
+    expect(Buffer.concat(received).toString()).toBe('remote-stream');
+    expect(sendSpy.mock.calls[0][0]).toBeInstanceOf(GetObjectCommand);
+  });
+
+  it('rejects missing, unknown-size, and mismatched S3 stream responses', async () => {
+    const storage = new S3MediaStorage();
+    sendSpy.mockResolvedValueOnce({ Body: undefined, ContentLength: 4 } as never);
+    await expect(storage.openReadStream('users/u1/a.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    sendSpy.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() {} } } as never);
+    await expect(storage.openReadStream('users/u1/b.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    sendSpy.mockResolvedValueOnce({ Body: { async *[Symbol.asyncIterator]() {} }, ContentLength: 5 } as never);
+    await expect(storage.openReadStream('users/u1/c.bin', 6)).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('deletes S3 objects using their opaque storage keys', async () => {
+    const storage = new S3MediaStorage();
+    await storage.remove('users/u1/delete-me.bin');
+    expect(sendSpy.mock.calls[0][0]).toBeInstanceOf(DeleteObjectCommand);
+    expect((sendSpy.mock.calls[0][0] as DeleteObjectCommand).input.Key).toBe('users/u1/delete-me.bin');
+  });
+
+  it('maps remote read and delete failures to service-unavailable errors', async () => {
+    const storage = new S3MediaStorage();
+    sendSpy.mockRejectedValueOnce(new Error('S3 read failed'));
+    await expect(storage.read('users/u1/read-error.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    sendSpy.mockRejectedValueOnce(new Error('S3 delete failed'));
+    await expect(storage.remove('users/u1/delete-error.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('does not expose a local path for remote objects', async () => {
+    const storage = new S3MediaStorage();
+    await expect(storage.locate('users/u1/photo.bin')).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('RoutedMediaStorage provider selection', () => {
+  const previousProvider = process.env.MEDIA_STORAGE_PROVIDER;
+
+  afterEach(() => {
+    if (previousProvider === undefined) delete process.env.MEDIA_STORAGE_PROVIDER;
+    else process.env.MEDIA_STORAGE_PROVIDER = previousProvider;
+  });
+
+  it('routes each storage operation to the explicitly selected provider', async () => {
+    const local = {
+      put: jest.fn().mockResolvedValue(undefined),
+      putFile: jest.fn().mockResolvedValue(undefined),
+      remove: jest.fn().mockResolvedValue(undefined),
+      locate: jest.fn().mockResolvedValue('/media/file'),
+      read: jest.fn().mockResolvedValue(Buffer.from('local')),
+      openReadStream: jest.fn().mockResolvedValue({ stream: null, sizeBytes: 5 }),
+    };
+    const remote = {
+      put: jest.fn().mockResolvedValue(undefined),
+      putFile: jest.fn().mockResolvedValue(undefined),
+      remove: jest.fn().mockResolvedValue(undefined),
+      locate: jest.fn().mockResolvedValue('/remote/file'),
+      read: jest.fn().mockResolvedValue(Buffer.from('remote')),
+      openReadStream: jest.fn().mockResolvedValue({ stream: null, sizeBytes: 6 }),
+    };
+    const storage = new RoutedMediaStorage(local as any, remote as any);
+    const payload = Buffer.from('payload');
+    await storage.put('key', payload, 's3');
+    await storage.putFile('key', '/tmp/stage', 7, 'a'.repeat(64), 'local');
+    await storage.remove('key', 's3');
+    await storage.locate('key', 7, 'local');
+    await storage.read('key', 's3');
+    await storage.openReadStream('key', 7, 'local');
+    expect(remote.put).toHaveBeenCalledWith('key', payload);
+    expect(local.putFile).toHaveBeenCalledWith('key', '/tmp/stage', 7, 'a'.repeat(64));
+    expect(remote.remove).toHaveBeenCalledWith('key');
+    expect(local.locate).toHaveBeenCalledWith('key', 7);
+    expect(remote.read).toHaveBeenCalledWith('key');
+    expect(local.openReadStream).toHaveBeenCalledWith('key', 7);
+    expect(local.put).not.toHaveBeenCalled();
+  });
+
+  it('uses the configured default provider and rejects unknown providers', async () => {
+    process.env.MEDIA_STORAGE_PROVIDER = 's3';
+    const local = { put: jest.fn() };
+    const remote = { put: jest.fn().mockResolvedValue(undefined) };
+    const storage = new RoutedMediaStorage(local as any, remote as any);
+    await storage.put('key', Buffer.from('x'));
+    expect(remote.put).toHaveBeenCalledWith('key', Buffer.from('x'));
+    await expect(storage.put('key', Buffer.from('x'), 'unknown')).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
