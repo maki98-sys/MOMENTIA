@@ -22,6 +22,10 @@ SQLite crea:
 
 Los estados permitidos distinguen operaciones locales, en cola, en carga, procesadas, sincronizadas, reintentables, permanentes y canceladas. Aún no se ha implementado el worker que ejecuta y reconcilia esta cola.
 
+## Captura local inicial
+
+La ruta `/capture` permite solicitar permisos de cámara o galería, tomar/seleccionar una imagen, copiarla al directorio persistente privado de la app y registrar un borrador en SQLite (`media_drafts`). Los borradores se muestran como **solo locales**. La transferencia al backend y su confirmación de procesamiento son flujos separados; guardar una captura local no significa que esté subida ni sincronizada.
+
 ## Primera pantalla
 
 La pantalla de inicio verifica la inicialización de SQLite y la disponibilidad de `GET /health`. No representa todavía el diseño final ni el flujo de autenticación.
