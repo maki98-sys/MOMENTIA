@@ -55,6 +55,12 @@ describe('BillingWebhookWorkerController', () => {
     expect(() => controller.retry('invalid', 'event-123')).toThrow(UnauthorizedException);
   });
 
+  it('normalizes a missing retry event id to an empty string', async () => {
+    retryDeadLetter.mockResolvedValueOnce({ retried: false });
+    await expect(controller.retry('b'.repeat(32))).resolves.toEqual({ retried: false });
+    expect(retryDeadLetter).toHaveBeenCalledWith('');
+  });
+
   it('uses the default dead-letter limit and rejects a zero limit', async () => {
     listDeadLetter.mockResolvedValueOnce([]);
     await expect(controller.deadLetter('b'.repeat(32))).resolves.toEqual([]);
