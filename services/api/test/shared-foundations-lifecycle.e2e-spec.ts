@@ -1,0 +1,168 @@
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { DatabaseService } from '../src/database/database.service';
+import { OidcIdentityService } from '../src/auth/oidc-identity.service';
+import { ProfileService } from '../src/profile/profile.service';
+import { SpacesService } from '../src/spaces/spaces.service';
+import { InvitationsService } from '../src/invitations/invitations.service';
+import { MembershipsService } from '../src/memberships/memberships.service';
+
+describe('Shared foundations lifecycle (PostgreSQL)', () => {
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) throw new Error('DATABASE_URL is required for shared foundations E2E tests.');
+
+  const pool = new Pool({ connectionString: databaseUrl, max: 8 });
+  const database = new DatabaseService(pool);
+  const identities = new OidcIdentityService(database);
+  const profiles = new ProfileService(database);
+  const spaces = new SpacesService(database);
+  const invitations = new InvitationsService(database);
+  const memberships = new MembershipsService(database);
+
+  const provider = 'https://shared-foundations-e2e.momentia.test/';
+  const createdUserIds: string[] = [];
+  let ownerId: string;
+  let inviteeId: string;
+  let outsiderId: string;
+  let createdSpaceIds: string[] = [];
+
+  async function provision(label: string): Promise<string> {
+    const subject = randomUUID();
+    const result = await identities.resolveOrProvision({
+      issuer: provider,
+      subject,
+      audience: ['momentia-api'],
+      email: `${label}-${randomUUID()}@shared-foundations.test`,
+      emailVerified: true,
+    });
+    createdUserIds.push(result.userId);
+    return result.userId;
+  }
+
+  beforeEach(async () => {
+    createdSpaceIds = [];
+    ownerId = await provision('owner');
+    inviteeId = await provision('invitee');
+    outsiderId = await provision('outsider');
+  });
+
+  afterEach(async () => {
+    if (createdSpaceIds.length) {
+      await pool.query('DELETE FROM spaces WHERE id=ANY($1::uuid[])', [createdSpaceIds]);
+    }
+    if (createdUserIds.length) {
+      await pool.query(
+        'DELETE FROM user_audit_events WHERE actor_id=ANY($1::uuid[]) OR subject_user_id=ANY($1::uuid[])',
+        [createdUserIds],
+      );
+      await pool.query('DELETE FROM auth_identities WHERE user_id=ANY($1::uuid[])', [createdUserIds]);
+      await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [createdUserIds]);
+      createdUserIds.length = 0;
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  async function createEvent() {
+    const input = spaces.validateCreateInput({
+      type: 'EVENT',
+      name: 'Shared foundations E2E',
+      visibility: 'private',
+      timezone: 'America/Guayaquil',
+      startsAt: '2026-12-20T18:00:00-05:00',
+      endsAt: '2026-12-20T22:00:00-05:00',
+    });
+    const created = await spaces.create(ownerId, input);
+    createdSpaceIds.push(String(created.id));
+    return String(created.id);
+  }
+
+  it('provisions accounts, protects profiles, creates an event and accepts an invitation into a shared membership', async () => {
+    const ownerAccount = await profiles.getMe(ownerId);
+    expect(ownerAccount.status).toBe('active');
+    expect(ownerAccount.profile?.visibility).toBe('private');
+
+    await expect(profiles.getPublicProfile(inviteeId, ownerId))
+      .rejects.toThrow('Profile not found.');
+
+    await profiles.updateMyProfile(ownerId, {
+      displayName: 'Event Host',
+      bio: 'Shared memories',
+      visibility: 'public',
+    });
+    expect((await profiles.getPublicProfile(inviteeId, ownerId)).displayName).toBe('Event Host');
+
+    const spaceId = await createEvent();
+    const invitationInput = invitations.validateCreateInput({
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+    const invitation = await invitations.create(ownerId, spaceId, invitationInput);
+    const preview = await invitations.preview(invitation.token);
+    expect(preview.invitation).toMatchObject({
+      space_id: spaceId,
+      type: 'EVENT',
+      name: 'Shared foundations E2E',
+      role: 'member',
+    });
+
+    const accepted = await invitations.accept(inviteeId, invitation.token);
+    expect(accepted).toEqual({
+      spaceId,
+      role: 'member',
+      membership: 'active',
+    });
+
+    const inviteeSpace = await spaces.getMine(inviteeId, spaceId);
+    expect(inviteeSpace).toMatchObject({ id: spaceId, type: 'EVENT', role: 'member' });
+
+    const visibleMembers = await memberships.list(inviteeId, spaceId);
+    expect(visibleMembers.map((member: { user_id: string }) => member.user_id).sort())
+      .toEqual([ownerId, inviteeId].sort());
+
+    await expect(spaces.getMine(outsiderId, spaceId)).rejects.toThrow('Space was not found.');
+    await expect(invitations.accept(outsiderId, invitation.token))
+      .rejects.toThrow('Invitation is invalid or unavailable.');
+
+    const storedInvitation = await pool.query(
+      'SELECT uses FROM space_invitations WHERE id=$1',
+      [invitation.id],
+    );
+    expect(storedInvitation.rows[0].uses).toBe(1);
+  });
+
+  it('serializes concurrent acceptance of a single-use invitation across two accounts', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'guest',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+
+    const results = await Promise.allSettled([
+      invitations.accept(inviteeId, invitation.token),
+      invitations.accept(outsiderId, invitation.token),
+    ]);
+
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter(result => result.status === 'rejected')).toHaveLength(1);
+
+    const storedInvitation = await pool.query(
+      'SELECT uses FROM space_invitations WHERE id=$1',
+      [invitation.id],
+    );
+    expect(storedInvitation.rows[0].uses).toBe(1);
+
+    const activeMembers = await pool.query(
+      `SELECT user_id,role FROM space_memberships
+       WHERE space_id=$1 AND state='active' ORDER BY user_id`,
+      [spaceId],
+    );
+    expect(activeMembers.rows).toHaveLength(2);
+    expect(activeMembers.rows[0].role === 'owner' || activeMembers.rows[1].role === 'owner').toBe(true);
+    expect(activeMembers.some((member: { role: string }) => member.role === 'guest')).toBe(true);
+  });
+});
