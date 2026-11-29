@@ -97,7 +97,8 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     await writeFile(staged, file);
     try {
       const result = await service.receiveUploadFile(userId, uploadId, staged, file.length);
-      expect(result).toMatchObject({ state: 'uploaded', asset_status: 'quarantined', bytes_received: file.length });
+      expect(result).toMatchObject({ state: 'uploaded', asset_status: 'quarantined' });
+      expect(Number(result.bytes_received)).toBe(file.length);
 
       const asset = await pool.query(
         'SELECT status,mime_type_detected FROM media_assets WHERE id=$1',
