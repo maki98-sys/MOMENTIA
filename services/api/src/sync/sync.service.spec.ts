@@ -490,4 +490,119 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[5][1]).toEqual([commentId, 'user-1', 'edited text']);
     expect(clientQuery.mock.calls[6][0]).toContain("SET state='succeeded'");
   });
+
+  it('removes only an actor-owned comment after validating parent-post visibility', async () => {
+    const commentId='123e4567-e89b-42d3-a456-426614174030';
+    const postId='123e4567-e89b-42d3-a456-426614174031';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-remove-comment'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:postId,author_id:'author-1',space_id:null,audience:'public',status:'published',comment_id:commentId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:commentId,post_id:postId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'comment.remove',payload:{commentId}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'comment',id:commentId,postId,removed:true}}]});
+    expect(clientQuery.mock.calls[4][0]).toContain("author_id=$2 AND status='visible'");
+    expect(clientQuery.mock.calls[5][0]).toContain('DELETE FROM content_reactions');
+  });
+
+  it('adds a timeline post only for an active non-guest member and a visible space post', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174032', postId='123e4567-e89b-42d3-a456-426614174033';
+    const entry={id:'123e4567-e89b-42d3-a456-426614174034',space_id:spaceId,post_id:postId,media_asset_id:null,source:'post'};
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-timeline'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{role:'member'}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:postId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[entry]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'timeline.add',payload:{spaceId,postId,source:'post'}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'timeline_entry',id:entry.id}}]});
+    expect(clientQuery.mock.calls[2][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[3][0]).toContain("p.audience='space'");
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO timeline_entries');
+  });
+
+  it('adds a ready owned media asset to an accessible album and records timeline/audit entries', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174035', albumId='123e4567-e89b-42d3-a456-426614174036';
+    const mediaAssetId='123e4567-e89b-42d3-a456-426614174037', itemId='123e4567-e89b-42d3-a456-426614174038';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-album-add'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:albumId,visibility:'members',role:'member'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:mediaAssetId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:itemId,album_id:albumId,media_asset_id:mediaAssetId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'album.item.add',payload:{spaceId,albumId,mediaAssetId,caption:'moment'}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'album_item',id:itemId}}]});
+    expect(clientQuery.mock.calls[3][0]).toContain("owner_id=$2 AND status='ready'");
+    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO timeline_entries');
+    expect(clientQuery.mock.calls[6][0]).toContain('album.item_added');
+  });
+
+  it('removes an album item only by its contributor or a space moderator', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174039', albumId='123e4567-e89b-42d3-a456-426614174040';
+    const itemId='123e4567-e89b-42d3-a456-426614174041';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-album-remove'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:itemId,added_by:'user-1',role:'member'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'album.item.remove',payload:{spaceId,albumId,itemId}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'album_item',id:itemId,removed:true}}]});
+    expect(clientQuery.mock.calls[2][0]).toContain('FOR UPDATE OF i,sm');
+    expect(clientQuery.mock.calls[3][0]).toContain("status='removed'");
+    expect(clientQuery.mock.calls[4][0]).toContain('album.item_removed');
+  });
+
+  it('sets an RSVP only for an active member of an active event', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174042';
+    const rsvp={id:'123e4567-e89b-42d3-a456-426614174043',space_id:spaceId,user_id:'user-1',response:'going',guest_count:2};
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-rsvp-set'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId,ends_at:null}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[rsvp]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'event.rsvp.set',payload:{spaceId,response:'going',guestCount:2,note:'plus two'}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'event_rsvp',id:rsvp.id,response:'going',guest_count:2}}]});
+    expect(clientQuery.mock.calls[2][0]).toContain("s.type='EVENT' AND s.status='active'");
+    expect(clientQuery.mock.calls[3][0]).toContain('ON CONFLICT(space_id,user_id)');
+  });
+
+  it('removes only the authenticated user RSVP from an active event membership', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174044';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-rsvp-remove'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'rsvp-1',space_id:spaceId}]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'event.rsvp.remove',payload:{spaceId}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'event_rsvp',spaceId,removed:true}}]});
+    expect(clientQuery.mock.calls[2][0]).toContain('r.user_id=$2');
+    expect(clientQuery.mock.calls[2][0]).toContain("sm.state='active'");
+  });
+
+  it('creates an encrypted couple journal entry only after entitlement, two-person membership and shared-key checks', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174045', entryId='123e4567-e89b-42d3-a456-426614174046';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-create'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId,space_id:spaceId,author_id:'user-1',key_version:1}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.create',payload:{spaceId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId}}]});
+    expect(clientQuery.mock.calls[4][0]).toContain('count(DISTINCT e.user_id)');
+    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO couple_journal_entries');
+  });
+
+  it('updates only the author-owned encrypted couple journal entry', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174047', entryId='123e4567-e89b-42d3-a456-426614174048';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-update'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId,space_id:spaceId,author_id:'user-1',key_version:1}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.update',payload:{spaceId,entryId,ciphertext:'Yg==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId}}]});
+    expect(clientQuery.mock.calls[5][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[5][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
+  });
+
+  it('soft-deletes only the author-owned couple journal entry after membership and entitlement checks', async () => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174049', entryId='123e4567-e89b-42d3-a456-426614174050';
+    clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-remove'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId}]}).mockResolvedValueOnce({rowCount:1,rows:[]});
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.remove',payload:{spaceId,entryId}}]}))
+      .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId,deleted:true}}]});
+    expect(clientQuery.mock.calls[4][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[4][0]).toContain('deleted_at IS NULL');
+  });
+
 });
