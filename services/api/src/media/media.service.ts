@@ -412,33 +412,35 @@ export class MediaService {
     if(!detectedMime||detectedMime!==row.declared_mime_type) {
       throw new BadRequestException('File content does not match the declared media type.');
     }
-    await this.storage.putFile(String(row.storage_key_original),filePath,info.size,checksum,String(row.storage_provider));
-    try {
-      await this.db.transaction(async client=>{
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
-        const updated=await client.query(
-          `UPDATE media_uploads SET state='uploaded',bytes_received=$1,updated_at=now()
-           WHERE id=$2 AND uploader_id=$3
-             AND (($4::boolean AND state='assembling') OR (NOT $4::boolean AND state IN ('created','uploading')))`,
-          [info.size,uploadId,userId,assembling]);
-        if(!updated.rowCount) throw new ConflictException('Upload state changed while receiving content.');
-        await client.query(
-          `UPDATE media_assets SET status='quarantined',mime_type_detected=$1 WHERE id=$2 AND owner_id=$3`,
-          [row.declared_mime_type,row.media_asset_id,userId]);
-        await client.query(
-          `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
-           VALUES($1,$2,'uploaded',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
-          [userId,row.media_asset_id,info.size,'media-upload:'+uploadId]);
-        await client.query(
-          `INSERT INTO media_processing_jobs(media_asset_id,job_type)
-           VALUES($1,'inspect'),($1,'virus_scan')
-           ON CONFLICT(media_asset_id,job_type) DO NOTHING`,
-          [row.media_asset_id]);
-      });
-    } catch(error) {
-      await this.storage.remove(String(row.storage_key_original),String(row.storage_provider)).catch(()=>undefined);
-      throw error;
-    }
+    await this.db.transaction(async client=>{
+      const locked=await client.query(
+        `SELECT state FROM media_uploads WHERE id=$1 AND uploader_id=$2 FOR UPDATE`,
+        [uploadId,userId],
+      );
+      if(!locked.rowCount) throw new NotFoundException('Upload not found.');
+      const currentState=String(locked.rows[0].state);
+      if(['uploaded','processing','completed'].includes(currentState)) return;
+      if(!['created','uploading',...(assembling?['assembling']:[])].includes(currentState)) {
+        throw new ConflictException('Upload state changed while receiving content.');
+      }
+      await this.storage.putFile(String(row.storage_key_original),filePath,info.size,checksum,String(row.storage_provider));
+      await client.query(
+        `UPDATE media_uploads SET state='uploaded',bytes_received=$1,updated_at=now()
+         WHERE id=$2 AND uploader_id=$3`,
+        [info.size,uploadId,userId]);
+      await client.query(
+        `UPDATE media_assets SET status='quarantined',mime_type_detected=$1 WHERE id=$2 AND owner_id=$3`,
+        [row.declared_mime_type,row.media_asset_id,userId]);
+      await client.query(
+        `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
+         VALUES($1,$2,'uploaded',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
+        [userId,row.media_asset_id,info.size,'media-upload:'+uploadId]);
+      await client.query(
+        `INSERT INTO media_processing_jobs(media_asset_id,job_type)
+         VALUES($1,'inspect'),($1,'virus_scan')
+         ON CONFLICT(media_asset_id,job_type) DO NOTHING`,
+        [row.media_asset_id]);
+    });
     return this.getUpload(userId,uploadId);
   }
 
@@ -460,33 +462,35 @@ export class MediaService {
     if (!detectedMime || detectedMime !== row.declared_mime_type) {
       throw new BadRequestException('File content does not match the declared media type.');
     }
-    await this.storage.put(String(row.storage_key_original), bytes, String(row.storage_provider));
-    try {
-      await this.db.transaction(async client=>{
-        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
-        const updated=await client.query(
-          `UPDATE media_uploads SET state='uploaded',bytes_received=$1,updated_at=now()
-           WHERE id=$2 AND uploader_id=$3
-             AND (($4::boolean AND state='assembling') OR (NOT $4::boolean AND state IN ('created','uploading')))`,
-          [bytes.length,uploadId,userId,assembling]);
-        if (!updated.rowCount) throw new ConflictException('Upload state changed while receiving content.');
-        await client.query(
-          `UPDATE media_assets SET status='quarantined',mime_type_detected=$1 WHERE id=$2 AND owner_id=$3`,
-          [row.declared_mime_type,row.media_asset_id,userId]);
-        await client.query(
-          `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
-           VALUES($1,$2,'uploaded',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
-          [userId,row.media_asset_id,bytes.length,'media-upload:'+uploadId]);
-        await client.query(
-          `INSERT INTO media_processing_jobs(media_asset_id,job_type)
-           VALUES($1,'inspect'),($1,'virus_scan')
-           ON CONFLICT(media_asset_id,job_type) DO NOTHING`,
-          [row.media_asset_id]);
-      });
-    } catch (error) {
-      await this.storage.remove(String(row.storage_key_original),String(row.storage_provider)).catch(()=>undefined);
-      throw error;
-    }
+    await this.db.transaction(async client=>{
+      const locked=await client.query(
+        `SELECT state FROM media_uploads WHERE id=$1 AND uploader_id=$2 FOR UPDATE`,
+        [uploadId,userId],
+      );
+      if(!locked.rowCount) throw new NotFoundException('Upload not found.');
+      const currentState=String(locked.rows[0].state);
+      if(['uploaded','processing','completed'].includes(currentState)) return;
+      if(!['created','uploading',...(assembling?['assembling']:[])].includes(currentState)) {
+        throw new ConflictException('Upload state changed while receiving content.');
+      }
+      await this.storage.put(String(row.storage_key_original),bytes,String(row.storage_provider));
+      await client.query(
+        `UPDATE media_uploads SET state='uploaded',bytes_received=$1,updated_at=now()
+         WHERE id=$2 AND uploader_id=$3`,
+        [bytes.length,uploadId,userId]);
+      await client.query(
+        `UPDATE media_assets SET status='quarantined',mime_type_detected=$1 WHERE id=$2 AND owner_id=$3`,
+        [row.declared_mime_type,row.media_asset_id,userId]);
+      await client.query(
+        `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
+         VALUES($1,$2,'uploaded',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
+        [userId,row.media_asset_id,bytes.length,'media-upload:'+uploadId]);
+      await client.query(
+        `INSERT INTO media_processing_jobs(media_asset_id,job_type)
+         VALUES($1,'inspect'),($1,'virus_scan')
+         ON CONFLICT(media_asset_id,job_type) DO NOTHING`,
+        [row.media_asset_id]);
+    });
     return this.getUpload(userId,uploadId);
   }
 
