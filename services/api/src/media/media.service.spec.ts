@@ -284,10 +284,10 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   });
   expect(clientQuery.mock.calls[0][1]).toEqual(['owner:idem-2']);
   expect(clientQuery.mock.calls[1][0]).toContain('media_uploads');
-  expect(clientQuery.mock.calls[2][0]).toContain('storage_quota_bytes');
-  expect(clientQuery.mock.calls[3][0]).toContain('INSERT INTO media_assets');
-  expect(clientQuery.mock.calls[4][1]).toEqual([assetId,valid.capturedAt,valid.capturedTimezone,true]);
-  expect(clientQuery.mock.calls[5][0]).toContain('request_fingerprint');
+  expect(clientQuery.mock.calls[3][0]).toContain('storage_quota_bytes');
+  expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO media_assets');
+  expect(clientQuery.mock.calls[5][1]).toEqual([assetId,valid.capturedAt,valid.capturedTimezone,true]);
+  expect(clientQuery.mock.calls[6][0]).toContain('request_fingerprint');
  });
 
  it('fails closed when storage plans are missing',async()=>{
@@ -317,9 +317,9 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   ]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.cancelUpload('owner',uploadId)).resolves.toEqual({cancelled:true,alreadyCancelled:false});
-  expect(clientQuery.mock.calls[2][0]).toContain('media_upload_parts');
-  expect(clientQuery.mock.calls[3][0]).toContain("state='cancelled'");
-  expect(clientQuery.mock.calls[4][0]).toContain("status='deleted'");
+  expect(clientQuery.mock.calls[3][0]).toContain('DELETE FROM media_upload_parts');
+  expect(clientQuery.mock.calls[4][0]).toContain("state='cancelled'");
+  expect(clientQuery.mock.calls[5][0]).toContain("status='deleted'");
  });
 
  it('returns an idempotent result for an already cancelled upload',async()=>{
@@ -368,10 +368,10 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   ]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.deleteAsset('owner',assetId)).resolves.toEqual({deleted:true,queuedStorageObjects:2});
-  expect(clientQuery.mock.calls[2][0]).toContain('media_storage_deletions');
-  expect(clientQuery.mock.calls[3][0]).toContain('media_processing_jobs');
-  expect(clientQuery.mock.calls[4][0]).toContain('UPDATE posts');
-  expect(clientQuery.mock.calls[5][0]).toContain('space_album_items');
+  expect(clientQuery.mock.calls[3][0]).toContain('media_storage_deletions');
+  expect(clientQuery.mock.calls[4][0]).toContain('media_processing_jobs');
+  expect(clientQuery.mock.calls[5][0]).toContain('UPDATE posts');
+  expect(clientQuery.mock.calls[6][0]).toContain('space_album_items');
   expect(clientQuery.mock.calls[6][0]).toContain('DELETE FROM timeline_entries');
   expect(clientQuery.mock.calls[7][0]).toContain('user_profiles');
   expect(clientQuery.mock.calls[8][0]).toContain("status='deleted'");
