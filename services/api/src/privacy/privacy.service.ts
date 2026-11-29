@@ -270,7 +270,7 @@ export class PrivacyService {
            SET status=CASE WHEN processing_attempts>=8 THEN 'failed' ELSE 'pending' END,
                failed_at=CASE WHEN processing_attempts>=8 THEN now() ELSE NULL END,
                processing_started_at=NULL,processing_worker_id=NULL,
-               last_error_code=$3,
+               last_error_code=$4,
                scheduled_for=CASE WHEN processing_attempts<8
                  THEN now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(processing_attempts,7))::integer))
                  ELSE scheduled_for END
