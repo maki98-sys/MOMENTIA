@@ -257,7 +257,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('returns the prior upload when the same idempotency key and fingerprint are replayed',async()=>{
-  const prior={upload_id:uploadId,state:'created',request_fingerprint:'fingerprint'};
+  const prior={upload_id:uploadId,state:'created'};
   const clientQuery=runTransaction([row(),row([prior])]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   const input={...valid,capturedAt:undefined,capturedTimezone:undefined,gpsConsent:false};
@@ -274,7 +274,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
 
  it('creates a pending asset and records metadata when the free storage quota permits it',async()=>{
   const clientQuery=runTransaction([
-   row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'100',used_bytes:'20'}]),
+   row(),row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'100',used_bytes:'20'}]),
    row([{id:assetId,status:'pending',size_bytes:10,created_at:'now'}]),
    row(),row([{id:uploadId,state:'created',created_at:'now'}]),
   ]);
@@ -291,16 +291,16 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('fails closed when storage plans are missing',async()=>{
-  runTransaction([row(),row(),row()]);
+  runTransaction([row(),row(),row(),row()]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.createUpload('owner',valid,'idem-3')).rejects.toMatchObject({status:503});
  });
 
  it('enforces the plan upload-size ceiling and total storage quota',async()=>{
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
-  runTransaction([row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'5',used_bytes:'0'}])]);
+  runTransaction([row(),row(),row(),row([{storage_quota_bytes:'1000',max_upload_bytes:'5',used_bytes:'0'}])]);
   await expect(media.createUpload('owner',valid,'idem-4')).rejects.toMatchObject({status:413});
-  runTransaction([row(),row(),row([{storage_quota_bytes:'10',max_upload_bytes:'100',used_bytes:'5'}])]);
+  runTransaction([row(),row(),row(),row([{storage_quota_bytes:'10',max_upload_bytes:'100',used_bytes:'5'}])]);
   await expect(media.createUpload('owner',valid,'idem-5')).rejects.toMatchObject({status:413});
  });
 
@@ -312,7 +312,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
 
  it('cancels an owned pending upload and queues its part objects for deletion',async()=>{
   const clientQuery=runTransaction([
-   row([{id:uploadId,state:'uploading',media_asset_id:assetId,asset_status:'pending',storage_provider:'local'}]),
+   row(),row([{id:uploadId,state:'uploading',media_asset_id:assetId,asset_status:'pending',storage_provider:'local'}]),
    row(),row(),row(),row(),
   ]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
@@ -323,7 +323,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('returns an idempotent result for an already cancelled upload',async()=>{
-  const clientQuery=runTransaction([row([{state:'cancelled'}])]);
+  const clientQuery=runTransaction([row(),row([{state:'cancelled'}])]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.cancelUpload('owner',uploadId)).resolves.toEqual({cancelled:true,alreadyCancelled:true});
   expect(clientQuery).toHaveBeenCalledTimes(2);
@@ -331,9 +331,9 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
 
  it('rejects cancellation of received uploads and uploads owned by another user',async()=>{
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
-  runTransaction([row([{state:'uploaded'}])]);
+  runTransaction([row(),row([{state:'uploaded'}])]);
   await expect(media.cancelUpload('owner',uploadId)).rejects.toMatchObject({status:409});
-  runTransaction([row()]);
+  runTransaction([row(),row()]);
   await expect(media.cancelUpload('attacker',uploadId)).rejects.toMatchObject({status:404});
   await expect(media.cancelUpload('owner','bad-id')).rejects.toBeInstanceOf(BadRequestException);
  });
@@ -354,7 +354,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('returns an idempotent result when an asset is already deleted',async()=>{
-  const clientQuery=runTransaction([row([{status:'deleted'}])]);
+  const clientQuery=runTransaction([row(),row([{status:'deleted'}])]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.deleteAsset('owner',assetId)).resolves.toEqual({deleted:true,alreadyDeleted:true});
   expect(clientQuery).toHaveBeenCalledTimes(2);
@@ -362,7 +362,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
 
  it('queues original and variant objects and detaches all references on asset deletion',async()=>{
   const clientQuery=runTransaction([
-   row([{id:assetId,status:'ready',size_bytes:100,storage_key_original:'original/key',storage_provider:'s3'}]),
+   row(),row([{id:assetId,status:'ready',size_bytes:100,storage_key_original:'original/key',storage_provider:'s3'}]),
    row([{storage_key:'variants/thumb.webp',size_bytes:20,storage_provider:'s3'}]),
    row(),row(),row(),row(),row(),row(),row(),row(),row(),
   ]);
@@ -379,7 +379,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('rejects deletion of assets that are not owned by the caller',async()=>{
-  runTransaction([row()]);
+  runTransaction([row(),row()]);
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.deleteAsset('attacker',assetId)).rejects.toMatchObject({status:404});
   await expect(media.deleteAsset('owner','not-a-uuid')).rejects.toBeInstanceOf(BadRequestException);
