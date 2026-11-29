@@ -1028,4 +1028,91 @@ describe('SyncService', () => {
     ]);
   });
 
+
+  it('rejects post creation when attached media is not ready or not owned', async () => {
+    const mediaAssetId='123e4567-e89b-42d3-a456-426614174081';
+    const payload={body:'post with media',mediaAssetId};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{body:'post with media',mediaAssetId},type:'post.create'})).digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-media-not-ready'}]})
+      .mockResolvedValueOnce({rowCount:0,rows:[]});
+    query
+      .mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'post.create',state:'rejected',
+        error_code:'MEDIA_NOT_READY_OR_NOT_OWNED',request_hash:requestHash,
+      }]});
+
+    await expect(service.push('user-1',{operations:[{operationId,type:'post.create',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,
+        results:[{operationId,state:'rejected',errorCode:'MEDIA_NOT_READY_OR_NOT_OWNED',replayed:true}],
+      });
+    expect(clientQuery.mock.calls[2][0]).toContain("status='ready'");
+    expect(clientQuery.mock.calls[2][0]).toContain('owner_id=$2');
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO posts'))).toBe(false);
+  });
+
+  it.each([
+    ['missing membership',{rowCount:0,rows:[]}],
+    ['guest membership',{rowCount:1,rows:[{role:'guest'}]}],
+  ])('rejects space post creation for %s', async (_label, membership) => {
+    const spaceId='123e4567-e89b-42d3-a456-426614174082';
+    const payload={body:'space post',audience:'space',spaceId};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{audience:'space',body:'space post',spaceId},type:'post.create'})).digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-space-post-denied'}]})
+      .mockResolvedValueOnce(membership);
+    const code=membership.rowCount ? 'INTERACTION_NOT_ALLOWED' : 'SPACE_ACCESS_DENIED';
+    query
+      .mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'post.create',state:'rejected',error_code:code,request_hash:requestHash,
+      }]});
+
+    await expect(service.push('user-1',{operations:[{operationId,type:'post.create',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,results:[{operationId,state:'rejected',errorCode:code,replayed:true}],
+      });
+    expect(clientQuery.mock.calls[2][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain("s.status='active'");
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO posts'))).toBe(false);
+  });
+
+  it.each([
+    ['missing active membership',{rowCount:0,rows:[]}],
+    ['guest role',{rowCount:1,rows:[{role:'guest'}]}],
+  ])('blocks space-post interaction for %s', async (_label, role) => {
+    const postId='123e4567-e89b-42d3-a456-426614174083';
+    const payload={postId,body:'comment denied'};
+    const requestHash=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({payload:{body:'comment denied',postId},type:'comment.create'})).digest('hex');
+    clientQuery
+      .mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-space-interaction-denied'}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        id:postId,author_id:'author-1',space_id:'123e4567-e89b-42d3-a456-426614174084',
+        audience:'space',status:'published',comment_id:null,
+      }]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{'?column?':1}]})
+      .mockResolvedValueOnce(role);
+    const code=role.rowCount ? 'INTERACTION_NOT_ALLOWED' : 'INTERACTION_NOT_ALLOWED';
+    query
+      .mockResolvedValueOnce({rowCount:1,rows:[]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{
+        operation_type:'comment.create',state:'rejected',error_code:code,request_hash:requestHash,
+      }]});
+
+    await expect(service.push('user-1',{operations:[{operationId,type:'comment.create',payload}]}))
+      .resolves.toMatchObject({
+        accepted:0,rejected:1,results:[{operationId,state:'rejected',errorCode:code,replayed:true}],
+      });
+    expect(clientQuery.mock.calls[4][0]).toContain("state='active'");
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO post_comments'))).toBe(false);
+  });
+
 });
