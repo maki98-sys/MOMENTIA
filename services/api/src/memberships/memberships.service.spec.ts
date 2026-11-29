@@ -113,4 +113,41 @@ describe('MembershipsService', () => {
     expect(clientQuery.mock.calls[1][0]).toContain("actor.role IN ('owner','admin','moderator')");
     expect(clientQuery.mock.calls[1][1]).toEqual(['mod-1', 's1', 'u2']);
   });
+
+  it('audits role changes and ends hosted audio sessions when the host loses moderation rights', async () => {
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{role:'moderator'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{user_id:'u2',role:'member',state:'active'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'audio-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.changeRole('owner-1','s1','u2','member'))
+      .resolves.toMatchObject({user_id:'u2',role:'member'});
+    expect(clientQuery).toHaveBeenCalledTimes(7);
+    expect(clientQuery.mock.calls[3][0]).toContain('membership.role_changed');
+    expect(clientQuery.mock.calls[4][0]).toContain("state='ended'");
+    expect(clientQuery.mock.calls[5][0]).toContain('audio_queue_items');
+    expect(clientQuery.mock.calls[6][0]).toContain('audio_participants');
+  });
+
+  it('ends a departed host audio session and records the leave audit event', async () => {
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{user_id:'u2',state:'left'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{session_id:'audio-1',role:'host'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'audio-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.leave('u2','s1')).resolves.toMatchObject({state:'left'});
+    expect(clientQuery).toHaveBeenCalledTimes(6);
+    expect(clientQuery.mock.calls[2][0]).toContain('audio_participants');
+    expect(clientQuery.mock.calls[3][0]).toContain("playback_state='ended'");
+    expect(clientQuery.mock.calls[4][0]).toContain('audio_queue_items');
+    expect(clientQuery.mock.calls[5][0]).toContain('membership.left');
+  });
+
 });
