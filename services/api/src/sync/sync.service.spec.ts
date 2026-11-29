@@ -153,9 +153,14 @@ describe('SyncService', () => {
       clientQuery
         .mockResolvedValueOnce({ rows: [] }) // authorization lock
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-1' }] }); // new receipt
+      const fingerprint = require('node:crypto').createHash('sha256')
+        .update(JSON.stringify({ payload: {}, type })).digest('hex');
       query
         .mockResolvedValueOnce({ rowCount: 1, rows: [] }) // persist rejection
-        .mockResolvedValueOnce({ rowCount: 0, rows: [] }); // receipt lookup after domain validation fails
+        .mockResolvedValueOnce({ rowCount: 1, rows: [{
+          operation_type: type, state: 'rejected', error_code: 'DOMAIN_VALIDATION_FAILED',
+          request_hash: fingerprint,
+        }] }); // read the persisted rejection receipt
 
       const result = await service.push('user-1', { operations: [{
         operationId, type, payload: {},
@@ -163,7 +168,7 @@ describe('SyncService', () => {
 
       expect(result).toMatchObject({
         accepted: 0, rejected: 1,
-        results: [{ operationId, state: 'rejected', errorCode: 'IDEMPOTENCY_KEY_REUSED' }],
+        results: [{ operationId, state: 'rejected', errorCode: 'DOMAIN_VALIDATION_FAILED', replayed: true }],
       });
       expect(transaction).toHaveBeenCalled();
       expect(clientQuery).toHaveBeenCalledTimes(2);
