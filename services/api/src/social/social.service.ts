@@ -343,6 +343,7 @@ export class SocialService {
     return this.db.transaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       await this.assertCanView(userId,postId,client);
+      await this.assertCanInteract(userId,postId,client);
       await client.query(`DELETE FROM content_reactions WHERE target_type='post' AND target_id=$1 AND user_id=$2`,[postId,userId]);
       return { removed:true };
     });
