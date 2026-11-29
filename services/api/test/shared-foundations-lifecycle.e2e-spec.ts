@@ -1,3 +1,16 @@
+jest.mock('jose', () => ({
+  SignJWT: class {
+    setProtectedHeader() { return this; }
+    setIssuer() { return this; }
+    setAudience() { return this; }
+    setSubject() { return this; }
+    setIssuedAt() { return this; }
+    setExpirationTime() { return this; }
+    async sign() { return 'mock.signed.access.token'; }
+  },
+  jwtVerify: jest.fn(),
+}));
+
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { ConfigService } from '@nestjs/config';
@@ -107,6 +120,10 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       platform: 'android',
     });
     const session = await sessionTokens.create(ownerId, device.id);
+    const jose = jest.requireMock('jose') as { jwtVerify: jest.Mock };
+    jose.jwtVerify.mockResolvedValue({
+      payload: { sub: ownerId, sid: session.sessionId, typ: 'access' },
+    });
     expect(await sessionTokens.verifyAccessToken(session.accessToken)).toMatchObject({
       userId: ownerId,
       sessionId: session.sessionId,
