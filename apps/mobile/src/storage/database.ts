@@ -1,0 +1,65 @@
+import * as SQLite from 'expo-sqlite';
+
+const DATABASE_NAME = 'momentia.db';
+let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
+
+export function getLocalDatabase() {
+  if (!databasePromise) {
+    databasePromise = SQLite.openDatabaseAsync(DATABASE_NAME).then(async db => {
+      await db.execAsync(`
+        PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE IF NOT EXISTS sync_operations (
+          operation_id TEXT PRIMARY KEY NOT NULL,
+          entity_id TEXT NOT NULL,
+          operation_type TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          payload_version INTEGER NOT NULL DEFAULT 1,
+          state TEXT NOT NULL CHECK (state IN (
+            'LOCAL_ONLY','QUEUED','UPLOADING','SERVER_PROCESSING',
+            'SYNCED','FAILED_RETRYABLE','FAILED_PERMANENT','CANCELLED'
+          )),
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          next_retry_at TEXT,
+          dependency_ids_json TEXT NOT NULL DEFAULT '[]',
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS sync_operations_ready_idx
+          ON sync_operations(state, next_retry_at, created_at);
+        CREATE TABLE IF NOT EXISTS media_drafts (
+          draft_id TEXT PRIMARY KEY NOT NULL,
+          local_uri TEXT NOT NULL,
+          file_name TEXT NOT NULL,
+          mime_type TEXT,
+          size_bytes INTEGER,
+          captured_at TEXT,
+          created_at TEXT NOT NULL,
+          sync_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY'
+            CHECK (sync_state IN ('LOCAL_ONLY','QUEUED','UPLOADING','SYNCED','FAILED'))
+        );
+        CREATE INDEX IF NOT EXISTS media_drafts_created_idx ON media_drafts(created_at DESC);
+        CREATE TABLE IF NOT EXISTS cached_entities (
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          server_version INTEGER,
+          cached_at TEXT NOT NULL,
+          PRIMARY KEY(entity_type, entity_id)
+        );
+      `);
+      const draftColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(media_drafts)');
+      const existingColumns = new Set(draftColumns.map(column => column.name));
+      const additions: Array<[string, string]> = [
+        ['upload_id', 'TEXT'],
+        ['remote_media_asset_id', 'TEXT'],
+        ['last_error', 'TEXT'],
+      ];
+      for (const [name, type] of additions) {
+        if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
+      }
+      return db;
+    });
+  }
+  return databasePromise;
+}

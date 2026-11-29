@@ -93,12 +93,17 @@ El gateway autoriza cada unión de sala en servidor; el cliente no puede elegir 
 - No se transmite audio ni se sincroniza la posición del reproductor del proveedor. Cada cliente necesitará SDK y autorización del proveedor musical compatible.
 
 
-## Recuperación y expiración de presencia
+## Recuperación y expiración de presencia (actualización)
 
-- Socket.IO reconecta automáticamente por defecto en el cliente; al recibir `connect` después de una reconexión, el cliente debe volver a emitir `audio:join` con el identificador de sesión. El servidor devuelve un nuevo `audio:snapshot`; el cliente debe descartar estado local antiguo y aplicar el snapshot más reciente por `server_version`.
-- El cliente debe enviar `audio:heartbeat` aproximadamente cada 15 segundos mientras participa.
-- El servidor ejecuta una limpieza cada 15 segundos. Los participantes sin heartbeat durante 45 segundos se marcan con `left_at`, y cada sesión afectada incrementa `server_version`.
-- El timeout se puede configurar con `AUDIO_PRESENCE_TIMEOUT_SECONDS` (15–3600 segundos; valor predeterminado 45).
-- Los sockets conectados a las sesiones afectadas reciben `audio:presence:expired` y deben solicitar un snapshot REST actualizado.
-- El timer se detiene durante el cierre ordenado del módulo. Los errores de limpieza se registran y el siguiente ciclo vuelve a intentarlo.
-- En despliegues de varias instancias, el cleanup DB es seguro frente a ejecuciones concurrentes, pero el broadcast actual usa el adapter en memoria. Se requiere Redis adapter para que todos los nodos reciban la notificación.
+- El cliente debe emitir `audio:heartbeat` aproximadamente cada 15 segundos mientras participa.
+- Al reconectar el socket, el cliente debe volver a emitir `audio:join`; el servidor vuelve a validar la participación, lo añade a la sala y devuelve un `audio:snapshot`. El cliente debe reemplazar su estado local con el snapshot más reciente y respetar `server_version`.
+- El gateway ejecuta limpieza de presencia cada 15 segundos. Los participantes sin heartbeat durante 45 segundos se marcan como salidos; el valor se configura con `AUDIO_PRESENCE_TIMEOUT_SECONDS` (15–3600 segundos).
+- La limpieza incrementa `server_version` por cada sesión afectada. Si el anfitrión pierde presencia o no quedan oyentes activos, la sesión se cierra y se limpia la pista/reproducción actual.
+- Las salas afectadas reciben `audio:presence:expired`; los sockets que ya no tienen participación activa se expulsan.
+- El timer se detiene al cerrar el módulo. Los errores se registran y se reintenta en el siguiente ciclo.
+- Para varias instancias se utiliza Redis adapter cuando `AUDIO_REDIS_URL` está configurada. En producción, la ausencia o fallo de Redis impide iniciar el gateway; en desarrollo local puede ejecutarse en modo de una instancia.
+
+## Dependencias pendientes del cliente
+
+- El cliente móvil aún debe implementar heartbeat periódico y reingreso automático tras reconexión.
+- No se transmite audio ni se sincroniza la posición del reproductor del proveedor musical. Cada cliente necesitará SDK y autorización del proveedor musical compatible.

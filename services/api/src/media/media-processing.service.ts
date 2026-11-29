@@ -1,6 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
+const MAX_MEDIA_VARIANT_PIXELS = 40_000_000;
+const MAX_MEDIA_VARIANT_DIMENSION = 16_384;
+const MAX_MEDIA_VARIANT_BYTES = 200 * 1024 * 1024;
+
 @Injectable()
 export class MediaProcessingService {
   constructor(private readonly db: DatabaseService) {}
@@ -27,7 +31,7 @@ export class MediaProcessingService {
       const ids = jobs.rows.map(job => job.id);
       const details = await client.query(
         `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,
-                a.storage_key_original,a.mime_type_detected,a.size_bytes,a.checksum_sha256
+                a.storage_key_original,a.storage_provider,a.mime_type_detected,a.size_bytes,a.checksum_sha256
          FROM media_processing_jobs j
          JOIN media_assets a ON a.id=j.media_asset_id
          WHERE j.id=ANY($1::uuid[]) ORDER BY j.created_at,j.id`,[ids],
@@ -49,13 +53,18 @@ export class MediaProcessingService {
     if (value.result!==undefined && (!value.result || typeof value.result!=='object' || Array.isArray(value.result) || Buffer.byteLength(JSON.stringify(value.result))>12000)) throw new BadRequestException('Invalid result metadata.');
     if (value.scanVerdict!==undefined && !['clean','rejected','unavailable'].includes(String(value.scanVerdict))) throw new BadRequestException('Invalid scan verdict.');
     return this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const locked=await client.query(
-        `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected
+        `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected,a.storage_provider,a.status asset_status
          FROM media_processing_jobs j JOIN media_assets a ON a.id=j.media_asset_id
          WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2
          FOR UPDATE OF j,a`,[jobId,workerId]);
       if(!locked.rowCount) throw new NotFoundException('Processing job not found or not owned by this worker.');
       const job=locked.rows[0];
+      if(job.asset_status==='deleted'||job.asset_status==='failed') {
+        await client.query(`UPDATE media_processing_jobs SET status='cancelled',locked_at=NULL,locked_by=NULL,updated_at=now() WHERE id=$1`,[jobId]);
+        return {jobId,status:'cancelled',reason:job.asset_status==='deleted'?'MEDIA_DELETED':'MEDIA_FAILED'};
+      }
       if(!value.success) {
         const terminal=Number(job.attempts)>=Number(job.max_attempts);
         await client.query(
@@ -71,6 +80,21 @@ export class MediaProcessingService {
       }
       if(job.job_type==='virus_scan') {
         const verdict=String(value.scanVerdict??'unavailable');
+        if(verdict==='unavailable') {
+          // A scanner outage is not a clean verdict. Keep the asset private and
+          // retry the scan with bounded backoff instead of completing the job.
+          await client.query(
+            `UPDATE media_assets SET moderation_scan_status='unavailable',
+               status=CASE WHEN status IN ('pending','processing') THEN 'quarantined' ELSE status END
+             WHERE id=$1`,[job.media_asset_id]);
+          const terminal=Number(job.attempts)>=Number(job.max_attempts);
+          await client.query(
+            `UPDATE media_processing_jobs SET status='failed',last_error_code='SCANNER_UNAVAILABLE',
+               available_at=now()+make_interval(secs=>LEAST(1800,15*(2^LEAST(attempts,7))::integer)),
+               locked_at=NULL,locked_by=NULL,updated_at=now()
+             WHERE id=$1`,[jobId]);
+          return {jobId,status:'failed',retryable:!terminal,mediaAssetId:job.media_asset_id,nextStage:'blocked'};
+        }
         await client.query(
           `UPDATE media_assets SET moderation_scan_status=$2,
              status=CASE WHEN $2='rejected' THEN 'quarantined' ELSE status END
@@ -90,19 +114,20 @@ export class MediaProcessingService {
           if(!item||typeof item!=='object'||Array.isArray(item)) throw new BadRequestException('Invalid media variant.');
           const v=item as Record<string,unknown>;
           if(!['thumbnail','preview','display','video_poster'].includes(String(v.variantType)) ||
-             typeof v.storageKey!=='string'||!v.storageKey.startsWith('variants/')||v.storageKey.includes('..')||v.storageKey.length>500||
+             typeof v.storageKey!=='string'||!v.storageKey.startsWith(`variants/${job.media_asset_id}/`)||v.storageKey.includes('..')||v.storageKey.length>500||
              typeof v.mimeType!=='string'||!['image/jpeg','image/png','image/webp'].includes(v.mimeType)||
              !Number.isSafeInteger(v.sizeBytes)||Number(v.sizeBytes)<1||!Number.isSafeInteger(v.width)||!Number.isSafeInteger(v.height)||
-             Number(v.width)<1||Number(v.height)<1||typeof v.checksumSha256!=='string'||! /^[a-f0-9]{64}$/i.test(v.checksumSha256)) {
+             Number(v.width)<1||Number(v.height)<1||Number(v.width)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.height)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.width)*Number(v.height)>MAX_MEDIA_VARIANT_PIXELS||Number(v.sizeBytes)>MAX_MEDIA_VARIANT_BYTES||typeof v.checksumSha256!=='string'||! /^[a-f0-9]{64}$/i.test(v.checksumSha256)) {
             throw new BadRequestException('Invalid generated media variant metadata.');
           }
           await client.query(
-            `INSERT INTO media_variants(media_asset_id,variant_type,storage_key,mime_type,size_bytes,width,height,checksum_sha256)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+            `INSERT INTO media_variants(media_asset_id,variant_type,storage_key,mime_type,size_bytes,width,height,checksum_sha256,storage_provider)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
              ON CONFLICT(media_asset_id,variant_type) DO UPDATE SET
                storage_key=EXCLUDED.storage_key,mime_type=EXCLUDED.mime_type,size_bytes=EXCLUDED.size_bytes,
-               width=EXCLUDED.width,height=EXCLUDED.height,checksum_sha256=EXCLUDED.checksum_sha256`,
-            [job.media_asset_id,v.variantType,v.storageKey,v.mimeType,v.sizeBytes,v.width,v.height,String(v.checksumSha256).toLowerCase()]);
+               width=EXCLUDED.width,height=EXCLUDED.height,checksum_sha256=EXCLUDED.checksum_sha256,
+               storage_provider=EXCLUDED.storage_provider`,
+            [job.media_asset_id,v.variantType,v.storageKey,v.mimeType,v.sizeBytes,v.width,v.height,String(v.checksumSha256).toLowerCase(),String(job.storage_provider??'local')]);
         }
         await client.query(
           `INSERT INTO media_processing_jobs(media_asset_id,job_type)
@@ -126,45 +151,151 @@ export class MediaProcessingService {
         `UPDATE media_processing_jobs SET status='completed',result=$2::jsonb,
            locked_at=NULL,locked_by=NULL,last_error_code=NULL,updated_at=now() WHERE id=$1`,
         [jobId,JSON.stringify(value.result??{})]);
-      return {jobId,status:'completed',mediaAssetId:job.media_asset_id,nextStage:job.job_type==='virus_scan'?'variants':job.job_type==='finalize'?'ready':'continue'};
+      return {jobId,status:'completed',mediaAssetId:job.media_asset_id,nextStage:job.job_type==='virus_scan'?(value.scanVerdict==='clean'?'variants':'blocked'):job.job_type==='finalize'?'ready':'continue'};
+    });
+  }
+
+
+  async cleanupExpiredUploads(limit = 100) {
+    const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    return this.db.transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
+      const expired = await client.query(
+        `WITH candidates AS (
+           SELECT u.id,u.media_asset_id,a.storage_key_original,a.storage_provider
+           FROM media_uploads u
+           JOIN media_assets a ON a.id=u.media_asset_id
+           WHERE u.state IN ('created','uploading','assembling') AND u.expires_at<=now()
+             AND a.status IN ('pending','quarantined')
+           ORDER BY u.expires_at,u.created_at
+           LIMIT $1 FOR UPDATE OF u,a SKIP LOCKED
+         ),
+         cancelled AS (
+           UPDATE media_uploads u SET state='cancelled',
+             last_error_code='UPLOAD_EXPIRED',updated_at=now()
+           FROM candidates c WHERE u.id=c.id
+           RETURNING u.id,u.media_asset_id
+         ),
+         deleted AS (
+           UPDATE media_assets a SET status='deleted',deleted_at=now()
+           FROM cancelled c WHERE a.id=c.media_asset_id
+           RETURNING a.id,a.storage_key_original,a.storage_provider
+         )
+         INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
+         SELECT d.id,d.storage_key_original,d.storage_provider FROM deleted d
+         ON CONFLICT(media_asset_id,storage_key) DO NOTHING
+         RETURNING id,media_asset_id,storage_key`,
+        [batch],
+      );
+      const expiredAssetIds=expired.rows.map(row=>row.media_asset_id);
+      const expiredUploads=expiredAssetIds.length ? await client.query(
+        `SELECT id FROM media_uploads WHERE media_asset_id=ANY($1::uuid[]) AND state='cancelled' AND last_error_code='UPLOAD_EXPIRED'`,
+        [expiredAssetIds],
+      ) : {rows:[]};
+      const uploadIds=expiredUploads.rows.map(row=>row.id);
+      let removedParts=0;
+      if(uploadIds.length) {
+        const parts=await client.query(
+          `SELECT p.upload_id,p.storage_key,p.storage_provider,u.media_asset_id
+           FROM media_upload_parts p JOIN media_uploads u ON u.id=p.upload_id
+           WHERE p.upload_id=ANY($1::uuid[])`,[uploadIds]);
+        if(parts.rowCount) {
+          await client.query(
+            `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
+             SELECT x.media_asset_id,x.storage_key,x.storage_provider FROM jsonb_to_recordset($1::jsonb)
+             AS x(media_asset_id uuid,storage_key text,storage_provider text)
+             ON CONFLICT(media_asset_id,storage_key) DO NOTHING`,
+            [JSON.stringify(parts.rows)]);
+          await client.query(`DELETE FROM media_upload_parts WHERE upload_id=ANY($1::uuid[])`,[uploadIds]);
+          removedParts=parts.rowCount;
+        }
+      }
+      return { expired: expired.rowCount ?? 0, storageDeletions: expired.rows, removedParts };
     });
   }
 
   async releaseStaleLocks(staleSeconds=300) {
     const seconds=Math.min(Math.max(Number(staleSeconds)||300,60),3600);
-    const result=await this.db.query(
-      `UPDATE media_processing_jobs SET status='failed',locked_at=NULL,locked_by=NULL,
-         last_error_code='WORKER_LEASE_EXPIRED',available_at=now(),updated_at=now()
-       WHERE status='processing' AND locked_at<now()-make_interval(secs=>$1)
-       RETURNING id`,[seconds]);
-    return {released:result.rowCount??0};
+    return this.db.transaction(async client=>{
+      // Acquire the authorization lock before any media row locks. The media
+      // asset status trigger takes the same lock; doing this first avoids
+      // row-lock/advisory-lock inversion with complete() and cleanupExpiredUploads().
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
+      const result=await client.query(
+        `UPDATE media_processing_jobs SET status='failed',locked_at=NULL,locked_by=NULL,
+           last_error_code='WORKER_LEASE_EXPIRED',available_at=now(),updated_at=now()
+         WHERE status='processing' AND locked_at<now()-make_interval(secs=>$1)
+         RETURNING id,media_asset_id,attempts,max_attempts`,
+        [seconds],
+      );
+      const terminalAssets=result.rows
+        .filter(job=>Number(job.attempts)>=Number(job.max_attempts))
+        .map(job=>job.media_asset_id);
+      if(terminalAssets.length) await client.query(
+        `UPDATE media_assets SET status='failed'
+         WHERE id=ANY($1::uuid[]) AND status IN ('pending','processing','quarantined')`,
+        [terminalAssets],
+      );
+      const deletions=await client.query(
+        `UPDATE media_storage_deletions SET status='failed',locked_at=NULL,locked_by=NULL,
+           last_error_code=CASE WHEN attempts>=max_attempts
+             THEN 'RETRY_EXHAUSTED:WORKER_LEASE_EXPIRED' ELSE 'WORKER_LEASE_EXPIRED' END,
+           dead_lettered_at=CASE WHEN attempts>=max_attempts THEN COALESCE(dead_lettered_at,now()) ELSE NULL END,
+           available_at=now()
+         WHERE status='processing' AND locked_at<now()-make_interval(secs=>$1)
+         RETURNING id`,
+        [seconds],
+      );
+      return {released:(result.rowCount??0)+(deletions.rowCount??0)};
+    });
   }
-  async claimDeletions(workerId:string,limit=50) {
+
+  async claimDeletions(workerId:string,limit=50,ownerUserId?:string) {
     if(!/^[a-zA-Z0-9._:-]{3,100}$/.test(workerId)) throw new BadRequestException('Invalid worker id.');
+    if(ownerUserId!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerUserId)) {
+      throw new BadRequestException('Invalid media owner id.');
+    }
     const batch=Math.min(Math.max(Number(limit)||50,1),100);
     const result=await this.db.query(
       `WITH picked AS (
-         SELECT id FROM media_storage_deletions
-         WHERE status IN ('pending','failed') AND available_at<=now() AND attempts<8
-         ORDER BY available_at,created_at LIMIT $1 FOR UPDATE SKIP LOCKED
+         SELECT d.id FROM media_storage_deletions d
+         JOIN media_assets a ON a.id=d.media_asset_id
+         WHERE d.status IN ('pending','failed') AND d.available_at<=now()
+           AND d.attempts<d.max_attempts AND d.dead_lettered_at IS NULL
+           AND ($3::uuid IS NULL OR a.owner_id=$3)
+         ORDER BY d.available_at,d.created_at LIMIT $1 FOR UPDATE OF d SKIP LOCKED
        )
-       UPDATE media_storage_deletions d SET status='processing',attempts=d.attempts+1
+       UPDATE media_storage_deletions d SET status='processing',attempts=d.attempts+1,locked_at=now(),locked_by=$2
        FROM picked p WHERE d.id=p.id
-       RETURNING d.id,d.media_asset_id,d.storage_key,d.attempts`,[batch]);
+       RETURNING d.id,d.media_asset_id,d.storage_key,d.storage_provider,d.attempts`,[batch,workerId,ownerUserId??null]);
     return result.rows;
   }
 
-  async completeDeletion(deletionId:string,input:unknown) {
+  async completeDeletion(workerId:string,deletionId:string,input:unknown) {
+    if(!/^[a-zA-Z0-9._:-]{3,100}$/.test(workerId)) throw new BadRequestException('Invalid worker id.');
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deletionId)) throw new BadRequestException('Invalid deletion id.');
-    if(!input||typeof input!=='object'||Array.isArray(input)||typeof (input as Record<string,unknown>).success!=='boolean') throw new BadRequestException('Deletion result is required.');
+    if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Deletion result is required.');
     const value=input as Record<string,unknown>;
+    if(Object.keys(value).some(key=>!['success','errorCode'].includes(key))||
+       typeof value.success!=='boolean'||
+       (value.errorCode!==undefined&&(typeof value.errorCode!=='string'||value.errorCode.length>120))) {
+      throw new BadRequestException('Invalid storage deletion result.');
+    }
     const result=await this.db.query(
-      `UPDATE media_storage_deletions SET status=$2,
-         last_error_code=$3,available_at=now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(attempts,7))::integer))
-       WHERE id=$1 AND status='processing'
-       RETURNING id,status,media_asset_id`,
-      [deletionId,value.success?'completed':'failed',value.success?null:String(value.errorCode??'STORAGE_DELETE_FAILED').slice(0,120)]);
-    if(!result.rowCount) throw new NotFoundException('Storage deletion task not found.');
+      `UPDATE media_storage_deletions SET status=$3,locked_at=NULL,locked_by=NULL,
+         last_error_code=CASE
+           WHEN $3='completed' THEN NULL
+           WHEN attempts>=max_attempts THEN 'RETRY_EXHAUSTED:'||left($4,96)
+           ELSE $4
+         END,
+         dead_lettered_at=CASE WHEN $3='failed' AND attempts>=max_attempts THEN now() ELSE NULL END,
+         available_at=CASE WHEN $3='failed'
+           THEN now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(attempts,7))::integer))
+           ELSE now() END
+       WHERE id=$1 AND status='processing' AND locked_by=$2
+       RETURNING id,status,media_asset_id,dead_lettered_at`,
+      [deletionId,workerId,value.success?'completed':'failed',value.success?null:String(value.errorCode??'STORAGE_DELETE_FAILED').slice(0,120)]);
+    if(!result.rowCount) throw new NotFoundException('Storage deletion task not found or not owned by this worker.');
     return result.rows[0];
   }
 

@@ -22,6 +22,10 @@ SQLite crea:
 
 Los estados permitidos distinguen operaciones locales, en cola, en carga, procesadas, sincronizadas, reintentables, permanentes y canceladas. Aún no se ha implementado el worker que ejecuta y reconcilia esta cola.
 
+## Captura local inicial
+
+La ruta `/capture` permite solicitar permisos de cámara o galería, tomar/seleccionar una imagen, copiarla al directorio persistente privado de la app y registrar un borrador en SQLite (`media_drafts`). Los borradores se muestran como **solo locales**. La transferencia al backend y su confirmación de procesamiento son flujos separados; guardar una captura local no significa que esté subida ni sincronizada.
+
 ## Primera pantalla
 
 La pantalla de inicio verifica la inicialización de SQLite y la disponibilidad de `GET /health`. No representa todavía el diseño final ni el flujo de autenticación.
@@ -43,7 +47,3 @@ El workflow `.github/workflows/mobile-check.yml` instala dependencias, comprueba
 ## Navegación inicial
 
 La navegación inferior ya contiene cinco rutas: Social, Eventos, Parejas, Círculos y Social Audio. Cada ruta presenta su propósito y un estado vacío honesto. Son cascarones de interfaz para fijar la estructura de producto; todavía no incluyen formularios operativos, publicaciones, cámara, álbumes ni controles de reproducción.
-
-## Captura local inicial
-
-La ruta `/capture` permite pedir permisos de cámara o galería, seleccionar/tomar una imagen, copiarla al directorio persistente privado de la app y registrar un borrador en SQLite (`media_drafts`). Los borradores se muestran como **solo locales**. La API de medios actual registra metadatos de carga, pero todavía no hay endpoint/adaptador para transferir y confirmar los bytes; por tanto, esta pantalla no promete subida ni sincronización.

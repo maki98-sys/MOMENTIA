@@ -5,21 +5,22 @@ import { DatabaseService } from '../database/database.service';
 type SyncOperation = { operationId: string; type: string; payload: Record<string, unknown> };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalize);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(
-      Object.entries(value as Record<string, unknown>)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, nested]) => [key, canonicalize(nested)]),
-    );
-  }
-  return value;
-}
-
 @Injectable()
 export class SyncService {
   constructor(private readonly db: DatabaseService) {}
+
+  private canonicalJson(value: unknown): string {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(item => this.canonicalJson(item)).join(',')}]`;
+    const record = value as Record<string, unknown>;
+    return `{${Object.keys(record).sort().map(key => `${JSON.stringify(key)}:${this.canonicalJson(record[key])}`).join(',')}}`;
+  }
+
+  private requestFingerprint(operation: SyncOperation): string {
+    return createHash('sha256')
+      .update(this.canonicalJson({ type: operation.type, payload: operation.payload }))
+      .digest('hex');
+  }
 
   private parseOperations(input: unknown): SyncOperation[] {
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Sync payload is required.');
@@ -30,9 +31,11 @@ export class SyncService {
     return operations.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) throw new BadRequestException('Invalid sync operation.');
       const value = item as Record<string, unknown>;
+      if (Object.keys(value).some(key => !['operationId','type','payload'].includes(key))) throw new BadRequestException('Unsupported sync operation fields.');
       if (!UUID.test(String(value.operationId ?? ''))) throw new BadRequestException('operationId must be a UUID.');
       if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
       if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) throw new BadRequestException('Operation payload is required.');
+      if (Buffer.byteLength(JSON.stringify(value.payload)) > 64000) throw new BadRequestException('Sync operation payload exceeds 64 KB.');
       return { operationId: String(value.operationId), type: String(value.type), payload: value.payload as Record<string, unknown> };
     });
   }
@@ -41,9 +44,10 @@ export class SyncService {
     const operations = this.parseOperations(input);
     const results = [];
     for (const operation of operations) {
-      const requestHash = createHash('sha256').update(JSON.stringify(canonicalize({ type: operation.type, payload: operation.payload }))).digest('hex');
+      const requestHash = this.requestFingerprint(operation);
       try {
         const result = await this.db.transaction(async client => {
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
           const receipt = await client.query(
             `INSERT INTO sync_operation_receipts(user_id,operation_id,operation_type,request_hash)
              VALUES($1,$2,$3,$4) ON CONFLICT(user_id,operation_id) DO NOTHING
@@ -52,14 +56,24 @@ export class SyncService {
           );
           if (!receipt.rowCount) {
             const previous = await client.query(
-              `SELECT operation_type,state,result,error_code,request_hash FROM sync_operation_receipts
-               WHERE user_id=$1 AND operation_id=$2`,
+              `SELECT operation_type,state,result,error_code,request_hash,created_at FROM sync_operation_receipts
+               WHERE user_id=$1 AND operation_id=$2 FOR UPDATE`,
               [userId, operation.operationId],
             );
             const row = previous.rows[0];
-            if (row.operation_type !== operation.type || (row.request_hash && row.request_hash !== requestHash)) return { operationId: operation.operationId, state: 'rejected', errorCode: 'IDEMPOTENCY_KEY_REUSED' };
+            if (row.operation_type !== operation.type || !row.request_hash || row.request_hash !== requestHash) return { operationId: operation.operationId, state: 'rejected', errorCode: 'IDEMPOTENCY_KEY_REUSED' };
             if (row.state === 'succeeded') return { operationId: operation.operationId, state: 'succeeded', result: row.result, replayed: true };
             if (row.state === 'rejected') return { operationId: operation.operationId, state: 'rejected', errorCode: row.error_code, replayed: true };
+            const processingAgeMs = Date.now() - new Date(row.created_at).getTime();
+            if (row.state === 'processing' && processingAgeMs > 10 * 60 * 1000) {
+              await client.query(
+                `UPDATE sync_operation_receipts
+                 SET state='rejected',error_code='SYNC_OPERATION_INTERRUPTED',completed_at=now()
+                 WHERE user_id=$1 AND operation_id=$2 AND state='processing'`,
+                [userId,operation.operationId],
+              );
+              return { operationId: operation.operationId, state: 'rejected', errorCode: 'SYNC_OPERATION_INTERRUPTED', replayed: true };
+            }
             return { operationId: operation.operationId, state: 'processing' };
           }
 
@@ -94,7 +108,21 @@ export class SyncService {
            ON CONFLICT(user_id,operation_id) DO NOTHING`,
           [userId, operation.operationId, operation.type, requestHash, code],
         );
-        results.push({ operationId: operation.operationId, state: 'rejected', errorCode: code });
+        const persisted = await this.db.query(
+          `SELECT operation_type,state,result,error_code,request_hash
+           FROM sync_operation_receipts WHERE user_id=$1 AND operation_id=$2`,
+          [userId,operation.operationId],
+        );
+        const row = persisted.rows[0];
+        if (!row || row.operation_type !== operation.type || !row.request_hash || row.request_hash !== requestHash) {
+          results.push({ operationId: operation.operationId, state: 'rejected', errorCode: 'IDEMPOTENCY_KEY_REUSED' });
+        } else if (row.state === 'succeeded') {
+          results.push({ operationId: operation.operationId, state: 'succeeded', result: row.result, replayed: true });
+        } else if (row.state === 'rejected') {
+          results.push({ operationId: operation.operationId, state: 'rejected', errorCode: row.error_code, replayed: true });
+        } else {
+          results.push({ operationId: operation.operationId, state: 'processing' });
+        }
       }
     }
     return { accepted: results.filter(r => r.state === 'succeeded').length, rejected: results.filter(r => r.state === 'rejected').length, results };
@@ -128,6 +156,17 @@ export class SyncService {
          (b.blocker_id=p.author_id AND b.blocked_id=$2))`,
       [post.id,userId]);
     if (!access.rowCount) throw new Error('TARGET_NOT_ACCESSIBLE');
+    if (post.comment_id) {
+      const commentAccess = await client.query(
+        `SELECT 1 FROM post_comments c
+         WHERE c.id=$1
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=$2 AND b.blocked_id=c.author_id) OR
+             (b.blocker_id=c.author_id AND b.blocked_id=$2))`,
+        [post.comment_id,userId],
+      );
+      if (!commentAccess.rowCount) throw new Error('TARGET_NOT_ACCESSIBLE');
+    }
     if (post.audience === 'space') {
       const role = await client.query(
         `SELECT role FROM space_memberships WHERE space_id=$1 AND user_id=$2 AND state='active'`,
@@ -269,12 +308,21 @@ export class SyncService {
     if (membership.rows[0].role === 'guest') throw new Error('INTERACTION_NOT_ALLOWED');
     if (postId) {
       if (typeof postId !== 'string' || !UUID.test(postId)) throw new Error('INVALID_POST_ID');
-      const post = await client.query(`SELECT id FROM posts WHERE id=$1 AND space_id=$2 AND status='published'`, [postId,spaceId]);
+      const post = await client.query(
+        `SELECT p.id FROM posts p
+         JOIN users u ON u.id=p.author_id AND u.status='active'
+         WHERE p.id=$1 AND p.space_id=$2
+           AND p.status='published' AND p.audience='space'
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=$3 AND b.blocked_id=p.author_id)
+             OR (b.blocker_id=p.author_id AND b.blocked_id=$3))`,
+        [postId,spaceId,userId],
+      );
       if (!post.rowCount) throw new Error('POST_NOT_FOUND');
     }
     if (mediaAssetId) {
       if (typeof mediaAssetId !== 'string' || !UUID.test(mediaAssetId)) throw new Error('INVALID_MEDIA_ID');
-      const media = await client.query(`SELECT id FROM media_assets WHERE id=$1 AND owner_id=$2 AND status='ready'`, [mediaAssetId,userId]);
+      const media = await client.query(`SELECT id FROM media_assets WHERE id=$1 AND owner_id=$2 AND status='ready' FOR SHARE`, [mediaAssetId,userId]);
       if (!media.rowCount) throw new Error('MEDIA_NOT_READY_OR_NOT_OWNED');
     }
     const inserted = await client.query(
@@ -331,9 +379,10 @@ export class SyncService {
     const found = await client.query(
       `SELECT i.id,i.added_by,sm.role FROM space_album_items i
        JOIN space_albums a ON a.id=i.album_id
+       JOIN spaces s ON s.id=a.space_id AND s.status='active'
        JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$1 AND sm.state='active'
        WHERE a.space_id=$2 AND a.id=$3 AND i.id=$4 AND i.status='active'
-       FOR UPDATE OF i,sm`,[userId,spaceId,albumId,itemId]);
+       FOR UPDATE OF i,sm,s`,[userId,spaceId,albumId,itemId]);
     if (!found.rowCount || (found.rows[0].added_by !== userId &&
       !['owner','admin','moderator'].includes(String(found.rows[0].role)))) throw new Error('ALBUM_ITEM_NOT_REMOVABLE');
     await client.query(`UPDATE space_album_items SET status='removed',removed_at=now() WHERE id=$1`,[itemId]);
@@ -426,6 +475,19 @@ export class SyncService {
     if(Number(envelopes.rows[0].total)!==2) throw new Error('COUPLE_KEY_NOT_SHARED');
   }
 
+  private async assertCoupleJournalDelete(client:any,userId:string,spaceId:unknown) {
+    if(typeof spaceId!=='string'||!UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    // Deletion remains available after entitlement expiry so users can always
+    // remove their private data; only active couple-space membership is required.
+    const space=await client.query(
+      `SELECT s.id FROM spaces s
+       JOIN space_memberships mine ON mine.space_id=s.id AND mine.user_id=$2 AND mine.state='active'
+       WHERE s.id=$1 AND s.type='COUPLE' AND s.status='active'
+         AND (SELECT count(*) FROM space_memberships m WHERE m.space_id=s.id AND m.state='active')=2
+       FOR SHARE OF s,mine`,[spaceId,userId]);
+    if(!space.rowCount) throw new Error('COUPLE_SPACE_ACCESS_DENIED');
+  }
+
   private async createCoupleJournalEntry(client:any,userId:string,payload:Record<string,unknown>) {
     if(Object.keys(payload).some(k=>!['spaceId','ciphertext','nonce','keyVersion','encryptionVersion'].includes(k))) throw new Error('INVALID_PAYLOAD');
     const keyVersion=Number(payload.keyVersion??1);
@@ -463,7 +525,7 @@ export class SyncService {
   private async removeCoupleJournalEntry(client:any,userId:string,payload:Record<string,unknown>) {
     if(Object.keys(payload).some(k=>!['spaceId','entryId'].includes(k))) throw new Error('INVALID_PAYLOAD');
     if(typeof payload.entryId!=='string'||!UUID.test(payload.entryId)) throw new Error('INVALID_ENTRY_ID');
-    await this.assertCoupleJournalWrite(client,userId,payload.spaceId,null);
+    await this.assertCoupleJournalDelete(client,userId,payload.spaceId);
     const result=await client.query(
       `UPDATE couple_journal_entries SET deleted_at=now(),updated_at=now()
        WHERE id=$1 AND space_id=$2 AND author_id=$3 AND deleted_at IS NULL
@@ -473,44 +535,143 @@ export class SyncService {
   }
 
   async pull(userId: string, cursor?: string, limit = 200) {
-    if (cursor !== undefined && !/^\d{1,18}$/.test(cursor)) throw new BadRequestException('Sync cursor must be a non-negative integer.');
-    const safeLimit = Math.min(Math.max(Number(limit) || 200, 1), 500);
-    const requestedCursor=cursor ?? '0';
-    const bounds=await this.db.query(
-      `SELECT COALESCE(MIN(sequence_id),0)::text oldest_sequence,
-              COALESCE(MAX(sequence_id),0)::text latest_sequence
-       FROM sync_change_log WHERE user_id=$1`,[userId]);
-    const oldest=BigInt(bounds.rows[0].oldest_sequence);
-    const latest=BigInt(bounds.rows[0].latest_sequence);
-    const requested=BigInt(requestedCursor);
-    const resetRequired=oldest>0n && requested<oldest-1n;
-    if(resetRequired) return {changes:[],nextCursor:requestedCursor,hasMore:false,resetRequired:true,oldestCursor:(oldest-1n).toString(),serverCursor:latest.toString()};
-    const result = await this.db.query(
-      `SELECT sequence_id,entity_type,entity_id,change_type,payload,occurred_at
-       FROM sync_change_log WHERE user_id=$1 AND sequence_id>$2::bigint
-       ORDER BY sequence_id ASC LIMIT $3`,
-      [userId,requestedCursor,safeLimit],
-    );
-    const nextCursor = result.rowCount ? String(result.rows[result.rows.length - 1].sequence_id) : requestedCursor;
-    return { changes: result.rows, nextCursor, hasMore: result.rowCount === safeLimit, resetRequired:false, serverCursor:latest.toString() };
+    if (cursor !== undefined && !/^\d{1,18}$/.test(cursor)) {
+      throw new BadRequestException('Sync cursor must be a non-negative integer.');
+    }
+    const requestedLimit = Number(limit);
+    if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) {
+      throw new BadRequestException('Sync limit must be a positive integer.');
+    }
+    const safeLimit = Math.min(requestedLimit, 500);
+    const requestedCursor = cursor ?? '0';
+    return this.db.transaction(async client => {
+      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+      const bounds = await client.query(
+        `SELECT COALESCE(MIN(sequence_id),0)::text AS oldest_sequence,
+                COALESCE(MAX(sequence_id),0)::text AS latest_sequence
+         FROM sync_change_log WHERE user_id=$1`,
+        [userId],
+      );
+      const oldest = BigInt(bounds.rows[0].oldest_sequence);
+      const latest = BigInt(bounds.rows[0].latest_sequence);
+      const requested = BigInt(requestedCursor);
+      const cursorAhead = requested > latest;
+      const historyExpired = requested > 0n && oldest > 0n && requested < oldest - 1n;
+      if (cursorAhead || historyExpired) {
+        return {
+          changes: [],
+          nextCursor: requestedCursor,
+          hasMore: false,
+          resetRequired: true,
+          resetReason: cursorAhead ? 'cursor_ahead' : 'history_expired',
+          oldestCursor: oldest > 0n ? (oldest - 1n).toString() : '0',
+          serverCursor: latest.toString(),
+        };
+      }
+      const result = await client.query(
+        `SELECT sequence_id,entity_type,entity_id,change_type,occurred_at
+         FROM sync_change_log
+         WHERE user_id=$1 AND sequence_id>$2::bigint
+         ORDER BY sequence_id ASC LIMIT $3`,
+        [userId, requestedCursor, safeLimit],
+      );
+      const nextCursor = result.rowCount
+        ? String(result.rows[result.rows.length - 1].sequence_id)
+        : requestedCursor;
+      return {
+        // Change-log payloads are intentionally not exposed: permissions may have
+        // been revoked since the event was recorded. Clients refresh authorized
+        // content through snapshot(), which revalidates every section.
+        changes: result.rows.map((row:any)=>({...row,payload:null})),
+        nextCursor,
+        hasMore: result.rows.length === safeLimit,
+        resetRequired: false,
+        refreshRequired: result.rows.length > 0,
+        serverCursor: latest.toString(),
+      };
+    });
   }
 
   async snapshot(userId: string, input?: unknown) {
     return this.db.transaction(async client => {
-      await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    const value = input && typeof input === 'object' && !Array.isArray(input)
-      ? input as Record<string, unknown> : {};
-    if (Object.keys(value).some(key => !['sections','limit'].includes(key))) {
+      // READ COMMITTED is intentional: each section query must see permission changes
+      // committed before that query, rather than reusing a transaction-wide old snapshot.
+      await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+      // Shared global lock allows concurrent snapshots but orders them against
+      // every authorization-changing write guarded by migration 0064.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      // Keep same-user snapshot creation/continuation serialized independently.
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [userId]);
+      await client.query(`DELETE FROM sync_snapshot_sessions WHERE expires_at <= now() OR created_at < now()-interval '24 hours'`);
+    if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
+      throw new BadRequestException('Snapshot input must be an object.');
+    }
+    const value = (input ?? {}) as Record<string, unknown>;
+    if (Object.keys(value).some(key => !['sections','limit','offsets','snapshotId'].includes(key))) {
       throw new BadRequestException('Unsupported snapshot fields.');
     }
-    const allowed = ['profile','relationships','spaces','posts','comments','reactions','timeline','albums','notifications','notificationPreferences','devices','rsvps','coupleJournal','coupleKeyEnvelopes','media'];
-    const requested = value.sections === undefined ? allowed
+    const snapshotId = value.snapshotId;
+    if (snapshotId !== undefined && (typeof snapshotId !== 'string' || !UUID.test(snapshotId))) throw new BadRequestException('snapshotId must be a UUID.');
+    const allowed = ['profile','relationships','blocks','spaces','posts','comments','reactions','timeline','albums','notifications','notificationPreferences','devices','rsvps','coupleJournal','coupleKeyEnvelopes','media'];
+    let requested = value.sections === undefined ? allowed
       : Array.isArray(value.sections) && value.sections.every(item => typeof item === 'string' && allowed.includes(item))
         ? [...new Set(value.sections as string[])] : null;
     if (!requested) throw new BadRequestException('Invalid snapshot sections.');
-    const limit = Math.min(Math.max(Number(value.limit) || 500, 1), 1000);
-    const data: Record<string, unknown[]> = {};
-    const has = (section: string) => requested.includes(section);
+    // A continuation must never serve previously materialized authorization-sensitive data.
+    // Rebuild every requested section from current database permissions on every page.
+    // This trades strict point-in-time pagination for fail-closed authorization freshness.
+    let continuationSnapshotId: string | null = null;
+    let continuationCursor: string | null = null;
+    let continuationCreatedAt: unknown = null;
+    let frozenData: Record<string, unknown[]> | null = null;
+    let frozenCursor: string | null = null;
+    if (snapshotId) {
+      const saved = await client.query(
+        `SELECT sections,cursor,created_at FROM sync_snapshot_sessions
+         WHERE id=$1 AND user_id=$2 AND expires_at>now() FOR UPDATE`,
+        [snapshotId,userId],
+      );
+      if (!saved.rowCount) throw new BadRequestException('Snapshot session not found or expired.');
+      const savedSections = saved.rows[0].sections as string[];
+      if (value.sections !== undefined && JSON.stringify(requested) !== JSON.stringify(savedSections)) {
+        throw new BadRequestException('Snapshot sections cannot change during pagination.');
+      }
+      requested = savedSections;
+      continuationSnapshotId = String(snapshotId);
+      continuationCursor = String(saved.rows[0].cursor);
+      continuationCreatedAt = saved.rows[0].created_at;
+      await client.query(
+        `DELETE FROM sync_snapshot_sessions WHERE id=$1 AND user_id=$2`,
+        [snapshotId,userId],
+      );
+    }
+    const requestedLimit = value.limit === undefined ? 500 : value.limit;
+    if (!Number.isSafeInteger(requestedLimit) || Number(requestedLimit) < 1 || Number(requestedLimit) > 1000) {
+      throw new BadRequestException('Snapshot limit must be an integer between 1 and 1000.');
+    }
+    const limit = Number(requestedLimit);
+    const rawOffsets = value.offsets === undefined ? {} : value.offsets;
+    if (!rawOffsets || typeof rawOffsets !== 'object' || Array.isArray(rawOffsets)) {
+      throw new BadRequestException('Snapshot offsets must be an object keyed by section.');
+    }
+    const offsets: Record<string, number> = {};
+    for (const [section, offset] of Object.entries(rawOffsets as Record<string, unknown>)) {
+      if (!allowed.includes(section) || !Number.isSafeInteger(offset) || Number(offset) < 0 || Number(offset) > 10000000) {
+        throw new BadRequestException('Invalid snapshot section offset.');
+      }
+      offsets[section] = Number(offset);
+    }
+    if (Object.keys(offsets).some(section => !requested.includes(section))) {
+      throw new BadRequestException('Snapshot offsets must belong to requested sections.');
+    }
+    // Capture the change-feed watermark before reading section data. If a write
+    // commits while sections are being materialized, its sequence must remain
+    // above this cursor so the next pull can deliver it (duplicates are safe).
+    const cursor = await client.query(
+      `SELECT COALESCE(MAX(sequence_id),0)::text AS cursor FROM sync_change_log WHERE user_id=$1`, [userId]);
+    const nextOffsets: Record<string, number> = {};
+    const data: Record<string, unknown[]> = frozenData ?? {};
+    const has = (section: string) => !frozenData && requested.includes(section);
 
     if (has('spaces')) {
       const r = await client.query(
@@ -528,37 +689,42 @@ export class SyncService {
          LEFT JOIN circle_details c ON c.space_id=s.id
          LEFT JOIN couple_details p ON p.space_id=s.id
          WHERE m.user_id=$1 AND m.state='active'
-         ORDER BY s.updated_at DESC,s.id LIMIT $2`, [userId,limit]);
+         ORDER BY s.created_at DESC,s.id`, [userId]);
       data.spaces = r.rows;
     }
     if (has('posts')) {
       const r = await client.query(
         `SELECT p.id,p.author_id,p.space_id,p.media_asset_id,p.body,p.audience,p.status,p.created_at,p.published_at,p.updated_at
-         FROM posts p
+         FROM posts p JOIN users post_author ON post_author.id=p.author_id AND post_author.status='active'
          WHERE p.status='published' AND (
            p.author_id=$1 OR p.audience='public'
            OR (p.audience='followers' AND EXISTS(
              SELECT 1 FROM user_relationships rel WHERE rel.requester_id=$1 AND rel.target_id=p.author_id AND rel.state='accepted'))
-           OR (p.audience='space' AND EXISTS(
+           OR (p.audience='space' AND EXISTS(SELECT 1 FROM spaces s WHERE s.id=p.space_id AND s.status IN ('active','archived'))
+             AND EXISTS(
              SELECT 1 FROM space_memberships sm WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active'))
          ) AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
            (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
-         ORDER BY p.updated_at DESC,p.id LIMIT $2`, [userId,limit]);
+         ORDER BY p.created_at DESC,p.id`, [userId]);
       data.posts = r.rows;
     }
     if (has('comments')) {
       const r = await client.query(
         `SELECT c.id,c.post_id,c.author_id,c.body,c.status,c.created_at
-         FROM post_comments c JOIN posts p ON p.id=c.post_id
+         FROM post_comments c JOIN users comment_author ON comment_author.id=c.author_id AND comment_author.status='active'
+         JOIN posts p ON p.id=c.post_id JOIN users post_author ON post_author.id=p.author_id AND post_author.status='active'
          WHERE c.status='visible' AND p.status='published' AND (
            p.author_id=$1 OR p.audience='public'
            OR (p.audience='followers' AND EXISTS(
              SELECT 1 FROM user_relationships rel WHERE rel.requester_id=$1 AND rel.target_id=p.author_id AND rel.state='accepted'))
-           OR (p.audience='space' AND EXISTS(
+           OR (p.audience='space' AND EXISTS(SELECT 1 FROM spaces s WHERE s.id=p.space_id AND s.status IN ('active','archived'))
+             AND EXISTS(
              SELECT 1 FROM space_memberships sm WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active'))
          ) AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
            (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
-         ORDER BY c.created_at DESC,c.id LIMIT $2`, [userId,limit]);
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+           (b.blocker_id=$1 AND b.blocked_id=c.author_id) OR (b.blocker_id=c.author_id AND b.blocked_id=$1))
+         ORDER BY c.created_at DESC,c.id`, [userId]);
       data.comments = r.rows;
     }
     if (has('timeline')) {
@@ -566,28 +732,58 @@ export class SyncService {
         `SELECT t.id,t.space_id,t.post_id,t.media_asset_id,t.occurred_at,t.source,t.created_at
          FROM timeline_entries t JOIN space_memberships m ON m.space_id=t.space_id
          JOIN spaces s ON s.id=t.space_id
-         WHERE m.user_id=$1 AND m.state='active' AND s.status='active'
-           AND (t.post_id IS NULL OR EXISTS(SELECT 1 FROM posts p WHERE p.id=t.post_id AND p.status='published'))
-           AND (t.media_asset_id IS NULL OR EXISTS(SELECT 1 FROM media_assets a WHERE a.id=t.media_asset_id AND a.status='ready'))
-         ORDER BY t.occurred_at DESC,t.id LIMIT $2`, [userId,limit]);
+         WHERE m.user_id=$1 AND m.state='active' AND s.status IN ('active','archived')
+           AND (t.post_id IS NULL OR EXISTS(
+             SELECT 1 FROM posts p JOIN users timeline_author ON timeline_author.id=p.author_id AND timeline_author.status='active'
+             WHERE p.id=t.post_id AND p.space_id=t.space_id AND p.status='published'
+               AND (
+                 p.author_id=$1 OR p.audience='public'
+                 OR (p.audience='followers' AND EXISTS(
+                   SELECT 1 FROM user_relationships rel
+                   WHERE rel.requester_id=$1 AND rel.target_id=p.author_id AND rel.state='accepted'))
+                 OR (p.audience='space' AND EXISTS(
+                   SELECT 1 FROM space_memberships pm
+                   WHERE pm.space_id=p.space_id AND pm.user_id=$1 AND pm.state='active'))
+               )
+               AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+                 (b.blocker_id=$1 AND b.blocked_id=p.author_id)
+                 OR (b.blocker_id=p.author_id AND b.blocked_id=$1))
+           ))
+           AND (t.media_asset_id IS NULL OR EXISTS(
+             SELECT 1 FROM media_assets a JOIN users media_owner ON media_owner.id=a.owner_id AND media_owner.status='active'
+               WHERE a.id=t.media_asset_id AND a.status='ready'
+               AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+                 (b.blocker_id=$1 AND b.blocked_id=a.owner_id)
+                 OR (b.blocker_id=a.owner_id AND b.blocked_id=$1))
+           ))
+         ORDER BY t.occurred_at DESC,t.id`, [userId]);
       data.timeline = r.rows;
     }
     if (has('albums')) {
       const r = await client.query(
         `SELECT a.id AS album_id,a.space_id,a.name,a.description,a.visibility,
                 i.id AS item_id,i.media_asset_id,i.added_by,i.caption,i.occurred_at,i.status,i.created_at
-         FROM space_albums a JOIN space_memberships m ON m.space_id=a.space_id
+         FROM space_albums a JOIN spaces album_space ON album_space.id=a.space_id AND album_space.status IN ('active','archived')
+         JOIN space_memberships m ON m.space_id=a.space_id
          LEFT JOIN space_album_items i ON i.album_id=a.id AND i.status='active'
-           AND EXISTS(SELECT 1 FROM media_assets ma WHERE ma.id=i.media_asset_id AND ma.status='ready')
+           AND EXISTS(SELECT 1 FROM users added_by WHERE added_by.id=i.added_by AND added_by.status='active')
+           AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=i.added_by)
+             OR (b.blocker_id=i.added_by AND b.blocked_id=$1))
+           AND EXISTS(SELECT 1 FROM media_assets ma JOIN users media_owner ON media_owner.id=ma.owner_id AND media_owner.status='active'
+             WHERE ma.id=i.media_asset_id AND ma.status='ready'
+             AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+               (b.blocker_id=$1 AND b.blocked_id=ma.owner_id)
+               OR (b.blocker_id=ma.owner_id AND b.blocked_id=$1)))
          WHERE m.user_id=$1 AND m.state='active'
            AND (a.visibility='members' OR m.role IN ('owner','admin','moderator'))
-         ORDER BY a.created_at DESC,i.occurred_at DESC NULLS LAST,i.id LIMIT $2`, [userId,limit]);
+         ORDER BY a.created_at DESC,i.occurred_at DESC NULLS LAST,i.id`, [userId]);
       data.albums = r.rows;
     }
     if (has('notifications')) {
       const r = await client.query(
         `SELECT id,category,payload,read_at,created_at FROM notifications
-         WHERE user_id=$1 ORDER BY created_at DESC,id LIMIT $2`, [userId,limit]);
+         WHERE user_id=$1 ORDER BY created_at DESC,id`, [userId]);
       data.notifications = r.rows;
     }
     if (has('rsvps')) {
@@ -595,7 +791,7 @@ export class SyncService {
         `SELECT r.id,r.space_id,r.response,r.guest_count,r.note,r.responded_at
          FROM event_rsvps r JOIN space_memberships m ON m.space_id=r.space_id AND m.user_id=r.user_id
          WHERE r.user_id=$1 AND m.state='active'
-         ORDER BY r.responded_at DESC,r.id LIMIT $2`, [userId,limit]);
+         ORDER BY r.responded_at DESC,r.id`, [userId]);
       data.rsvps = r.rows;
     }
     if (has('coupleJournal')) {
@@ -606,7 +802,7 @@ export class SyncService {
          JOIN space_memberships m ON m.space_id=j.space_id AND m.user_id=$1
          JOIN spaces s ON s.id=j.space_id AND s.type='COUPLE' AND s.status='active'
          WHERE m.state='active' AND j.deleted_at IS NULL
-         ORDER BY j.created_at DESC,j.id LIMIT $2`, [userId,limit]);
+         ORDER BY j.created_at DESC,j.id`, [userId]);
       data.coupleJournal = r.rows;
     }
     if (has('media')) {
@@ -614,7 +810,7 @@ export class SyncService {
         `SELECT a.id,a.mime_type_detected,a.size_bytes,a.width,a.height,a.checksum_sha256,
                 a.status,a.created_at,a.processing_completed_at
          FROM media_assets a WHERE a.owner_id=$1 AND a.status <> 'deleted'
-         ORDER BY a.created_at DESC,a.id LIMIT $2`, [userId,limit]);
+         ORDER BY a.created_at DESC,a.id`, [userId]);
       data.media = r.rows;
     }
     if (has('profile')) {
@@ -629,40 +825,64 @@ export class SyncService {
       const r = await client.query(
         `SELECT id,requester_id,target_id,state,created_at,updated_at
          FROM user_relationships WHERE requester_id=$1 OR target_id=$1
-         ORDER BY updated_at DESC,id LIMIT $2`, [userId,limit]);
+         ORDER BY created_at DESC,id`, [userId]);
       data.relationships = r.rows;
+    }
+    if (has('blocks')) {
+      const r = await client.query(
+        `SELECT md5(blocker_id::text || ':' || blocked_id::text)::uuid AS id,
+                blocker_id,blocked_id,created_at
+         FROM user_blocks
+         WHERE blocker_id=$1 OR blocked_id=$1
+         ORDER BY created_at DESC,blocker_id,blocked_id`,
+        [userId],
+      );
+      data.blocks = r.rows;
     }
     if (has('reactions')) {
       const r = await client.query(
         `SELECT r.id,r.target_type,r.target_id,r.reaction_type,r.created_at
          FROM content_reactions r
          WHERE r.user_id=$1 AND (
-           (r.target_type='post' AND EXISTS(SELECT 1 FROM posts p WHERE p.id=r.target_id AND p.status='published'
+           (r.target_type='post' AND EXISTS(SELECT 1 FROM posts p JOIN users post_author ON post_author.id=p.author_id AND post_author.status='active' WHERE p.id=r.target_id AND p.status='published'
              AND (p.author_id=$1 OR p.audience='public'
                OR (p.audience='followers' AND EXISTS(SELECT 1 FROM user_relationships rel
                  WHERE rel.requester_id=$1 AND rel.target_id=p.author_id AND rel.state='accepted'))
-               OR (p.audience='space' AND EXISTS(SELECT 1 FROM space_memberships sm
-                 WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active'))))
-           OR (r.target_type='comment' AND EXISTS(SELECT 1 FROM post_comments c JOIN posts p ON p.id=c.post_id
+               OR (p.audience='space' AND EXISTS(SELECT 1 FROM spaces s WHERE s.id=p.space_id AND s.status IN ('active','archived'))
+                 AND EXISTS(SELECT 1 FROM space_memberships sm
+                 WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active')))
+             AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+               (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR
+               (b.blocker_id=p.author_id AND b.blocked_id=$1)))
+           OR (r.target_type='comment' AND EXISTS(SELECT 1 FROM post_comments c
+             JOIN users comment_author ON comment_author.id=c.author_id AND comment_author.status='active'
+             JOIN posts p ON p.id=c.post_id JOIN users post_author ON post_author.id=p.author_id AND post_author.status='active'
              WHERE c.id=r.target_id AND c.status='visible' AND p.status='published'
                AND (p.author_id=$1 OR p.audience='public'
                  OR (p.audience='followers' AND EXISTS(SELECT 1 FROM user_relationships rel
                    WHERE rel.requester_id=$1 AND rel.target_id=p.author_id AND rel.state='accepted'))
-                 OR (p.audience='space' AND EXISTS(SELECT 1 FROM space_memberships sm
-                   WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active'))))
-         ) ORDER BY r.created_at DESC,r.id LIMIT $2`, [userId,limit]);
+                 OR (p.audience='space' AND EXISTS(SELECT 1 FROM spaces s WHERE s.id=p.space_id AND s.status IN ('active','archived'))
+                   AND EXISTS(SELECT 1 FROM space_memberships sm
+                   WHERE sm.space_id=p.space_id AND sm.user_id=$1 AND sm.state='active')))
+               AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+                 (b.blocker_id=$1 AND b.blocked_id=c.author_id) OR
+                 (b.blocker_id=c.author_id AND b.blocked_id=$1))
+               AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+                 (b.blocker_id=$1 AND b.blocked_id=p.author_id) OR
+                 (b.blocker_id=p.author_id AND b.blocked_id=$1)))
+         ) ORDER BY r.created_at DESC,r.id`, [userId]);
       data.reactions = r.rows;
     }
     if (has('notificationPreferences')) {
       const r = await client.query(
         `SELECT category,in_app_enabled,push_enabled,updated_at
-         FROM notification_preferences WHERE user_id=$1 ORDER BY category LIMIT $2`, [userId,limit]);
+         FROM notification_preferences WHERE user_id=$1 ORDER BY category`, [userId]);
       data.notificationPreferences = r.rows;
     }
     if (has('devices')) {
       const r = await client.query(
         `SELECT id,platform,last_seen_at,revoked_at,created_at
-         FROM devices WHERE user_id=$1 ORDER BY created_at DESC,id LIMIT $2`, [userId,limit]);
+         FROM devices WHERE user_id=$1 ORDER BY created_at DESC,id`, [userId]);
       data.devices = r.rows;
     }
     if (has('coupleKeyEnvelopes')) {
@@ -674,20 +894,68 @@ export class SyncService {
          JOIN space_memberships m ON m.space_id=e.space_id AND m.user_id=e.user_id
          JOIN spaces s ON s.id=e.space_id AND s.type='COUPLE' AND s.status='active'
          WHERE e.user_id=$1 AND m.state='active'
-         ORDER BY e.space_id,e.key_version DESC LIMIT $2`, [userId,limit]);
+         ORDER BY e.space_id,e.key_version DESC`, [userId]);
       data.coupleKeyEnvelopes = r.rows;
     }
-    const cursor = await client.query(
-      `SELECT COALESCE(MAX(sequence_id),0)::text AS cursor FROM sync_change_log WHERE user_id=$1`, [userId]);
-    const watermark = await client.query(`SELECT transaction_timestamp() AS snapshot_at`);
+    let cursorValue: string | null = frozenCursor;
+    let snapshotAt: unknown = null;
+    let activeSnapshotId: string | null = snapshotId ?? null;
+    if (!frozenData) {
+      const totalRows = Object.values(data).reduce((sum, rows) => sum + rows.length, 0);
+      if (totalRows > 25000 || Buffer.byteLength(JSON.stringify(data)) > 24 * 1024 * 1024) throw new BadRequestException('Snapshot exceeds the maximum materialized size; request fewer sections.');
+      cursorValue = continuationCursor ?? String(cursor.rows[0].cursor);
+      const saved = continuationSnapshotId
+        ? await client.query(
+            `INSERT INTO sync_snapshot_sessions(id,user_id,sections,data,cursor,expires_at,created_at)
+             VALUES($1,$2,$3::text[],$4::jsonb,$5::bigint,now()+interval '30 minutes',$6)
+             RETURNING id,created_at`,
+            [continuationSnapshotId,userId,requested,JSON.stringify({}),cursorValue,continuationCreatedAt],
+          )
+        : await client.query(
+            `INSERT INTO sync_snapshot_sessions(user_id,sections,data,cursor,expires_at)
+             VALUES($1,$2::text[],$3::jsonb,$4::bigint,now()+interval '30 minutes')
+             RETURNING id,created_at`,
+            [userId,requested,JSON.stringify({}),cursorValue],
+          );
+      activeSnapshotId = String(saved.rows[0].id);
+      snapshotAt = saved.rows[0].created_at;
+      const excess = await client.query(
+        `SELECT id FROM sync_snapshot_sessions WHERE user_id=$1 AND id<>$2
+         ORDER BY created_at DESC OFFSET 1`,
+        [userId,activeSnapshotId],
+      );
+      if (excess.rowCount) await client.query(
+        `DELETE FROM sync_snapshot_sessions WHERE user_id=$1 AND id=ANY($2::uuid[])`,
+        [userId,excess.rows.map(row => row.id)],
+      );
+    } else {
+      snapshotAt = (await client.query(
+        `SELECT created_at FROM sync_snapshot_sessions WHERE id=$1 AND user_id=$2`,
+        [snapshotId,userId],
+      )).rows[0]?.created_at ?? null;
+    }
+    for (const section of requested) {
+      const rows = data[section] ?? [];
+      const offset = offsets[section] ?? 0;
+      data[section] = rows.slice(offset,offset+limit);
+      if (offset+limit < rows.length) nextOffsets[section] = offset+limit;
+    }
     return {
-      data, limit, sections: requested,
-      cursor: cursor.rows[0].cursor,
-      snapshotAt: watermark.rows[0].snapshot_at,
-      consistency: 'repeatable_read',
-      generatedAt: new Date().toISOString(),
+      snapshotId: activeSnapshotId, data, limit, sections: requested, nextOffsets,
+      hasMore: Object.keys(nextOffsets).length > 0,
+      cursor: cursorValue, snapshotAt, expiresInSeconds: 1800,
+      consistency: 'authorization_revalidated_materialization', generatedAt: new Date().toISOString(),
     };
     });
+  }
+
+  async releaseSnapshot(userId: string, snapshotId: string) {
+    if (!UUID.test(snapshotId)) throw new BadRequestException('snapshotId must be a UUID.');
+    const result = await this.db.query(
+      `DELETE FROM sync_snapshot_sessions WHERE id=$1 AND user_id=$2 RETURNING id`,
+      [snapshotId,userId],
+    );
+    return { released: result.rowCount === 1 };
   }
 
   async saveCheckpoint(userId:string,input:unknown) {
@@ -716,6 +984,44 @@ export class SyncService {
       if(!saved.rowCount) throw new BadRequestException('Device checkpoint ownership conflict.');
       return saved.rows[0];
     });
+  }
+
+  async getDeviceSyncStatus(userId: string, deviceId: string) {
+    if (!UUID.test(deviceId)) throw new BadRequestException('deviceId must be a UUID.');
+    const result = await this.db.query(
+      `SELECT d.id,d.platform,d.last_seen_at,d.revoked_at,
+              COALESCE(c.last_sequence_id,0)::text AS device_cursor,
+              COALESCE(bounds.oldest_sequence,0)::text AS oldest_sequence,
+              COALESCE(bounds.latest_sequence,0)::text AS latest_sequence
+       FROM devices d
+       LEFT JOIN sync_device_cursors c ON c.device_id=d.id AND c.user_id=d.user_id
+       CROSS JOIN LATERAL (
+         SELECT MIN(sequence_id) AS oldest_sequence,MAX(sequence_id) AS latest_sequence
+         FROM sync_change_log WHERE user_id=$2
+       ) bounds
+       WHERE d.id=$1 AND d.user_id=$2`,
+      [deviceId,userId],
+    );
+    if (!result.rowCount || result.rows[0].revoked_at) {
+      throw new BadRequestException('Active device not found.');
+    }
+    const row = result.rows[0];
+    const cursor = BigInt(String(row.device_cursor));
+    const oldest = BigInt(String(row.oldest_sequence));
+    const latest = BigInt(String(row.latest_sequence));
+    const historyExpired = oldest > 0n && cursor < oldest - 1n;
+    const cursorAhead = cursor > latest;
+    return {
+      deviceId: row.id,
+      platform: row.platform,
+      lastSeenAt: row.last_seen_at,
+      cursor: cursor.toString(),
+      oldestCursor: oldest > 0n ? (oldest - 1n).toString() : '0',
+      serverCursor: latest.toString(),
+      resetRequired: historyExpired || cursorAhead,
+      resetReason: cursorAhead ? 'cursor_ahead' : historyExpired ? 'history_expired' : null,
+      recommendedAction: historyExpired || cursorAhead ? 'snapshot' : 'pull',
+    };
   }
 
   private errorCode(error: unknown) {
