@@ -39,6 +39,8 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
 
   afterEach(async () => {
     if (!ownerId) return;
+    await pool.query('DELETE FROM storage_usage_events WHERE user_id=$1', [ownerId]);
+    await pool.query('DELETE FROM media_storage_deletions WHERE media_asset_id=$1', [assetId]);
     await pool.query('DELETE FROM media_assets WHERE id=$1', [assetId]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, viewerId]]);
     ownerId = '';
@@ -102,4 +104,72 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
 
     await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
   });
+
+  it('allows only the owner to delete an asset and queues the original and every variant', async () => {
+    await seedPrivateReadyAsset();
+    await pool.query(
+      `INSERT INTO media_variants(media_asset_id,variant_type,storage_key,mime_type,size_bytes)
+       VALUES($1,'thumbnail',$2,'image/webp',24)`,
+      [assetId, `variants/${assetId}/thumbnail.webp`],
+    );
+
+    await expect(service.deleteAsset(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+    await expect(service.deleteAsset(ownerId, assetId)).resolves.toEqual({
+      deleted: true,
+      queuedStorageObjects: 2,
+    });
+
+    const asset = await pool.query(
+      'SELECT status,deleted_at FROM media_assets WHERE id=$1',
+      [assetId],
+    );
+    expect(asset.rows[0].status).toBe('deleted');
+    expect(asset.rows[0].deleted_at).not.toBeNull();
+
+    const queued = await pool.query(
+      `SELECT storage_key,storage_provider FROM media_storage_deletions
+       WHERE media_asset_id=$1 ORDER BY storage_key`,
+      [assetId],
+    );
+    expect(queued.rows).toEqual([
+      { storage_key: `pending/${ownerId}/${assetId}`, storage_provider: 'local' },
+      { storage_key: `variants/${assetId}/thumbnail.webp`, storage_provider: 'local' },
+    ]);
+
+    await expect(service.getAssetContent(ownerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('makes media deletion idempotent without duplicating cleanup or storage accounting', async () => {
+    await seedPrivateReadyAsset();
+    await pool.query(
+      `INSERT INTO media_variants(media_asset_id,variant_type,storage_key,mime_type,size_bytes)
+       VALUES($1,'thumbnail',$2,'image/webp',24)`,
+      [assetId, `variants/${assetId}/thumbnail.webp`],
+    );
+
+    await expect(service.deleteAsset(ownerId, assetId)).resolves.toMatchObject({
+      deleted: true,
+      queuedStorageObjects: 2,
+    });
+    await expect(service.deleteAsset(ownerId, assetId)).resolves.toEqual({
+      deleted: true,
+      alreadyDeleted: true,
+    });
+
+    const cleanup = await pool.query(
+      'SELECT count(*)::int total FROM media_storage_deletions WHERE media_asset_id=$1',
+      [assetId],
+    );
+    expect(cleanup.rows[0].total).toBe(2);
+
+    const accounting = await pool.query(
+      `SELECT event_type,bytes_delta FROM storage_usage_events
+       WHERE user_id=$1 AND media_asset_id=$2 ORDER BY event_type`,
+      [ownerId, assetId],
+    );
+    expect(accounting.rows).toEqual([
+      { event_type: 'deleted', bytes_delta: '-152' },
+    ]);
+  });
+
 });

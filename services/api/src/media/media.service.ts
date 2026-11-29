@@ -677,7 +677,7 @@ export class MediaService {
       const variants=await client.query(
         `SELECT storage_key,size_bytes,storage_provider FROM media_variants WHERE media_asset_id=$1 FOR UPDATE`,[assetId]);
       const deletionObjects=[{storage_key:asset.rows[0].storage_key_original,storage_provider:asset.rows[0].storage_provider},...variants.rows];
-      const deletionValues=deletionObjects.map((_,i)=>`($1,${i*2+2},${i*2+3})`).join(',');
+      const deletionValues=deletionObjects.map((_,i)=>`($1,$${i*2+2},$${i*2+3})`).join(',');
       await client.query(
         `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
          VALUES ${deletionValues}
