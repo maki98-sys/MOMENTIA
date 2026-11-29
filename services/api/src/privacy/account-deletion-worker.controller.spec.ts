@@ -50,7 +50,7 @@ describe('AccountDeletionWorkerController', () => {
     await expect(controller.complete(
       'account-deletion-worker-secret',
       '22222222-2222-4222-8222-222222222222',
-      { workerId: 'worker-01', success: true, purged: true },
+      { workerId: 'worker-01', attempts: 4, success: true, purged: true },
     )).resolves.toEqual({ status: 'completed' });
     expect(completeDeletionRequest).toHaveBeenCalledWith(
       'worker-01',
@@ -63,7 +63,7 @@ describe('AccountDeletionWorkerController', () => {
     expect(() => controller.complete(
       'account-deletion-worker-secret',
       '22222222-2222-4222-8222-222222222222',
-      { workerId: 'x', success: true },
+      { workerId: 'x', attempts: 1, success: true },
     )).toThrow(UnauthorizedException);
     expect(completeDeletionRequest).not.toHaveBeenCalled();
   });

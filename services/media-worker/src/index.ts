@@ -318,6 +318,7 @@ async function tick(): Promise<void> {
       }
       await api(`/internal/deletions/${request.id}/complete`,'POST',{
         workerId:WORKER_ID,
+        attempts:request.processing_attempts,
         success:accountDeletionFailures===0,
         ...(accountDeletionFailures===0?{purged:true}:{errorCode:'MEDIA_STORAGE_DELETE_FAILED'}),
       });
