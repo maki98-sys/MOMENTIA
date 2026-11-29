@@ -494,4 +494,57 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     }
   });
 
+  it('retries a failed processing job and rejects completion from the stale attempt', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-retry-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const firstWorker = 'media-retry-worker-a';
+      const secondWorker = 'media-retry-worker-b';
+      const [firstAttempt] = await processing.claim(firstWorker, 1);
+      expect(firstAttempt).toMatchObject({ job_type: 'inspect', attempts: 1 });
+
+      await expect(processing.complete(firstWorker, String(firstAttempt.id), {
+        attempts: Number(firstAttempt.attempts),
+        success: false,
+        errorCode: 'TEMPORARY_PROCESSING_ERROR',
+      })).resolves.toMatchObject({ status: 'failed', retryable: true });
+
+      await pool.query(
+        "UPDATE media_processing_jobs SET available_at=now()-interval '1 second' WHERE id=$1",
+        [firstAttempt.id],
+      );
+      const [secondAttempt] = await processing.claim(secondWorker, 1);
+      expect(secondAttempt).toMatchObject({
+        id: firstAttempt.id,
+        job_type: 'inspect',
+        attempts: 2,
+      });
+
+      await expect(processing.complete(firstWorker, String(firstAttempt.id), {
+        attempts: Number(firstAttempt.attempts),
+        success: true,
+      })).rejects.toMatchObject({ status: 404 });
+
+      const persisted = await pool.query(
+        'SELECT status,attempts,locked_by FROM media_processing_jobs WHERE id=$1',
+        [firstAttempt.id],
+      );
+      expect(persisted.rows[0]).toMatchObject({
+        status: 'processing',
+        attempts: 2,
+        locked_by: secondWorker,
+      });
+
+      await expect(processing.complete(secondWorker, String(secondAttempt.id), {
+        attempts: Number(secondAttempt.attempts),
+        success: true,
+      })).resolves.toMatchObject({ status: 'completed' });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });
