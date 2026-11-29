@@ -547,4 +547,28 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     }
   });
 
+
+  it('allows only the owner to resolve a ready private asset without a published sharing surface', async () => {
+    await seedUpload();
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+
+    await expect(service.getAssetContent(userId, assetId, 'original')).resolves.toMatchObject({
+      storageKey: `pending/${userId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
+  it('does not expose an asset while it remains quarantined, including to its owner', async () => {
+    await seedUpload();
+    await expect(service.getAssetContent(userId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(service.getAssetContent(otherUserId, assetId, 'original'))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
 });
