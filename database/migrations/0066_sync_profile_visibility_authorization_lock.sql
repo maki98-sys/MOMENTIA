@@ -8,7 +8,7 @@ FOR EACH STATEMENT
 EXECUTE FUNCTION momentia_sync_authorization_write_lock();
 
 INSERT INTO schema_migrations(version)
-VALUES ('0065_sync_profile_visibility_authorization_lock')
+VALUES ('0066_sync_profile_visibility_authorization_lock')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;

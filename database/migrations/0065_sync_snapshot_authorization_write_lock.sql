@@ -59,7 +59,7 @@ BEFORE DELETE OR UPDATE OF status ON users
 FOR EACH STATEMENT EXECUTE FUNCTION momentia_sync_authorization_write_lock();
 
 INSERT INTO schema_migrations(version)
-VALUES ('0064_sync_snapshot_authorization_write_lock')
+VALUES ('0065_sync_snapshot_authorization_write_lock')
 ON CONFLICT (version) DO NOTHING;
 
 COMMIT;
