@@ -208,4 +208,72 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     expect(activeMembers.rows[0].role === 'owner' || activeMembers.rows[1].role === 'owner').toBe(true);
     expect(activeMembers.rows.some((member: { role: string }) => member.role === 'guest')).toBe(true);
   });
+  it('enforces owner-only admin promotion and revokes access after member removal', async () => {
+    const spaceId = await createEvent();
+    const invitation = await invitations.create(ownerId, spaceId, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
+    await invitations.accept(inviteeId, invitation.token);
+    await invitations.accept(outsiderId, invitation.token);
+
+    await expect(memberships.changeRole(inviteeId, spaceId, outsiderId, 'admin'))
+      .rejects.toThrow('Member not found or permission denied.');
+
+    const promoted = await memberships.changeRole(ownerId, spaceId, inviteeId, 'admin');
+    expect(promoted).toMatchObject({ user_id: inviteeId, role: 'admin', state: 'active' });
+
+    await expect(memberships.changeRole(inviteeId, spaceId, outsiderId, 'admin'))
+      .rejects.toThrow('Member not found or permission denied.');
+    await expect(memberships.changeRole(inviteeId, spaceId, ownerId, 'member'))
+      .rejects.toThrow('Member not found or permission denied.');
+
+    const removed = await memberships.remove(ownerId, spaceId, outsiderId);
+    expect(removed).toMatchObject({ user_id: outsiderId, state: 'removed' });
+    await expect(spaces.getMine(outsiderId, spaceId)).rejects.toThrow('Space was not found.');
+    await expect(memberships.list(outsiderId, spaceId)).rejects.toThrow('Space not found.');
+    await expect(memberships.remove(inviteeId, spaceId, ownerId))
+      .rejects.toThrow('Member not found or permission denied.');
+  });
+
+  it('handles circle join requests through duplicate protection, owner approval and membership activation', async () => {
+    const circleInput = spaces.validateCreateInput({
+      type: 'CIRCLE',
+      name: 'Approval circle E2E',
+      visibility: 'public',
+      description: 'A circle with moderated entry',
+      joinPolicy: 'approval',
+    });
+    const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
+    createdSpaceIds.push(circle.id);
+
+    const request = await joinRequests.create(inviteeId, circle.id);
+    expect(request).toMatchObject({
+      space_id: circle.id,
+      requester_id: inviteeId,
+      status: 'pending',
+    });
+    await expect(joinRequests.create(inviteeId, circle.id))
+      .rejects.toThrow('A join request is already pending.');
+
+    await expect(joinRequests.list(inviteeId, circle.id))
+      .rejects.toThrow('Circle not found or permission denied.');
+    const pending = await joinRequests.list(ownerId, circle.id);
+    expect(pending.map((item: { id: string }) => item.id)).toEqual([request.id]);
+
+    const approved = await joinRequests.review(ownerId, circle.id, request.id, 'approved');
+    expect(approved).toMatchObject({
+      requestId: request.id,
+      spaceId: circle.id,
+      requesterId: inviteeId,
+      status: 'approved',
+    });
+    expect(await spaces.getMine(inviteeId, circle.id))
+      .toMatchObject({ id: circle.id, role: 'member', join_policy: 'approval' });
+    expect(await joinRequests.list(ownerId, circle.id)).toHaveLength(0);
+    await expect(joinRequests.review(ownerId, circle.id, request.id, 'rejected'))
+      .rejects.toThrow('Join request is no longer pending.');
+  });
+
 });
