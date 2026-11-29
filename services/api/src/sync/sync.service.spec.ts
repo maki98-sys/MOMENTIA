@@ -907,10 +907,27 @@ describe('SyncService', () => {
     expect(result.sections).toEqual(sections);
     expect(result.data).toEqual(Object.fromEntries(sections.map(section => [section, []])));
     expect(result).toMatchObject({ cursor: '42', hasMore: false, nextOffsets: {} });
-    const sectionQueries = clientQuery.mock.calls.filter(([sql]) =>
-      /FROM (users u LEFT JOIN user_profiles|user_relationships|user_blocks|space_memberships m JOIN spaces|posts p JOIN users post_author|post_comments c JOIN users comment_author|content_reactions r|timeline_entries t JOIN|space_albums a JOIN|notifications$|notification_preferences|devices$|event_rsvps r JOIN|couple_journal_entries j|couple_space_key_envelopes e|media_assets a)/.test(String(sql)),
-    );
+    expect(clientQuery).toHaveBeenCalledTimes(23);
+    const sectionQueries = clientQuery.mock.calls.slice(5, 21);
     expect(sectionQueries).toHaveLength(16);
+    expect(sectionQueries.map(([sql]) => String(sql))).toEqual(expect.arrayContaining([
+      expect.stringContaining('FROM user_profiles'),
+      expect.stringContaining('FROM user_relationships'),
+      expect.stringContaining('FROM user_blocks'),
+      expect.stringContaining('FROM spaces'),
+      expect.stringContaining('FROM posts'),
+      expect.stringContaining('FROM post_comments'),
+      expect.stringContaining('FROM content_reactions'),
+      expect.stringContaining('FROM timeline_entries'),
+      expect.stringContaining('FROM space_albums'),
+      expect.stringContaining('FROM notifications'),
+      expect.stringContaining('FROM notification_preferences'),
+      expect.stringContaining('FROM devices'),
+      expect.stringContaining('FROM event_rsvps'),
+      expect.stringContaining('FROM couple_journal_entries'),
+      expect.stringContaining('FROM couple_space_key_envelopes'),
+      expect.stringContaining('FROM media_assets'),
+    ]));
   });
 
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
