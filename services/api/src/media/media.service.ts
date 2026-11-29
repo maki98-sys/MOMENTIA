@@ -677,77 +677,7 @@ export class MediaService {
       const variants=await client.query(
         `SELECT storage_key,size_bytes,storage_provider FROM media_variants WHERE media_asset_id=$1 FOR UPDATE`,[assetId]);
       const deletionObjects=[{storage_key:asset.rows[0].storage_key_original,storage_provider:asset.rows[0].storage_provider},...variants.rows];
-      const deletionValues=deletionObjects.map((_,i)=>'($1,
-      await client.query(
-        `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
-         VALUES ${deletionValues}
-         ON CONFLICT(media_asset_id,storage_key) DO NOTHING`,
-        [assetId,...deletionObjects.flatMap(v=>[v.storage_key,v.storage_provider])]);
-      await client.query(
-        `UPDATE media_processing_jobs SET status='cancelled',locked_at=NULL,locked_by=NULL,updated_at=now()
-         WHERE media_asset_id=$1 AND status IN ('pending','processing','failed')`,[assetId]);
-      await client.query(
-        `UPDATE posts SET status='removed',updated_at=now()
-         WHERE media_asset_id=$1 AND author_id=$2 AND status<>'removed'`,[assetId,userId]);
-      await client.query(
-        `UPDATE space_album_items SET status='removed',removed_at=now()
-         WHERE media_asset_id=$1 AND status='active'`,[assetId]);
-      await client.query(
-        `DELETE FROM timeline_entries WHERE media_asset_id=$1
-          OR post_id IN (SELECT id FROM posts WHERE media_asset_id=$1)`,[assetId]);
-      await client.query(
-        `UPDATE user_profiles SET avatar_media_id=NULL,updated_at=now()
-         WHERE user_id=$1 AND avatar_media_id=$2`,[userId,assetId]);
-      await client.query(
-        `UPDATE media_assets SET status='deleted',deleted_at=now() WHERE id=$1`,[assetId]);
-      await client.query(
-        `UPDATE media_uploads SET state='cancelled',updated_at=now()
-         WHERE media_asset_id=$1 AND state NOT IN ('completed','failed','cancelled')`,[assetId]);
-      await client.query(
-        `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
-         VALUES($1,$2,'deleted',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
-        [userId,assetId,-(Number(asset.rows[0].size_bytes)+variants.rows.reduce((sum,v)=>sum+Number(v.size_bytes),0)),'media-delete:'+assetId]);
-      return {deleted:true,queuedStorageObjects:(variants.rowCount ?? 0)+1};
-    });
-  }
-
-}
-+(i*2+2)+',
-      await client.query(
-        `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
-         VALUES ${deletionValues}
-         ON CONFLICT(media_asset_id,storage_key) DO NOTHING`,
-        [assetId,...deletionObjects.flatMap(v=>[v.storage_key,v.storage_provider])]);
-      await client.query(
-        `UPDATE media_processing_jobs SET status='cancelled',locked_at=NULL,locked_by=NULL,updated_at=now()
-         WHERE media_asset_id=$1 AND status IN ('pending','processing','failed')`,[assetId]);
-      await client.query(
-        `UPDATE posts SET status='removed',updated_at=now()
-         WHERE media_asset_id=$1 AND author_id=$2 AND status<>'removed'`,[assetId,userId]);
-      await client.query(
-        `UPDATE space_album_items SET status='removed',removed_at=now()
-         WHERE media_asset_id=$1 AND status='active'`,[assetId]);
-      await client.query(
-        `DELETE FROM timeline_entries WHERE media_asset_id=$1
-          OR post_id IN (SELECT id FROM posts WHERE media_asset_id=$1)`,[assetId]);
-      await client.query(
-        `UPDATE user_profiles SET avatar_media_id=NULL,updated_at=now()
-         WHERE user_id=$1 AND avatar_media_id=$2`,[userId,assetId]);
-      await client.query(
-        `UPDATE media_assets SET status='deleted',deleted_at=now() WHERE id=$1`,[assetId]);
-      await client.query(
-        `UPDATE media_uploads SET state='cancelled',updated_at=now()
-         WHERE media_asset_id=$1 AND state NOT IN ('completed','failed','cancelled')`,[assetId]);
-      await client.query(
-        `INSERT INTO storage_usage_events(user_id,media_asset_id,event_type,bytes_delta,idempotency_key)
-         VALUES($1,$2,'deleted',$3,$4) ON CONFLICT(idempotency_key) DO NOTHING`,
-        [userId,assetId,-(Number(asset.rows[0].size_bytes)+variants.rows.reduce((sum,v)=>sum+Number(v.size_bytes),0)),'media-delete:'+assetId]);
-      return {deleted:true,queuedStorageObjects:(variants.rowCount ?? 0)+1};
-    });
-  }
-
-}
-+(i*2+3)+')').join(',');
+      const deletionValues=deletionObjects.map((_,i)=>`($1,$${i*2+2},$${i*2+3})`).join(',');
       await client.query(
         `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
          VALUES ${deletionValues}
