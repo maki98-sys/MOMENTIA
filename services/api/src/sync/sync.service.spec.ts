@@ -888,6 +888,31 @@ describe('SyncService', () => {
   });
 
 
+  it('materializes all sixteen snapshot sections through their authorized queries', async () => {
+    const sections = [
+      'profile','relationships','blocks','spaces','posts','comments','reactions','timeline',
+      'albums','notifications','notificationPreferences','devices','rsvps','coupleJournal',
+      'coupleKeyEnvelopes','media',
+    ];
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes('SELECT COALESCE(MAX(sequence_id)')) return { rows: [{ cursor: '42' }] };
+      if (sql.includes('INSERT INTO sync_snapshot_sessions')) return { rows: [{
+        id: '123e4567-e89b-42d3-a456-426614174099', created_at: new Date(0),
+      }] };
+      return { rowCount: 0, rows: [] };
+    });
+
+    const result = await service.snapshot('user-1', { sections });
+
+    expect(result.sections).toEqual(sections);
+    expect(result.data).toEqual(Object.fromEntries(sections.map(section => [section, []])));
+    expect(result).toMatchObject({ cursor: '42', hasMore: false, nextOffsets: {} });
+    const sectionQueries = clientQuery.mock.calls.filter(([sql]) =>
+      /FROM (users u LEFT JOIN user_profiles|user_relationships|user_blocks|space_memberships m JOIN spaces|posts p JOIN users post_author|post_comments c JOIN users comment_author|content_reactions r|timeline_entries t JOIN|space_albums a JOIN|notifications$|notification_preferences|devices$|event_rsvps r JOIN|couple_journal_entries j|couple_space_key_envelopes e|media_assets a)/.test(String(sql)),
+    );
+    expect(sectionQueries).toHaveLength(16);
+  });
+
   it('preserves the original change-feed cursor and snapshot timestamp across pagination', async () => {
     const snapshotId='123e4567-e89b-42d3-a456-426614174076';
     const createdAt=new Date('2026-11-29T06:00:00.000Z');
