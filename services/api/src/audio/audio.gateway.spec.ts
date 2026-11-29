@@ -12,7 +12,7 @@ import { createClient } from 'redis';
 describe('AudioGateway', () => {
   const verifier = { verifyAccessToken: jest.fn() } as unknown as OidcTokenVerifier;
   const identities = { resolveOrProvision: jest.fn() } as unknown as OidcIdentityService;
-  const audio = { getSession: jest.fn(), join: jest.fn(), leave: jest.fn(), heartbeat: jest.fn() } as unknown as AudioService;
+  const audio = { getSession: jest.fn(), join: jest.fn(), leave: jest.fn(), heartbeat: jest.fn(), cleanupStaleParticipants: jest.fn(), isActiveParticipant: jest.fn() } as unknown as AudioService;
   let gateway: AudioGateway;
 
   beforeEach(() => {
@@ -64,6 +64,24 @@ describe('AudioGateway', () => {
       if (previousRedisUrl === undefined) delete process.env.AUDIO_REDIS_URL;
       else process.env.AUDIO_REDIS_URL = previousRedisUrl;
     }
+  });
+
+  it('uses the configured stale timeout when deciding which sockets remain active', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    const socket = { data: { userId: 'user-123' }, leave: jest.fn(), disconnect: jest.fn() };
+    (audio.cleanupStaleParticipants as jest.Mock).mockResolvedValue([sessionId]);
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValue(true);
+    gateway.server = {
+      to: jest.fn(() => ({ emit: jest.fn() })),
+      in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([socket]) })),
+    } as any;
+
+    await (gateway as any).expireStaleParticipants(120);
+
+    expect(audio.cleanupStaleParticipants).toHaveBeenCalledWith(120);
+    expect(audio.isActiveParticipant).toHaveBeenCalledWith('user-123', sessionId, 120);
+    expect(socket.leave).not.toHaveBeenCalled();
+    expect(socket.disconnect).not.toHaveBeenCalled();
   });
 
   it('disconnects a socket without a handshake access token', async () => {
