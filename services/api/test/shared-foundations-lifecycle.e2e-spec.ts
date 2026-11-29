@@ -76,6 +76,9 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
         'DELETE FROM user_audit_events WHERE actor_id=ANY($1::uuid[]) OR subject_user_id=ANY($1::uuid[])',
         [createdUserIds],
       );
+      // Device-delete triggers append sync changes; remove those rows before deleting users.
+      await pool.query('DELETE FROM devices WHERE user_id=ANY($1::uuid[])', [createdUserIds]);
+      await pool.query('DELETE FROM sync_change_log WHERE user_id=ANY($1::uuid[])', [createdUserIds]);
       await pool.query('DELETE FROM auth_identities WHERE user_id=ANY($1::uuid[])', [createdUserIds]);
       await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [createdUserIds]);
       createdUserIds.length = 0;
