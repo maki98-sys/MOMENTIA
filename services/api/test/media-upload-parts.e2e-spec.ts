@@ -948,4 +948,31 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     await expect(processing.claimDeletions(workerId, 10)).resolves.toEqual([]);
   });
 
+
+  it('dead-letters a storage deletion when its final worker lease expires', async () => {
+    await seedUpload();
+    const storageKey = `pending/${userId}/expired-final-delete-lease`;
+    await pool.query(
+      `INSERT INTO media_storage_deletions(
+         media_asset_id,storage_key,storage_provider,attempts,max_attempts,status,locked_at,locked_by
+       ) VALUES($1,$2,'local',2,2,'processing',now()-interval '10 minutes','media-delete-expired-final-lease')`,
+      [assetId, storageKey],
+    );
+
+    await expect(processing.releaseStaleLocks(60)).resolves.toMatchObject({ released: 1 });
+
+    const persisted = await pool.query(
+      'SELECT status,attempts,last_error_code,dead_lettered_at,locked_by FROM media_storage_deletions WHERE storage_key=$1',
+      [storageKey],
+    );
+    expect(persisted.rows[0].status).toBe('failed');
+    expect(persisted.rows[0].attempts).toBe(2);
+    expect(persisted.rows[0].last_error_code).toBe('RETRY_EXHAUSTED:WORKER_LEASE_EXPIRED');
+    expect(persisted.rows[0].dead_lettered_at).not.toBeNull();
+    expect(persisted.rows[0].locked_by).toBeNull();
+
+    await pool.query('UPDATE media_storage_deletions SET available_at=now() WHERE storage_key=$1', [storageKey]);
+    await expect(processing.claimDeletions('media-delete-after-expiry', 10)).resolves.toEqual([]);
+  });
+
 });
