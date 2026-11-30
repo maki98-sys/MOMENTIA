@@ -1,8 +1,30 @@
 import { Injectable, Logger, type CallHandler, type ExecutionContext, type NestInterceptor } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { finalize, type Observable } from 'rxjs';
 import { MetricsService } from './metrics.service';
+
+interface TraceContext {
+  traceId: string;
+  spanId: string;
+  traceFlags: string;
+  parentSpanId?: string;
+}
+
+function createTraceContext(header: string | string[] | undefined): TraceContext {
+  const value = typeof header === 'string' ? header : undefined;
+  const match = value?.match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i);
+  const validParent = match
+    && !/^0{32}$/i.test(match[1])
+    && !/^0{16}$/i.test(match[2]);
+
+  return {
+    traceId: validParent ? match[1].toLowerCase() : randomUUID().replace(/-/g, ''),
+    spanId: randomBytes(8).toString('hex'),
+    traceFlags: validParent ? match[3].toLowerCase() : '00',
+    ...(validParent ? { parentSpanId: match[2].toLowerCase() } : {}),
+  };
+}
 
 @Injectable()
 export class RequestObservabilityInterceptor implements NestInterceptor {
@@ -15,9 +37,11 @@ export class RequestObservabilityInterceptor implements NestInterceptor {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
     const requestId = randomUUID();
+    const trace = createTraceContext(request.headers.traceparent);
     const startedAt = Date.now();
 
     response.setHeader('x-request-id', requestId);
+    response.setHeader('traceparent', `00-${trace.traceId}-${trace.spanId}-${trace.traceFlags}`);
 
     return next.handle().pipe(
       finalize(() => {
@@ -30,6 +54,9 @@ export class RequestObservabilityInterceptor implements NestInterceptor {
         this.logger.log(JSON.stringify({
           event: 'http.request.completed',
           requestId,
+          traceId: trace.traceId,
+          spanId: trace.spanId,
+          ...(trace.parentSpanId ? { parentSpanId: trace.parentSpanId } : {}),
           method: request.method,
           route,
           statusCode: response.statusCode,
