@@ -87,6 +87,10 @@ export class EventRsvpsService {
            AND u.id=$2 AND u.status='active'
          RETURNING r.id`,[spaceId,userId]);
       if(!result.rowCount) throw new NotFoundException('RSVP not found.');
+      await client.query(
+        `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+         VALUES($1,$2,'event.rsvp_removed','event_rsvp',$3)`,
+        [spaceId,userId,result.rows[0].id]);
       return {removed:true};
     });
   }
