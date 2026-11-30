@@ -189,4 +189,79 @@ export class AlbumsService {
       return {removed:true};
     });
   }
+
+  async updateAlbum(userId:string,spaceId:string,albumId:string,input:unknown) {
+    if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Album update data is required.');
+    const v=input as Record<string,unknown>;
+    const allowed=['name','description','visibility','eventStartsAt','eventEndsAt','sortMode'];
+    if(Object.keys(v).length===0||Object.keys(v).some(k=>!allowed.includes(k))) throw new BadRequestException('Album update contains no supported fields or unsupported fields.');
+    if(v.name!==undefined&&(typeof v.name!=='string'||!v.name.trim()||v.name.trim().length>120)) throw new BadRequestException('Album name must contain 1 to 120 characters.');
+    if(v.description!==undefined&&v.description!==null&&(typeof v.description!=='string'||v.description.length>500)) throw new BadRequestException('Invalid album description.');
+    if(v.visibility!==undefined&&!['members','admins'].includes(String(v.visibility))) throw new BadRequestException('Album visibility must be members or admins.');
+    if(v.sortMode!==undefined&&!['captured_at','uploaded_at','added_at'].includes(String(v.sortMode))) throw new BadRequestException('Invalid album sort mode.');
+    for(const key of ['eventStartsAt','eventEndsAt'] as const) if(v[key]!==undefined&&v[key]!==null&&(typeof v[key]!=='string'||Number.isNaN(Date.parse(v[key] as string)))) throw new BadRequestException(`${key} must be a valid ISO date-time or null.`);
+    return this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
+      const current=await client.query(
+        `SELECT a.name,a.description,a.visibility,a.event_starts_at,a.event_ends_at,a.sort_mode,sm.role
+         FROM space_albums a JOIN spaces s ON s.id=a.space_id AND s.status='active'
+         JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$1 AND sm.state='active'
+         JOIN users viewer ON viewer.id=$1 AND viewer.status='active'
+         WHERE a.id=$2 AND a.space_id=$3 FOR UPDATE OF a,s`,
+        [userId,albumId,spaceId]);
+      if(!current.rowCount||!['owner','admin','moderator'].includes(String(current.rows[0].role))) throw new NotFoundException('Album not found.');
+      const row=current.rows[0] as Record<string,unknown>;
+      const start=v.eventStartsAt===undefined?row.event_starts_at:v.eventStartsAt;
+      const end=v.eventEndsAt===undefined?row.event_ends_at:v.eventEndsAt;
+      if(start!==null&&end!==null&&Date.parse(String(end))<Date.parse(String(start))) throw new BadRequestException('Event end cannot be earlier than its start.');
+      const updated=await client.query(
+        `UPDATE space_albums SET name=$3,description=$4,visibility=$5,event_starts_at=$6,event_ends_at=$7,sort_mode=$8,updated_at=now()
+         WHERE id=$1 AND space_id=$2
+         RETURNING id,space_id,created_by,name,description,visibility,event_starts_at,event_ends_at,sort_mode,updated_at`,
+        [albumId,spaceId,v.name===undefined?row.name:String(v.name).trim(),
+         v.description===undefined?row.description:v.description,
+         v.visibility===undefined?row.visibility:v.visibility,start,end,
+         v.sortMode===undefined?row.sort_mode:v.sortMode]);
+      await client.query(
+        `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id,metadata)
+         VALUES($1,$2,'album.updated','album',$3,$4::jsonb)`,
+        [spaceId,userId,albumId,JSON.stringify({fields:Object.keys(v)})]);
+      return updated.rows[0];
+    });
+  }
+
+  async updateItem(userId:string,spaceId:string,albumId:string,itemId:string,input:unknown) {
+    if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Album item update data is required.');
+    const v=input as Record<string,unknown>;
+    if(Object.keys(v).length===0||Object.keys(v).some(k=>!['caption','occurredAt'].includes(k))) throw new BadRequestException('Album item update contains no supported fields or unsupported fields.');
+    if(v.caption!==undefined&&v.caption!==null&&(typeof v.caption!=='string'||v.caption.length>500)) throw new BadRequestException('Caption must be at most 500 characters.');
+    if(v.occurredAt!==undefined&&(typeof v.occurredAt!=='string'||Number.isNaN(Date.parse(v.occurredAt as string)))) throw new BadRequestException('occurredAt must be a valid ISO date-time.');
+    return this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
+      const current=await client.query(
+        `SELECT i.added_by,i.caption,i.occurred_at,a.visibility,sm.role
+         FROM space_album_items i JOIN space_albums a ON a.id=i.album_id
+         JOIN spaces s ON s.id=a.space_id AND s.status='active'
+         JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$1 AND sm.state='active'
+         JOIN users viewer ON viewer.id=$1 AND viewer.status='active'
+         WHERE i.id=$2 AND i.album_id=$3 AND a.space_id=$4 AND i.status='active'
+         FOR UPDATE OF i,a,s`,
+        [userId,itemId,albumId,spaceId]);
+      if(!current.rowCount) throw new NotFoundException('Album item not found.');
+      const row=current.rows[0] as Record<string,unknown>;
+      const moderator=['owner','admin','moderator'].includes(String(row.role));
+      if((row.visibility==='admins'&&!moderator)||(row.added_by!==userId&&!moderator)) throw new NotFoundException('Album item not found.');
+      const updated=await client.query(
+        `UPDATE space_album_items SET caption=$2,occurred_at=$3
+         WHERE id=$1 RETURNING id,album_id,media_asset_id,added_by,caption,occurred_at,created_at`,
+        [itemId,v.caption===undefined?row.caption:v.caption,
+         v.occurredAt===undefined?row.occurred_at:v.occurredAt]);
+      await client.query(
+        `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id,metadata)
+         VALUES($1,$2,'album.item_updated','album_item',$3,$4::jsonb)`,
+        [spaceId,userId,itemId,JSON.stringify({fields:Object.keys(v)})]);
+      return updated.rows[0];
+    });
+  }
+
 }

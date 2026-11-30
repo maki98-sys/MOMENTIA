@@ -133,4 +133,49 @@ describe('AlbumsService',()=>{
   expect(clientQuery).toHaveBeenCalledTimes(2);
  });
 
+ it('validates album updates before opening a transaction',async()=>{
+  await expect(service.updateAlbum('u1','s1','a1',{})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.updateAlbum('u1','s1','a1',{visibility:'public'})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.updateAlbum('u1','s1','a1',{eventStartsAt:'2026-02-02T00:00:00Z',eventEndsAt:'bad'})).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+ it('allows moderators to update album metadata and records the change',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{name:'Old',description:null,visibility:'members',event_starts_at:null,event_ends_at:null,sort_mode:'added_at',role:'owner'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'a1',name:'New'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:q}));
+  await expect(service.updateAlbum('u1','s1','a1',{name:'New',sortMode:'captured_at'})).resolves.toMatchObject({name:'New'});
+  expect(q.mock.calls[2][0]).toContain('updated_at=now()');
+  expect(q.mock.calls[3][0]).toContain('album.updated');
+ });
+ it('denies non-moderators from changing album metadata',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{role:'member'}]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:q}));
+  await expect(service.updateAlbum('u1','s1','a1',{name:'New'})).rejects.toBeInstanceOf(NotFoundException);
+  expect(q).toHaveBeenCalledTimes(2);
+ });
+ it('validates album item edits and restricts edits to the contributor or moderator',async()=>{
+  await expect(service.updateItem('u1','s1','a1','i1',{})).rejects.toBeInstanceOf(BadRequestException);
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{added_by:'u2',caption:'Old',occurred_at:'2026-01-01T00:00:00Z',visibility:'members',role:'member'}]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:q}));
+  await expect(service.updateItem('u1','s1','a1','i1',{caption:'Changed'})).rejects.toBeInstanceOf(NotFoundException);
+  expect(q).toHaveBeenCalledTimes(2);
+ });
+ it('lets the contributor update their caption and records the edit',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{added_by:'u1',caption:'Old',occurred_at:'2026-01-01T00:00:00Z',visibility:'members',role:'member'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'i1',caption:'New'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:q}));
+  await expect(service.updateItem('u1','s1','a1','i1',{caption:'New'})).resolves.toMatchObject({caption:'New'});
+  expect(q.mock.calls[2][0]).toContain('UPDATE space_album_items');
+  expect(q.mock.calls[3][0]).toContain('album.item_updated');
+ });
 });

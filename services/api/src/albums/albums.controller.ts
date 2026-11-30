@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { OidcBearerGuard } from '../auth/oidc-bearer.guard';
@@ -14,6 +14,8 @@ export class AlbumsController {
   @Query('cursor') cursor?:string,@Query('cursorId') cursorId?:string,@Query('limit') limit?:string){
   return this.albums.listItems(req.userId!,spaceId,albumId,cursor,cursorId,Number(limit)||30);
  }
+ @Patch(':albumId') update(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('albumId') albumId:string,@Body() body:unknown){return this.albums.updateAlbum(req.userId!,spaceId,albumId,body);}
+ @Patch(':albumId/items/:itemId') updateItem(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('albumId') albumId:string,@Param('itemId') itemId:string,@Body() body:unknown){return this.albums.updateItem(req.userId!,spaceId,albumId,itemId,body);}
  @Post(':albumId/items') add(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('albumId') albumId:string,@Body() body:unknown){return this.albums.addItem(req.userId!,spaceId,albumId,body);}
  @Delete(':albumId/items/:itemId') remove(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('albumId') albumId:string,@Param('itemId') itemId:string){return this.albums.removeItem(req.userId!,spaceId,albumId,itemId);}
 }
