@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'crypto';
 import { createReadStream, createWriteStream } from 'fs';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { lstat, mkdir, rename, rm, stat, writeFile, readFile } from 'fs/promises';
 import { join, resolve } from 'path';
 
@@ -59,6 +59,7 @@ export abstract class MediaStorage {
   abstract locate(storageKey: string, expectedSize?: number, provider?: string): Promise<string>;
   abstract read(storageKey: string, provider?: string): Promise<Buffer>;
   abstract openReadStream(storageKey: string, expectedSize?: number, provider?: string): Promise<{ stream: Readable; sizeBytes: number }>;
+  abstract listObjects(prefix?: string, continuationToken?: string, limit?: number): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }>;
 }
 
 @Injectable()
@@ -125,6 +126,37 @@ export class LocalMediaStorage extends MediaStorage {
     const target = await this.locate(storageKey, expectedSize);
     const info = await stat(target);
     return { stream: createReadStream(target), sizeBytes: info.size };
+  }
+
+  async listObjects(prefix = '', continuationToken?: string, limit = 100): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
+    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\\\') || prefix.includes('\\0')) {
+      throw new ServiceUnavailableException('Invalid media inventory prefix.');
+    }
+    const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    const objects: Array<{ key: string; size: number }> = [];
+    const walk = async (directory: string, relative: string): Promise<void> => {
+      await assertNoSymlinkPath(this.root, directory);
+      const entries = (await import('fs/promises')).readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      for (const entry of (await entries).sort((a, b) => a.name.localeCompare(b.name))) {
+        const key = relative ? relative + '/' + entry.name : entry.name;
+        const target = join(directory, entry.name);
+        const info = await lstat(target);
+        if (info.isSymbolicLink()) throw new ServiceUnavailableException('Symbolic links are not allowed in media inventory.');
+        if (info.isDirectory()) await walk(target, key);
+        else if (info.isFile() && key.startsWith(prefix) && (!continuationToken || key > continuationToken)) {
+          objects.push({ key, size: info.size });
+          if (objects.length > batch) return;
+        }
+        if (objects.length > batch) return;
+      }
+    };
+    await walk(this.root, '');
+    const hasMore = objects.length > batch;
+    const page = objects.slice(0, batch);
+    return { objects: page, ...(hasMore && page.length ? { nextToken: page[page.length - 1].key } : {}) };
   }
 
   async locate(storageKey: string, expectedSize?: number): Promise<string> {
@@ -219,6 +251,27 @@ export class S3MediaStorage extends MediaStorage {
     } catch { throw new ServiceUnavailableException('Remote media content is unavailable.'); }
   }
 
+  async listObjects(prefix = '', continuationToken?: string, limit = 100): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
+    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\\\') || prefix.includes('\\0')) {
+      throw new ServiceUnavailableException('Invalid media inventory prefix.');
+    }
+    const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    try {
+      const response = await this.client.send(new ListObjectsV2Command({
+        Bucket: this.bucket,
+        Prefix: prefix || undefined,
+        ContinuationToken: continuationToken,
+        MaxKeys: batch,
+      }));
+      const objects = (response.Contents ?? [])
+        .filter(item => typeof item.Key === 'string' && Number.isSafeInteger(item.Size) && Number(item.Size) >= 0)
+        .map(item => ({ key: String(item.Key), size: Number(item.Size) }));
+      return { objects, ...(response.IsTruncated && response.NextContinuationToken ? { nextToken: response.NextContinuationToken } : {}) };
+    } catch {
+      throw new ServiceUnavailableException('Remote media inventory is unavailable.');
+    }
+  }
+
   async locate(_storageKey: string, _expectedSize?: number, _provider?: string): Promise<string> {
     throw new ServiceUnavailableException('Remote objects do not have local filesystem paths.');
   }
@@ -240,4 +293,5 @@ export class RoutedMediaStorage extends MediaStorage {
   locate(key: string, size?: number, provider?: string) { return this.select(provider).locate(key,size); }
   read(key: string, provider?: string) { return this.select(provider).read(key); }
   openReadStream(key: string, size?: number, provider?: string) { return this.select(provider).openReadStream(key,size); }
+  listObjects(prefix?: string, continuationToken?: string, limit?: number) { return this.select().listObjects(prefix,continuationToken,limit); }
 }
