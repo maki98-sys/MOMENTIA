@@ -252,6 +252,20 @@ export class MediaProcessingService {
     });
   }
 
+  async listDeadLetterDeletions(moderatorId:string,limit=50) {
+    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+    if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
+    const batch=Math.min(Math.max(Number(limit)||50,1),100);
+    const result=await this.db.query(
+      `SELECT id,media_asset_id,attempts,max_attempts,last_error_code,dead_lettered_at,created_at,updated_at,
+         COUNT(*) OVER()::int AS total_count
+       FROM media_storage_deletions
+       WHERE dead_lettered_at IS NOT NULL
+       ORDER BY dead_lettered_at DESC,id DESC
+       LIMIT $1`,[batch]);
+    return result.rows;
+  }
+
   async claimDeletions(workerId:string,limit=50,ownerUserId?:string) {
     if(!/^[a-zA-Z0-9._:-]{3,100}$/.test(workerId)) throw new BadRequestException('Invalid worker id.');
     if(ownerUserId!==undefined&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(ownerUserId)) {
