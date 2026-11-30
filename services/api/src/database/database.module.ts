@@ -1,11 +1,13 @@
 import { Global, Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Pool } from 'pg';
+import { ObservabilityModule } from '../observability/observability.module';
 import { DATABASE_POOL } from './database.constants';
 import { DatabaseService } from './database.service';
 
 @Global()
 @Module({
+  imports: [ObservabilityModule],
   providers: [
     {
       provide: DATABASE_POOL,
