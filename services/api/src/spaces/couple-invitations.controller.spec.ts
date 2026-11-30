@@ -1,3 +1,4 @@
+jest.mock('../auth/oidc-bearer.guard',()=>({OidcBearerGuard:class OidcBearerGuardMock {}}));
 import { CoupleInvitationsController } from './couple-invitations.controller';
 import { CoupleInvitationsService } from './couple-invitations.service';
 
