@@ -265,7 +265,7 @@ export class NotificationsService {
       const updated = await this.db.query(
         `UPDATE notification_outbox SET status='delivered',provider_message_id=$2,
            delivered_at=now(),last_error_code=NULL,processing_started_at=NULL
-         WHERE id=$1 AND status='processing' AND attempts=$3 RETURNING id,status,delivered_at`,
+         WHERE id=$1 AND status='processing' AND attempts=$3 AND attempts=$3 RETURNING id,status,delivered_at`,
         [outboxId,result.providerMessageId?.slice(0,255) ?? null,attempt],
       );
       if (!updated.rowCount) throw new NotFoundException('Processing delivery not found.');
@@ -332,7 +332,7 @@ export class NotificationsService {
             `UPDATE notification_outbox
              SET status='cancelled',last_error_code=$2,processing_started_at=NULL
              WHERE id=$1 AND status='processing'`,
-            [item.id,state?.push_enabled===false?'PUSH_OPTED_OUT':state?.actor_blocked===true?'ACTOR_BLOCKED':'DEVICE_UNAVAILABLE'],
+            [item.id,state?.push_enabled===false?'PUSH_OPTED_OUT':state?.actor_blocked===true?'ACTOR_BLOCKED':'DEVICE_UNAVAILABLE',Number(item.attempts)],
           );
           continue;
         }
@@ -362,17 +362,21 @@ export class NotificationsService {
           const providerError = body.data?.details?.error || body.data?.message || 'EXPO_TICKET_ERROR';
           if (providerError === 'DeviceNotRegistered') {
             await this.db.transaction(async client => {
-              await client.query(
-                `UPDATE devices SET push_token_encrypted=NULL WHERE id=$1`,
-                [item.device_id],
+              const invalidated = await client.query(
+                `UPDATE devices SET push_token_encrypted=NULL
+                 WHERE id=$1 AND push_token_encrypted=$2 AND revoked_at IS NULL
+                 RETURNING id`,
+                [item.device_id,state.push_token_encrypted],
               );
-              await client.query(
-                `UPDATE notification_outbox
-                 SET status='cancelled',processing_started_at=NULL,last_error_code='DEVICE_NOT_REGISTERED'
-                 WHERE device_id=$1 AND channel='push'
-                   AND status IN ('pending','failed','processing')`,
-                [item.device_id],
-              );
+              if (invalidated.rowCount) {
+                await client.query(
+                  `UPDATE notification_outbox
+                   SET status='cancelled',processing_started_at=NULL,last_error_code='DEVICE_NOT_REGISTERED'
+                   WHERE device_id=$1 AND channel='push'
+                     AND status IN ('pending','failed','processing')`,
+                  [item.device_id],
+                );
+              }
             });
             continue;
           }
