@@ -265,7 +265,7 @@ export class NotificationsService {
       const updated = await this.db.query(
         `UPDATE notification_outbox SET status='delivered',provider_message_id=$2,
            delivered_at=now(),last_error_code=NULL,processing_started_at=NULL
-         WHERE id=$1 AND status='processing' AND attempts=$3 AND attempts=$3 RETURNING id,status,delivered_at`,
+         WHERE id=$1 AND status='processing' AND attempts=$3 RETURNING id,status,delivered_at`,
         [outboxId,result.providerMessageId?.slice(0,255) ?? null,attempt],
       );
       if (!updated.rowCount) throw new NotFoundException('Processing delivery not found.');
@@ -331,7 +331,7 @@ export class NotificationsService {
           await this.db.query(
             `UPDATE notification_outbox
              SET status='cancelled',last_error_code=$2,processing_started_at=NULL
-             WHERE id=$1 AND status='processing'`,
+             WHERE id=$1 AND status='processing' AND attempts=$3`,
             [item.id,state?.push_enabled===false?'PUSH_OPTED_OUT':state?.actor_blocked===true?'ACTOR_BLOCKED':'DEVICE_UNAVAILABLE',Number(item.attempts)],
           );
           continue;
