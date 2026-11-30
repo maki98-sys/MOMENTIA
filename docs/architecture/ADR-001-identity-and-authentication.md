@@ -1,6 +1,6 @@
 # ADR-001 — Identity and authentication strategy
 
-- **Status:** proposed; awaiting product-owner approval before implementation
+- **Status:** accepted — Firebase Authentication selected as the primary managed identity provider; sign-in methods remain a product configuration decision
 - **Date:** 2026-11-18
 - **Scope:** MOMENTIA mobile clients (iOS/Android), guest web, NestJS API
 - **Related schema:** `users`, `auth_identities`, `auth_sessions`, `devices`
@@ -19,7 +19,9 @@ There is no password hash column. The implementation must not silently add passw
 
 ## Options considered
 
-### A. Managed OpenID Connect (OIDC) identity provider — recommended
+### A. Managed OpenID Connect (OIDC) identity provider — selected: Firebase Authentication
+
+Firebase Authentication is the primary identity provider. Firebase-issued ID tokens are treated as OIDC-compatible signed identity assertions at the API boundary; the API pins the Firebase project issuer and audience and verifies Google signing keys. The provider remains behind the existing provider-neutral OIDC verifier so another provider can be added later.
 
 Use a standards-based OIDC provider for sign-in and identity proof. Mobile clients use Authorization Code Flow with PKCE. The API validates access tokens using issuer metadata/JWKS, audience, signature, expiry and allowed algorithms. MOMENTIA maps the stable provider + subject pair to `auth_identities` and creates/updates the canonical `users` record.
 
@@ -67,14 +69,19 @@ Build credential enrollment, secure password hashing, verification, reset, MFA, 
 - Secure token storage in iOS Keychain / Android Keystore; never SQLite.
 - Threat model and privacy review before launch.
 
-## Decision required
+## Decision
 
-Choose one path before implementation:
-- **A — Managed OIDC (recommended):** select the provider and supported sign-in methods.
-- **B — Self-hosted OIDC:** identify the operator and hosting responsibility.
-- **C — First-party credentials:** explicitly approve the additional credential schema and security scope.
+- Primary provider: Firebase Authentication.
+- API verification configuration: `FIREBASE_PROJECT_ID`; expected issuer is `https://securetoken.google.com/<project-id>`, expected audience is the exact Firebase project ID, and signing keys are fetched from Google's Secure Token JWKS endpoint.
+- Mobile clients obtain Firebase ID tokens through the Firebase client SDK and exchange them with the existing MOMENTIA API session endpoint. Firebase refresh tokens remain owned by Firebase; MOMENTIA refresh tokens remain separate and are stored securely by the mobile app.
+- Generic OIDC configuration remains supported as an alternative, but must not be configured together with `FIREBASE_PROJECT_ID`.
+- Supported sign-in methods, Firebase project creation, platform app registration and production credentials are still to be configured. No production project ID or credentials are assumed.
+- Firebase's no-cost tier is sufficient for initial development subject to current quotas and enabled features; paid usage is not authorized or required by this decision.
 
-Until approved, the API will not expose login, registration, refresh, account-linking or private product routes. Work may continue on provider-neutral contracts, infrastructure and tests without accepting unverified identities.
+## Deferred alternatives
+
+- Self-hosted OIDC remains possible if an operator and hosting responsibility are explicitly approved.
+- First-party credentials are not approved; do not add password storage to MOMENTIA.
 
 ## Acceptance criteria
 

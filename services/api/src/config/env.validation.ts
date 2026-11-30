@@ -65,10 +65,15 @@ export const environmentSchema = Joi.object({
     otherwise: Joi.string().base64().custom((value, helpers) => Buffer.from(value, 'base64').length === 32 ? value : helpers.error('any.invalid')),
   }),
   AUDIO_REDIS_URL: Joi.string().uri({ scheme: ['redis', 'rediss'] }),
+  FIREBASE_PROJECT_ID: Joi.string().pattern(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/),
   OIDC_ISSUER: Joi.string().uri({ scheme: ['https'] }),
   OIDC_AUDIENCE: Joi.string().min(1),
   OIDC_JWKS_URI: Joi.string().uri({ scheme: ['https'] }),
   MOMENTIA_SESSION_SECRET: Joi.string().min(32).required(),
 }).and('OIDC_ISSUER', 'OIDC_AUDIENCE', 'OIDC_JWKS_URI')
+  .nand('FIREBASE_PROJECT_ID', 'OIDC_ISSUER')
   .and('MEDIA_S3_ACCESS_KEY_ID', 'MEDIA_S3_SECRET_ACCESS_KEY')
-  .messages({ 'object.and': 'OIDC_ISSUER, OIDC_AUDIENCE and OIDC_JWKS_URI must be configured together.' });
+  .messages({
+    'object.and': 'OIDC_ISSUER, OIDC_AUDIENCE and OIDC_JWKS_URI must be configured together.',
+    'object.nand': 'Configure either FIREBASE_PROJECT_ID or the generic OIDC settings, not both.',
+  });

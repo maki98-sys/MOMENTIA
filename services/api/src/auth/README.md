@@ -2,6 +2,7 @@
 
 ## Implemented
 
+- Firebase Authentication ID-token verification configuration: when `FIREBASE_PROJECT_ID` is set, the verifier pins issuer `https://securetoken.google.com/<project-id>`, audience `<project-id>` and Google's Secure Token JWKS endpoint. Generic OIDC settings remain supported as an alternative and cannot be mixed with Firebase configuration.
 - Provider-neutral OIDC JWT access-token verification using remote JWKS.
 - Required issuer, audience, expiry and identity claims; RS256/ES256 algorithm allowlist and bounded clock tolerance.
 - Configuration validation for issuer, audience and JWKS URI; local development can start without an identity provider, but protected requests fail closed with service-unavailable.
@@ -33,7 +34,7 @@ These endpoints revoke MOMENTIA sessions and device records. They do not revoke 
 
 ## Not implemented yet
 
-- Provider tenant/application registration, production credentials and provider-specific Android/iOS Authorization Code + PKCE client integration.
+- Firebase project creation, Android/iOS app registration, Firebase client SDK integration in Expo, login UI and Firebase sign-out/re-authentication flows.
 - Provider callback/deep-link validation and end-to-end tests against a real provider and production tenant.
 - Account recovery and support-assisted identity recovery.
 - Web Push provider integration and delivery receipts.
@@ -41,12 +42,12 @@ These endpoints revoke MOMENTIA sessions and device records. They do not revoke 
 
 ## Integration sequence
 
-1. Approve a concrete managed OIDC provider and supported login methods.
-2. Register native Android/iOS clients and API audience; configure exact issuer, audience and JWKS URL in each environment.
-3. Verify the provider's access-token format and claims. Do not assume ID tokens are API access tokens.
-4. Implement provider-specific PKCE client integration and callback validation.
-5. Integrate device registration using a stable installation UUID, MOMENTIA session issuance, refresh rotation and logout.
-6. Complete account recovery, provider logout and production security review.
+1. Create the Firebase project and register the Android and iOS app identifiers; record the exact project ID and public app configuration.
+2. Enable only the approved sign-in methods in Firebase Authentication.
+3. Set `FIREBASE_PROJECT_ID` in each API environment. Do not set generic `OIDC_*` variables at the same time.
+4. Integrate the Firebase client SDK in Expo and obtain a Firebase ID token after sign-in. Send that token to `POST /auth/sessions` as a Bearer token to create the independent MOMENTIA session.
+5. Store the MOMENTIA access and refresh tokens in platform secure storage; refresh through `/auth/sessions/refresh`. Keep Firebase credentials and MOMENTIA session credentials separate.
+6. Integrate device registration, push-token lifecycle and logout/revocation; complete provider sign-out and security review.
 7. Complete the resource authorization matrix and cross-account/cross-space regression tests before launch.
 
 ## Operational requirements

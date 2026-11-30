@@ -21,6 +21,10 @@ Aplicación nativa Android/iOS basada en Expo, React Native y TypeScript.
 - SQLite local con tablas iniciales para operaciones pendientes y entidades cacheadas.
 - Pantalla de arranque con comprobación de API y base local.
 
+## Autenticación
+
+Firebase Authentication fue seleccionado como proveedor principal. La verificación de tokens Firebase ya puede configurarse en la API mediante `FIREBASE_PROJECT_ID`, pero el cliente móvil aún no incorpora el SDK ni la pantalla de inicio de sesión. Para habilitar el flujo real será necesario crear el proyecto Firebase y registrar las aplicaciones Android/iOS; no se deben inventar ni subir credenciales de producción.
+
 ## Aún pendiente
 
-Autenticación UI/OIDC completa y conexión del adaptador push al flujo real de inicio/cierre de sesión, navegación por experiencias, cámara y flujo de carga, cola de sincronización/reintentos, conflictos, presentación de notificaciones, audio nativo, pruebas móviles y builds firmadas. El registro push queda implementado como módulo reutilizable, pero no se activa automáticamente hasta que exista el flujo de autenticación UI. La tabla local no implica que la sincronización offline esté implementada todavía.
+Autenticación UI/Firebase completa y conexión del adaptador push al flujo real de inicio/cierre de sesión, navegación por experiencias, cámara y flujo de carga, cola de sincronización/reintentos, conflictos, presentación de notificaciones, audio nativo, pruebas móviles y builds firmadas. El registro push queda implementado como módulo reutilizable, pero no se activa automáticamente hasta que exista el flujo de autenticación UI. La tabla local no implica que la sincronización offline esté implementada todavía.
