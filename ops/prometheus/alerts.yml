@@ -11,14 +11,9 @@ groups:
         annotations:
           summary: "Momentia API scrape target is unavailable"
           description: "Prometheus cannot scrape the Momentia API target for at least 2 minutes."
-
       - alert: MomentiaApiHigh5xxRate
         expr: |
-          (
-            sum(rate(momentia_http_requests_total{job="momentia-api",status_code=~"5.."}[5m]))
-            /
-            clamp_min(sum(rate(momentia_http_requests_total{job="momentia-api"}[5m])), 0.001)
-          ) > 0.05
+          (sum(rate(momentia_http_requests_total{job="momentia-api",status_code=~"5.."}[5m])) / clamp_min(sum(rate(momentia_http_requests_total{job="momentia-api"}[5m])), 0.001)) > 0.05
         for: 5m
         labels:
           severity: warning
@@ -26,15 +21,9 @@ groups:
         annotations:
           summary: "Momentia API 5xx rate is above 5%"
           description: "More than 5% of completed API requests returned 5xx responses over the recent window."
-
       - alert: MomentiaApiHighP95Latency
         expr: |
-          histogram_quantile(
-            0.95,
-            sum by (le) (
-              rate(momentia_http_request_duration_seconds_bucket{job="momentia-api"}[10m])
-            )
-          ) > 1.5
+          histogram_quantile(0.95, sum by (le) (rate(momentia_http_request_duration_seconds_bucket{job="momentia-api"}[10m]))) > 1.5
         for: 10m
         labels:
           severity: warning
@@ -42,3 +31,22 @@ groups:
         annotations:
           summary: "Momentia API p95 latency is above 1.5 seconds"
           description: "The aggregate API request p95 latency has remained above 1.5 seconds for 10 minutes."
+      - alert: MomentiaDatabaseOperationErrors
+        expr: |
+          (sum(rate(momentia_database_operations_total{job="momentia-api",outcome="error"}[5m])) / clamp_min(sum(rate(momentia_database_operations_total{job="momentia-api"}[5m])), 0.001)) > 0.02
+        for: 5m
+        labels:
+          severity: warning
+          service: momentia-api
+        annotations:
+          summary: "Momentia PostgreSQL operation errors are elevated"
+          description: "More than 2% of measured PostgreSQL operations have failed over the recent window."
+      - alert: MomentiaRedisLifecycleErrors
+        expr: sum by (operation) (increase(momentia_redis_lifecycle_operations_total{job="momentia-api",outcome="error"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: momentia-api
+        annotations:
+          summary: "Momentia Redis adapter lifecycle operation failed"
+          description: "A Redis publisher/subscriber connection, adapter setup, or graceful disconnect operation failed."
