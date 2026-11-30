@@ -91,7 +91,7 @@ export class CoupleInvitationsService {
          WHERE p.id=COALESCE(s.plan_id,(SELECT id FROM subscription_plans WHERE code='free'))`,
         [inviterId]);
       if(!plan.rowCount) throw new BadRequestException('The inviter plan could not be resolved.');
-      if(plan.rows[0].features?.couples===false) throw new BadRequestException('Couple spaces are not included in the inviter plan.');
+      if(plan.rows[0].features?.couple_journal===false) throw new BadRequestException('Couple spaces are not included in the inviter plan.');
       const count=await client.query(`SELECT count(*)::int total FROM spaces WHERE owner_id=$1 AND status IN ('active','archived')`,[inviterId]);
       if(Number(count.rows[0].total)>=Number(plan.rows[0].max_spaces)) throw new BadRequestException('The inviter has reached the space limit.');
       const created=await client.query(
@@ -114,6 +114,7 @@ export class CoupleInvitationsService {
   }
 
   async cancel(userId:string, invitationId:string) {
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(invitationId)) throw new BadRequestException('Invitation ID must be a UUID.');
     const result=await this.db.query(
       `UPDATE couple_invitations SET status='cancelled',responded_at=now()
        WHERE id=$1 AND inviter_id=$2 AND status='pending' RETURNING id,status`,
