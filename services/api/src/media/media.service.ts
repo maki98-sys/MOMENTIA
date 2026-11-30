@@ -662,7 +662,20 @@ export class MediaService {
     const variants=await this.db.query(
       `SELECT variant_type,mime_type,size_bytes,width,height,created_at
        FROM media_variants WHERE media_asset_id=$1 ORDER BY variant_type`,[assetId]);
-    return {...asset,variants:variants.rows};
+    return {
+      id:asset.id,
+      status:asset.status,
+      owner_id:asset.owner_id,
+      mime_type_detected:asset.mime_type_detected,
+      original_filename:asset.original_filename,
+      size_bytes:asset.size_bytes,
+      width:asset.width,
+      height:asset.height,
+      created_at:asset.created_at,
+      processing_completed_at:asset.processing_completed_at,
+      moderation_scan_status:asset.moderation_scan_status,
+      variants:variants.rows,
+    };
   }
 
   async deleteAsset(userId:string,assetId:string) {
