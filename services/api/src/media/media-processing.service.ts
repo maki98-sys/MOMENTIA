@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
 const MAX_MEDIA_VARIANT_PIXELS = 40_000_000;
@@ -250,6 +250,20 @@ export class MediaProcessingService {
       );
       return {released:(result.rowCount??0)+(deletions.rowCount??0)};
     });
+  }
+
+  async listDeadLetterDeletions(moderatorId:string,limit=50) {
+    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
+    if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
+    const batch=Math.min(Math.max(Number(limit)||50,1),100);
+    const result=await this.db.query(
+      `SELECT id,media_asset_id,attempts,max_attempts,last_error_code,dead_lettered_at,created_at,
+         COUNT(*) OVER()::int AS total_count
+       FROM media_storage_deletions
+       WHERE dead_lettered_at IS NOT NULL
+       ORDER BY dead_lettered_at DESC,id DESC
+       LIMIT $1`,[batch]);
+    return result.rows;
   }
 
   async claimDeletions(workerId:string,limit=50,ownerUserId?:string) {

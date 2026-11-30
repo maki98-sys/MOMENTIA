@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 import { MediaProcessingService } from './media-processing.service';
 
@@ -6,6 +6,7 @@ describe('MediaProcessingService',()=>{
   const query=jest.fn();
   const transaction=jest.fn();
   const service=new MediaProcessingService({query,transaction} as unknown as DatabaseService);
+  const previousModerators=process.env.MOMENTIA_MODERATOR_USER_IDS;
   const worker='media-worker-01';
   const jobId='11111111-1111-4111-8111-111111111111';
   const assetId='22222222-2222-4222-8222-222222222222';
@@ -16,6 +17,7 @@ describe('MediaProcessingService',()=>{
   };
 
   beforeEach(()=>{query.mockReset();transaction.mockReset();});
+  afterAll(()=>{if(previousModerators===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS; else process.env.MOMENTIA_MODERATOR_USER_IDS=previousModerators;});
 
   it('rejects invalid worker identifiers before claiming jobs',async()=>{
     await expect(service.claim('x')).rejects.toBeInstanceOf(BadRequestException);
@@ -257,4 +259,21 @@ describe('MediaProcessingService',()=>{
     await expect(service.completeDeletion(worker,deletionId,{attempts:1,success:true}))
       .rejects.toBeInstanceOf(NotFoundException);
   });
+  it('lists dead-letter deletion metadata for moderators without exposing storage identifiers',async()=>{
+    const rows=[{id:deletionId,media_asset_id:assetId,attempts:5,max_attempts:5,last_error_code:'RETRY_EXHAUSTED:S3_UNAVAILABLE',dead_lettered_at:'2026-11-30T00:00:00.000Z',created_at:'2026-11-29T00:00:00.000Z',total_count:1}];
+    query.mockResolvedValueOnce({rows,rowCount:1});
+    process.env.MOMENTIA_MODERATOR_USER_IDS='moderator-1';
+    await expect(service.listDeadLetterDeletions('moderator-1',500)).resolves.toEqual(rows);
+    expect(query.mock.calls[0][0]).toContain('dead_lettered_at IS NOT NULL');
+    expect(query.mock.calls[0][0]).not.toContain('storage_key');
+    expect(query.mock.calls[0][0]).not.toContain('storage_provider');
+    expect(query.mock.calls[0][1]).toEqual([100]);
+  });
+
+  it('denies dead-letter deletion visibility to non-moderators',async()=>{
+    process.env.MOMENTIA_MODERATOR_USER_IDS='moderator-1';
+    await expect(service.listDeadLetterDeletions('ordinary-user')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
 });
