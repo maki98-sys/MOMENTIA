@@ -21,14 +21,17 @@ describe('EventInvitationsService',()=>{
    .mockResolvedValueOnce({rowCount:0,rows:[]})
    .mockResolvedValueOnce({rowCount:0,rows:[]})
    .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
    .mockResolvedValueOnce({rowCount:1,rows:[{id:'inv1',status:'pending'}]})
    .mockResolvedValueOnce({rowCount:1,rows:[]});
   useTx(q);
   await expect(service.create('u1','s1',{inviteeUserId:'123e4567-e89b-42d3-a456-426614174000'})).resolves.toMatchObject({status:'pending'});
   expect(q.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
   expect(q.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
-  expect(q.mock.calls[5][0]).toContain('INSERT INTO event_invitations');
-  expect(q.mock.calls[6][0]).toContain('event.invitation_created');
+  expect(q.mock.calls[7][0]).toContain('INSERT INTO event_invitations');
+  expect(q.mock.calls[8][0]).toContain('event.invitation_created');
  });
  it('rejects an already active member or banned user',async()=>{
   const active=jest.fn()
