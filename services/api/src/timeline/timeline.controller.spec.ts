@@ -11,13 +11,15 @@ import { TimelineController } from './timeline.controller';
 describe('TimelineController', () => {
   const list = jest.fn();
   const add = jest.fn();
-  const service = { list, add } as unknown as TimelineService;
+  const remove = jest.fn();
+  const service = { list, add, remove } as unknown as TimelineService;
   const controller = new TimelineController(service);
   const request = { userId: '11111111-1111-4111-8111-111111111111' } as Request & AuthenticatedRequest;
 
   beforeEach(() => {
     list.mockReset();
     add.mockReset();
+    remove.mockReset();
   });
 
   it('lists timeline entries in the authenticated user and requested space scope', () => {
@@ -41,6 +43,12 @@ describe('TimelineController', () => {
   it.each([undefined, '0', 'invalid'])('uses the default page size for limit %s', (limit) => {
     controller.list(request, 'space-1', undefined, limit);
     expect(list).toHaveBeenCalledWith(request.userId, 'space-1', undefined, 30, undefined);
+  });
+
+  it('removes a timeline entry using the authenticated user scope', () => {
+    remove.mockReturnValueOnce({removed:true});
+    expect(controller.remove(request,'space-1','entry-1')).toEqual({removed:true});
+    expect(remove).toHaveBeenCalledWith(request.userId,'space-1','entry-1');
   });
 
   it('adds an entry using only the authenticated user scope and supplied body', () => {
