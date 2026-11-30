@@ -82,6 +82,21 @@ export class ModerationService {
     ]));
   }
 
+  async listAuditEvents(userId:string,limit=50,reportId?:string) {
+    this.assertModerator(userId);
+    if(reportId!==undefined&&!UUID.test(reportId)) throw new BadRequestException('reportId must be a UUID.');
+    const size=Math.min(Math.max(Number(limit)||50,1),100);
+    const result=await this.db.query(
+      `SELECT id,moderator_id,report_id,target_type,decision,action,created_at
+       FROM moderation_audit_events
+       WHERE ($1::uuid IS NULL OR report_id=$1)
+       ORDER BY created_at DESC,id DESC
+       LIMIT $2`,
+      [reportId??null,size],
+    );
+    return {items:result.rows};
+  }
+
   private assertModerator(userId:string) {
     if(!this.isModerator(userId)) throw new ForbiddenException('Platform moderator permission is required.');
   }
