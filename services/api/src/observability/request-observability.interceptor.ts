@@ -2,10 +2,13 @@ import { Injectable, Logger, type CallHandler, type ExecutionContext, type NestI
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { finalize, type Observable } from 'rxjs';
+import { MetricsService } from './metrics.service';
 
 @Injectable()
 export class RequestObservabilityInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HttpRequest');
+
+  constructor(private readonly metrics: MetricsService) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const http = context.switchToHttp();
@@ -21,14 +24,16 @@ export class RequestObservabilityInterceptor implements NestInterceptor {
         const routePath = request.route?.path;
         const route = typeof routePath === 'string'
           ? `${request.baseUrl ?? ''}${routePath}`
-          : request.path;
+          : 'unmatched';
+        const durationMs = Math.max(0, Date.now() - startedAt);
+        this.metrics.recordHttpRequest(request.method, route, response.statusCode, durationMs);
         this.logger.log(JSON.stringify({
           event: 'http.request.completed',
           requestId,
           method: request.method,
           route,
           statusCode: response.statusCode,
-          durationMs: Math.max(0, Date.now() - startedAt),
+          durationMs,
         }));
       }),
     );
