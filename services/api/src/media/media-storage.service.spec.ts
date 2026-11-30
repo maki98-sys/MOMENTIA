@@ -1,7 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'fs/promises';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { LocalMediaStorage, RoutedMediaStorage, S3MediaStorage } from './media-storage.service';
@@ -35,6 +35,26 @@ describe('LocalMediaStorage symlink path hardening', () => {
     expect(Buffer.concat(chunks)).toEqual(payload);
     await storage.remove('users/u1/photo.bin');
     await expect(readFile(join(root, 'users/u1/photo.bin'))).rejects.toBeDefined();
+  });
+
+  it('does not create a missing storage root while listing inventory', async () => {
+    const missingRoot = join(root, 'not-created-by-inventory');
+    process.env.MEDIA_STORAGE_DIR = missingRoot;
+    const missingStorage = new LocalMediaStorage();
+    await expect(missingStorage.listObjects()).resolves.toEqual({ objects: [] });
+    await expect(readdir(missingRoot)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('lists local objects in bounded key order and resumes after the last key', async () => {
+    await storage.put('users/u1/b.bin', Buffer.from('bb'));
+    await storage.put('users/u1/a.bin', Buffer.from('a'));
+    await storage.put('users/u2/c.bin', Buffer.from('ccc'));
+    const first = await storage.listObjects('users/u1/', undefined, 1);
+    expect(first.objects).toEqual([{ key: 'users/u1/a.bin', size: 1 }]);
+    expect(first.nextToken).toBe('users/u1/a.bin');
+    const second = await storage.listObjects('users/u1/', first.nextToken, 1);
+    expect(second.objects).toEqual([{ key: 'users/u1/b.bin', size: 2 }]);
+    expect(second.nextToken).toBeUndefined();
   });
 
   it('streams a staged file into local storage without constructing a media Buffer', async () => {
@@ -257,6 +277,22 @@ describe('S3MediaStorage read and delete contract', () => {
     sendSpy.mockRestore();
     if (originalBucket === undefined) delete process.env.MEDIA_S3_BUCKET;
     else process.env.MEDIA_S3_BUCKET = originalBucket;
+  });
+
+  it('lists S3 objects with a bounded page and opaque continuation token', async () => {
+    sendSpy.mockResolvedValueOnce({
+      Contents: [{ Key: 'users/u1/a.bin', Size: 12 }, { Key: 'users/u1/b.bin', Size: 24 }],
+      IsTruncated: true,
+      NextContinuationToken: 'opaque-next-page-token',
+    } as never);
+    const storage = new S3MediaStorage();
+    await expect(storage.listObjects('users/u1/', undefined, 2)).resolves.toEqual({
+      objects: [{ key: 'users/u1/a.bin', size: 12 }, { key: 'users/u1/b.bin', size: 24 }],
+      nextToken: 'opaque-next-page-token',
+    });
+    const command = sendSpy.mock.calls[0][0] as ListObjectsV2Command;
+    expect(command.input.Prefix).toBe('users/u1/');
+    expect(command.input.MaxKeys).toBe(2);
   });
 
   it('reads the complete object body from S3', async () => {
