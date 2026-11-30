@@ -131,6 +131,16 @@ describe('MediaProcessingService',()=>{
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects duplicate variant types so quota reservation matches the rows that will persist',async()=>{
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing',owner_id:'owner-1'}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[variant,{...variant,storageKey:variant.storageKey+'-duplicate'}]}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+  });
+
   it('persists validated variants and schedules finalization',async()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
