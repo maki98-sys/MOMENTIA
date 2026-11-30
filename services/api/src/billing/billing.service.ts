@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
 @Injectable()
@@ -142,6 +142,40 @@ export class BillingService {
       status: row.status,
       subscription_count: String(row.subscription_count),
     }));
+  }
+
+  async listOperationsDeadLetter(moderatorId: string, limit = 50) {
+    this.assertModerator(moderatorId);
+    const size = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const result = await this.db.query(
+      `SELECT id,provider,provider_event_id,event_type,processing_error,
+              attempts,received_at,updated_at
+       FROM billing_webhook_events
+       WHERE processing_status='dead_letter'
+       ORDER BY updated_at DESC,id DESC
+       LIMIT $1`,
+      [size],
+    );
+    return { items: result.rows };
+  }
+
+  async retryOperationsDeadLetter(moderatorId: string, eventId: string) {
+    this.assertModerator(moderatorId);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)) {
+      throw new BadRequestException('eventId must be a UUID.');
+    }
+    const result = await this.db.query(
+      `UPDATE billing_webhook_events
+       SET processing_status='received',attempts=0,processing_error=NULL,
+           processing_started_at=NULL,next_attempt_at=now(),updated_at=now()
+       WHERE id=$1 AND processing_status='dead_letter'
+       RETURNING id,provider,provider_event_id,event_type,processing_status`,
+      [eventId],
+    );
+    if (!result.rowCount) {
+      throw new NotFoundException('Dead-letter event not found or not retryable.');
+    }
+    return { retried: true, event: result.rows[0] };
   }
 
   async getOperationsSummary(moderatorId:string) {

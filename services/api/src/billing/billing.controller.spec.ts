@@ -5,11 +5,11 @@ jest.mock('../auth/oidc-bearer.guard',()=>({OidcBearerGuard:class OidcBearerGuar
 import { BillingController } from './billing.controller';
 
 describe('BillingController',()=>{
- const listPlans=jest.fn(),getEntitlements=jest.fn(),listMySubscriptions=jest.fn(),listOperationsPlans=jest.fn(),getSubscriptionBreakdown=jest.fn();
+ const listPlans=jest.fn(),getEntitlements=jest.fn(),listMySubscriptions=jest.fn(),listOperationsPlans=jest.fn(),getSubscriptionBreakdown=jest.fn(),listOperationsDeadLetter=jest.fn(),retryOperationsDeadLetter=jest.fn();
  const service={listPlans,getEntitlements,listMySubscriptions,listOperationsPlans,getSubscriptionBreakdown} as unknown as BillingService;
  const controller=new BillingController(service);
  const req={userId:'subscriber-1'} as Request&AuthenticatedRequest;
- beforeEach(()=>{for(const fn of [listPlans,getEntitlements,listMySubscriptions,listOperationsPlans,getSubscriptionBreakdown])fn.mockReset();});
+ beforeEach(()=>{for(const fn of [listPlans,getEntitlements,listMySubscriptions,listOperationsPlans,getSubscriptionBreakdown,listOperationsDeadLetter,retryOperationsDeadLetter])fn.mockReset();});
  it('returns public plans from the billing service',()=>{
   listPlans.mockReturnValueOnce([{code:'free'}]);
   expect(controller.listPlans()).toEqual([{code:'free'}]);
@@ -45,6 +45,28 @@ describe('BillingController',()=>{
   const request={} as Request&AuthenticatedRequest;
   expect(()=>controller.listOperationsPlans(request)).toThrow('Authenticated moderator identity is required.');
   expect(listOperationsPlans).not.toHaveBeenCalled();
+ });
+
+
+ it('lists billing dead-letter metadata through moderator identity',()=>{
+  const billing={...service,listOperationsDeadLetter} as unknown as BillingService;
+  const ops=new BillingController(billing);
+  listOperationsDeadLetter.mockReturnValueOnce({items:[{id:'event-1'}]});
+  expect(ops.listOperationsDeadLetter(req,'20')).toEqual({items:[{id:'event-1'}]});
+  expect(listOperationsDeadLetter).toHaveBeenCalledWith('subscriber-1',20);
+ });
+ it('rejects invalid dead-letter limits before service invocation',()=>{
+  const billing={...service,listOperationsDeadLetter} as unknown as BillingService;
+  const ops=new BillingController(billing);
+  expect(()=>ops.listOperationsDeadLetter(req,'999')).toThrow('limit must be between 1 and 100.');
+  expect(listOperationsDeadLetter).not.toHaveBeenCalled();
+ });
+ it('retries a dead-letter event using authenticated moderator identity',()=>{
+  const billing={...service,retryOperationsDeadLetter} as unknown as BillingService;
+  const ops=new BillingController(billing);
+  retryOperationsDeadLetter.mockReturnValueOnce({retried:true});
+  expect(ops.retryOperationsDeadLetter(req,'event-uuid')).toEqual({retried:true});
+  expect(retryOperationsDeadLetter).toHaveBeenCalledWith('subscriber-1','event-uuid');
  });
 
 });
