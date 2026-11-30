@@ -52,6 +52,24 @@ export class TimelineService {
              (media_block.blocker_id=$1 AND media_block.blocked_id=m.owner_id)
              OR (media_block.blocker_id=m.owner_id AND media_block.blocked_id=$1))
          ))
+         AND (
+           sm.role IN ('owner','admin','moderator')
+           OR NOT EXISTS (
+             SELECT 1 FROM space_album_items private_item
+             JOIN space_albums private_album ON private_album.id=private_item.album_id
+             WHERE private_album.space_id=t.space_id
+               AND private_album.visibility='admins'
+               AND private_item.media_asset_id=t.media_asset_id
+           )
+           OR EXISTS (
+             SELECT 1 FROM space_album_items shared_item
+             JOIN space_albums shared_album ON shared_album.id=shared_item.album_id
+             WHERE shared_album.space_id=t.space_id
+               AND shared_album.visibility='members'
+               AND shared_item.media_asset_id=t.media_asset_id
+               AND shared_item.status='active'
+           )
+         )
        ORDER BY t.occurred_at DESC,t.id DESC LIMIT $5`,
       [userId,spaceId,cursor??null,cursorId??null,n]);
     if(!r.rowCount) {
