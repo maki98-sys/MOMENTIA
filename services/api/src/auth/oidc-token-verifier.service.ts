@@ -10,9 +10,16 @@ export class OidcTokenVerifier {
   private readonly jwks?: ReturnType<typeof createRemoteJWKSet>;
 
   constructor(config: ConfigService) {
-    this.issuer = config.get<string>('OIDC_ISSUER') ?? '';
-    this.audience = config.get<string>('OIDC_AUDIENCE') ?? '';
-    const jwksUri = config.get<string>('OIDC_JWKS_URI');
+    const firebaseProjectId = config.get<string>('FIREBASE_PROJECT_ID') ?? '';
+    this.issuer = firebaseProjectId
+      ? `https://securetoken.google.com/${firebaseProjectId}`
+      : config.get<string>('OIDC_ISSUER') ?? '';
+    this.audience = firebaseProjectId
+      ? firebaseProjectId
+      : config.get<string>('OIDC_AUDIENCE') ?? '';
+    const jwksUri = firebaseProjectId
+      ? 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
+      : config.get<string>('OIDC_JWKS_URI');
     if (!this.issuer || !this.audience || !jwksUri) return;
     this.jwks = createRemoteJWKSet(new URL(jwksUri), {
       timeoutDuration: 5_000,
