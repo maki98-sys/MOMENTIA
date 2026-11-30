@@ -5,7 +5,7 @@ Este documento define cómo operar los procesos internos que ya expone la API. *
 ## Requisitos antes de activar workers
 
 - Ejecutar la API con HTTPS en producción.
-- Configurar cada secreto como valor aleatorio independiente de al menos 32 caracteres. No reutilizar tokens entre workers.
+- Configurar cada secreto como valor aleatorio independiente de al menos 32 caracteres por frontera de autorización. El diseño actual comparte `NOTIFICATION_WORKER_TOKEN` entre recordatorios, push dispatch y recuperación; `EVENTS_WORKER_TOKEN` y `AUDIO_WORKER_TOKEN` son fronteras separadas. No reutilizar secretos entre esas fronteras.
 - Inyectar secretos desde el gestor de secretos del entorno; nunca guardarlos en el repositorio, en la app móvil ni en URLs.
 - Enviar el secreto mediante el header `x-worker-token`.
 - Restringir el acceso de red a las rutas `/internal/*` cuando la plataforma lo permita.
@@ -29,7 +29,8 @@ Todas las rutas anteriores están bajo el prefijo global de API configurado por 
 | Proceso | Variable |
 |---|---|
 | Push dispatch y recuperación | `NOTIFICATION_WORKER_TOKEN` |
-| Recordatorios y archivo de eventos | `NOTIFICATION_WORKER_TOKEN` para recordatorios; `EVENTS_WORKER_TOKEN` para archivo |
+| Recordatorios de eventos | `NOTIFICATION_WORKER_TOKEN` (compartido con push por diseño actual) |
+| Archivo de eventos | `EVENTS_WORKER_TOKEN` |
 | Limpieza de presencia Audio | `AUDIO_WORKER_TOKEN` |
 | Broadcast Audio multi-instancia | `AUDIO_REDIS_URL` (conexión, no token HTTP) |
 
@@ -67,7 +68,7 @@ El prefijo `/api/v1` del ejemplo debe cotejarse con la configuración efectiva d
 
 ## Límites actuales conocidos
 
-- La app móvil todavía no registra tokens push ni muestra un centro de notificaciones conectado a estas APIs.
+- La app móvil ya dispone de un adaptador de registro/rotación/revocación de tokens push; falta conectarlo al flujo real de autenticación y cierre de sesión y construir la experiencia/centro de notificaciones.
 - La app móvil Audio todavía no integra reproducción, heartbeat ni reconexión; la API/gateway no equivalen a una experiencia móvil terminada.
 - La programación real de estos endpoints depende del despliegue y sigue pendiente de configurar y probar en el entorno elegido.
 - Las frecuencias son valores iniciales recomendados; validar el comportamiento con pruebas de carga, métricas y eventos reales antes de producción.
