@@ -826,4 +826,56 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     expect(persisted.rows[0]).toEqual({ status: 'completed', attempts: 2, locked_by: null });
   });
 
+
+  it('retries a transient storage deletion failure and completes on the next attempt', async () => {
+    await seedUpload();
+    const storageKey = `pending/${userId}/transient-delete-failure`;
+    await pool.query(
+      `INSERT INTO media_storage_deletions(
+         media_asset_id,storage_key,storage_provider,attempts,max_attempts,status
+       ) VALUES($1,$2,'local',0,12,'pending')`,
+      [assetId, storageKey],
+    );
+
+    const workerId = 'media-delete-recovery-worker';
+    const [firstAttempt] = await processing.claimDeletions(workerId, 1);
+    expect(firstAttempt).toMatchObject({ storage_key: storageKey, attempts: 1 });
+
+    await expect(processing.completeDeletion(workerId, String(firstAttempt.id), {
+      attempts: Number(firstAttempt.attempts),
+      success: false,
+      errorCode: 'STORAGE_UNAVAILABLE',
+    })).resolves.toMatchObject({ status: 'failed', dead_lettered_at: null });
+
+    let persisted = await pool.query(
+      'SELECT status,attempts,last_error_code,available_at FROM media_storage_deletions WHERE id=$1',
+      [firstAttempt.id],
+    );
+    expect(persisted.rows[0].status).toBe('failed');
+    expect(persisted.rows[0].attempts).toBe(1);
+    expect(persisted.rows[0].last_error_code).toBe('STORAGE_UNAVAILABLE');
+    expect(new Date(persisted.rows[0].available_at).getTime()).toBeGreaterThan(Date.now());
+
+    await pool.query('UPDATE media_storage_deletions SET available_at=now() WHERE id=$1', [firstAttempt.id]);
+    const [secondAttempt] = await processing.claimDeletions(workerId, 1);
+    expect(secondAttempt).toMatchObject({ id: firstAttempt.id, attempts: 2 });
+
+    await expect(processing.completeDeletion(workerId, String(secondAttempt.id), {
+      attempts: Number(secondAttempt.attempts),
+      success: true,
+    })).resolves.toMatchObject({ status: 'completed' });
+
+    persisted = await pool.query(
+      'SELECT status,attempts,last_error_code,dead_lettered_at,locked_by FROM media_storage_deletions WHERE id=$1',
+      [firstAttempt.id],
+    );
+    expect(persisted.rows[0]).toEqual({
+      status: 'completed',
+      attempts: 2,
+      last_error_code: null,
+      dead_lettered_at: null,
+      locked_by: null,
+    });
+  });
+
 });
