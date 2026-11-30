@@ -68,7 +68,7 @@ describe('Couple invitation consent flow (PostgreSQL)', () => {
 
     const memberships = await pool.query(
       `SELECT user_id,role,state FROM space_memberships
-       WHERE space_id=$1 ORDER BY role`,
+       WHERE space_id=$1 ORDER BY CASE role WHEN 'owner' THEN 0 ELSE 1 END`,
       [accepted.id],
     );
     expect(memberships.rows).toEqual([
