@@ -30,6 +30,12 @@ export class BillingController {
     return this.billing.listOperationsPlans(request.userId);
   }
 
+  @Get('ops/billing/subscription-breakdown')
+  getSubscriptionBreakdown(@Req() request: Request & AuthenticatedRequest) {
+    if (!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
+    return this.billing.getSubscriptionBreakdown(request.userId);
+  }
+
   @Get('ops/billing/summary')
   getOperationsSummary(@Req() request: Request & AuthenticatedRequest) {
     if (!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
