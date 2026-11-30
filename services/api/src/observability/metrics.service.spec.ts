@@ -27,6 +27,20 @@ describe('MetricsService', () => {
     expect(output).toContain('operation="transaction"');
     expect(output).toContain('outcome="error"');
   });
+  it('records moderation outcomes with bounded labels and no user identifiers', async () => {
+    const service = new MetricsService();
+    service.recordModerationOperation('report_submitted', 'open');
+    service.recordModerationOperation('review_decision', 'resolved');
+
+    const output = await service.metrics();
+    expect(output).toContain('momentia_moderation_operations_total');
+    expect(output).toContain('operation=\"report_submitted\"');
+    expect(output).toContain('operation=\"review_decision\"');
+    expect(output).toContain('outcome=\"open\"');
+    expect(output).toContain('outcome=\"resolved\"');
+    expect(output).not.toMatch(/user_id|reporter_id|target_id/);
+  });
+
   it('records Redis lifecycle counters and latency with bounded labels', async () => {
     const service = new MetricsService();
     service.recordRedisOperation('publisher_connect', 'success', 15);

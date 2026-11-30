@@ -10,6 +10,7 @@ export class MetricsService {
   private readonly databaseDuration: Histogram<string>;
   private readonly redisOperations: Counter<string>;
   private readonly redisDuration: Histogram<string>;
+  private readonly moderationOperations: Counter<string>;
 
   constructor() {
     this.registry.setDefaultLabels({ service: 'momentia-api' });
@@ -46,6 +47,12 @@ export class MetricsService {
       labelNames: ['operation', 'outcome'],
       registers: [this.registry],
     });
+    this.moderationOperations = new Counter({
+      name: 'momentia_moderation_operations_total',
+      help: 'Committed moderation reports and review decisions.',
+      labelNames: ['operation', 'outcome'],
+      registers: [this.registry],
+    });
     this.redisDuration = new Histogram({
       name: 'momentia_redis_lifecycle_operation_duration_seconds',
       help: 'Redis lifecycle operation duration in seconds.',
@@ -75,6 +82,10 @@ export class MetricsService {
     const labels = { operation, outcome };
     this.redisOperations.inc(labels);
     this.redisDuration.observe(labels, Math.max(0, durationMs) / 1000);
+  }
+
+  recordModerationOperation(operation: 'report_submitted' | 'review_decision', outcome: 'open' | 'reviewing' | 'resolved' | 'dismissed'): void {
+    this.moderationOperations.inc({ operation, outcome });
   }
 
   metrics(): Promise<string> {
