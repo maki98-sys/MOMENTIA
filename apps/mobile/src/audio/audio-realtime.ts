@@ -59,7 +59,16 @@ export class AudioRealtimeClient {
     const socket = io(origin + '/audio', {
       autoConnect: false,
       transports: ['websocket'],
-      auth: { accessToken },
+      // Socket.IO invokes this callback again on reconnect, so a refreshed
+      // SecureStore access token is used instead of replaying an expired token.
+      auth: callback => {
+        void tokenStore.get()
+          .then(token => callback({ accessToken: token ?? '' }))
+          .catch(error => {
+            this.options.onError?.(error instanceof Error ? error : new Error('No se pudo leer la sesión.'));
+            callback({ accessToken: '' });
+          });
+      },
       reconnection: true,
       reconnectionAttempts: Infinity,
       reconnectionDelay: 1_000,
