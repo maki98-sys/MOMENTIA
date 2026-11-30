@@ -61,7 +61,10 @@ export class EventRsvpsService {
                 COALESCE(sum(r.guest_count) FILTER(WHERE r.response='going'),0)::int additional_guests
          FROM event_rsvps r JOIN users u ON u.id=r.user_id AND u.status='active'
          WHERE r.space_id=$1`,[spaceId]);
-      const result={...counts.rows[0]};
+      const ownRsvp=await client.query(
+        `SELECT response,guest_count,note,responded_at
+         FROM event_rsvps WHERE space_id=$1 AND user_id=$2`,[spaceId,userId]);
+      const result={...counts.rows[0],my_rsvp:ownRsvp.rows[0]??null};
       if(['owner','admin','moderator'].includes(String(access.rows[0].role))) {
         const attendees=await client.query(
           `SELECT r.user_id,up.display_name,r.response,r.guest_count,r.note,r.responded_at
