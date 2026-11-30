@@ -129,7 +129,7 @@ export class LocalMediaStorage extends MediaStorage {
   }
 
   async listObjects(prefix = '', continuationToken?: string, limit = 100, _provider?: string): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
-    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\\\') || prefix.includes('\\0')) {
+    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\') || prefix.includes('\0')) {
       throw new ServiceUnavailableException('Invalid media inventory prefix.');
     }
     const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
@@ -252,7 +252,7 @@ export class S3MediaStorage extends MediaStorage {
   }
 
   async listObjects(prefix = '', continuationToken?: string, limit = 100): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
-    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\\\') || prefix.includes('\\0')) {
+    if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\') || prefix.includes('\0')) {
       throw new ServiceUnavailableException('Invalid media inventory prefix.');
     }
     const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
