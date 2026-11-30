@@ -104,4 +104,29 @@ export class BillingService {
     return result.rows;
   }
 
+
+  async getOperationsSummary(moderatorId:string) {
+    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
+    if(!moderators.includes(moderatorId)) {
+      const { ForbiddenException } = await import('@nestjs/common');
+      throw new ForbiddenException('Platform moderator permission is required.');
+    }
+    const result=await this.db.query(
+      `SELECT
+         (SELECT count(*)::bigint FROM user_subscriptions)::text subscription_count,
+         (SELECT count(*)::bigint FROM user_subscriptions WHERE status='active')::text active_subscriptions,
+         (SELECT count(*)::bigint FROM user_subscriptions WHERE status='trialing')::text trialing_subscriptions,
+         (SELECT count(*)::bigint FROM user_subscriptions WHERE status='past_due')::text past_due_subscriptions,
+         (SELECT count(*)::bigint FROM user_subscriptions WHERE status IN ('cancelled','expired'))::text ended_subscriptions,
+         (SELECT count(*)::bigint FROM billing_webhook_events WHERE processing_status IN ('received','failed'))::text webhook_pending,
+         (SELECT count(*)::bigint FROM billing_webhook_events WHERE processing_status='processing')::text webhook_processing,
+         (SELECT count(*)::bigint FROM billing_webhook_events WHERE processing_status='dead_letter')::text webhook_dead_letter,
+         (SELECT count(*)::bigint FROM media_assets WHERE status<>'deleted')::text media_assets,
+         (SELECT (COALESCE(sum(a.size_bytes),0)+COALESCE((SELECT sum(v.size_bytes) FROM media_variants v JOIN media_assets va ON va.id=v.media_asset_id WHERE va.status<>'deleted'),0))::text
+            FROM media_assets a WHERE a.status<>'deleted') storage_bytes`,
+    );
+    const row=result.rows[0]??{};
+    return Object.fromEntries(Object.entries(row).map(([key,value])=>[key,String(value??'0')]));
+  }
+
 }
