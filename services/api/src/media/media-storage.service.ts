@@ -149,7 +149,13 @@ export class LocalMediaStorage extends MediaStorage {
         if (error.code === 'ENOENT') return [];
         throw error;
       });
-      for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      for (const entry of entries.sort((a, b) => {
+        // Compare the full object-key prefix: directory entries sort as
+        // "name/", not just "name", so DFS preserves global key order.
+        const left = a.name + (a.isDirectory() ? '/' : '');
+        const right = b.name + (b.isDirectory() ? '/' : '');
+        return left < right ? -1 : left > right ? 1 : 0;
+      })) {
         const key = relative ? relative + '/' + entry.name : entry.name;
         const target = join(directory, entry.name);
         const info = await lstat(target);
