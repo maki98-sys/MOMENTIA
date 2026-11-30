@@ -1,7 +1,7 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'fs/promises';
+import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { LocalMediaStorage, RoutedMediaStorage, S3MediaStorage } from './media-storage.service';
@@ -35,6 +35,14 @@ describe('LocalMediaStorage symlink path hardening', () => {
     expect(Buffer.concat(chunks)).toEqual(payload);
     await storage.remove('users/u1/photo.bin');
     await expect(readFile(join(root, 'users/u1/photo.bin'))).rejects.toBeDefined();
+  });
+
+  it('does not create a missing storage root while listing inventory', async () => {
+    const missingRoot = join(root, 'not-created-by-inventory');
+    process.env.MEDIA_STORAGE_DIR = missingRoot;
+    const missingStorage = new LocalMediaStorage();
+    await expect(missingStorage.listObjects()).resolves.toEqual({ objects: [] });
+    await expect(readdir(missingRoot)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('lists local objects in bounded key order and resumes after the last key', async () => {
