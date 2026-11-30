@@ -151,4 +151,55 @@ describe('BillingService', () => {
     }
   });
 
+
+  it('requires moderator authorization before listing dead-letter events', async () => {
+    const previous = process.env.MOMENTIA_MODERATOR_USER_IDS;
+    delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+    try {
+      await expect(service.listOperationsDeadLetter('user-1')).rejects.toMatchObject({ status: 403 });
+      expect(db.query).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+      else process.env.MOMENTIA_MODERATOR_USER_IDS = previous;
+    }
+  });
+
+  it('lists dead-letter metadata without exposing event payloads', async () => {
+    const previous = process.env.MOMENTIA_MODERATOR_USER_IDS;
+    process.env.MOMENTIA_MODERATOR_USER_IDS = 'moderator-1';
+    const items = [{ id: 'event-1', provider: 'provider-x', event_type: 'subscription.updated' }];
+    db.query.mockResolvedValue({ rows: items, rowCount: 1 } as never);
+    try {
+      await expect(service.listOperationsDeadLetter('moderator-1', 25)).resolves.toEqual({ items });
+      expect(db.query).toHaveBeenCalledWith(expect.stringContaining("processing_status='dead_letter'"), [25]);
+      expect(db.query.mock.calls[0][0]).not.toContain('payload');
+    } finally {
+      if (previous === undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+      else process.env.MOMENTIA_MODERATOR_USER_IDS = previous;
+    }
+  });
+
+  it('authorizes moderator retries and only resets dead-letter events', async () => {
+    const previous = process.env.MOMENTIA_MODERATOR_USER_IDS;
+    process.env.MOMENTIA_MODERATOR_USER_IDS = 'moderator-1';
+    db.query.mockResolvedValue({
+      rows: [{ id: '11111111-1111-4111-8111-111111111111', processing_status: 'received' }],
+      rowCount: 1,
+    } as never);
+    try {
+      await expect(service.retryOperationsDeadLetter('moderator-1', '11111111-1111-4111-8111-111111111111'))
+        .resolves.toMatchObject({ retried: true, event: { processing_status: 'received' } });
+      expect(db.query.mock.calls[0][0]).toContain("processing_status='dead_letter'");
+    } finally {
+      if (previous === undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+      else process.env.MOMENTIA_MODERATOR_USER_IDS = previous;
+    }
+  });
+
+  it('rejects invalid dead-letter event ids before querying', async () => {
+    process.env.MOMENTIA_MODERATOR_USER_IDS = 'moderator-1';
+    await expect(service.retryOperationsDeadLetter('moderator-1', 'not-a-uuid')).rejects.toMatchObject({ status: 400 });
+    expect(db.query).not.toHaveBeenCalled();
+  });
+
 });
