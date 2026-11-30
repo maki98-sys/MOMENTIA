@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { MediaController } from './media.controller';
+import { MediaOperationsController } from './media-operations.controller';
 import { MediaService } from './media.service';
 import { MediaProcessingController } from './media-processing.controller';
 import { MediaProcessingService } from './media-processing.service';
@@ -8,7 +9,7 @@ import { LocalMediaStorage, MediaStorage, RoutedMediaStorage, S3MediaStorage } f
 
 @Module({
   imports:[AuthModule],
-  controllers:[MediaController,MediaProcessingController],
+  controllers:[MediaController,MediaProcessingController,MediaOperationsController],
   providers:[
     MediaService,
     MediaProcessingService,
