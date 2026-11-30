@@ -27,4 +27,17 @@ describe('MetricsService', () => {
     expect(output).toContain('operation="transaction"');
     expect(output).toContain('outcome="error"');
   });
+  it('records Redis lifecycle counters and latency with bounded labels', async () => {
+    const service = new MetricsService();
+    service.recordRedisOperation('publisher_connect', 'success', 15);
+    service.recordRedisOperation('adapter_setup', 'error', 30);
+
+    const output = await service.metrics();
+    expect(output).toContain('momentia_redis_lifecycle_operations_total');
+    expect(output).toContain('operation="publisher_connect"');
+    expect(output).toContain('outcome="success"');
+    expect(output).toContain('momentia_redis_lifecycle_operation_duration_seconds');
+    expect(output).toContain('operation="adapter_setup"');
+    expect(output).toContain('outcome="error"');
+  });
 });
