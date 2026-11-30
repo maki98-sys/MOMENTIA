@@ -36,6 +36,7 @@ export class OtlpTraceExporterService {
             spanId: span.spanId,
             ...(span.parentSpanId ? { parentSpanId: span.parentSpanId } : {}),
             traceState: '',
+            flags: Number.parseInt(span.traceFlags, 16),
             name: `${span.method} ${span.route}`,
             kind: 2,
             startTimeUnixNano: span.startTimeUnixNano,
