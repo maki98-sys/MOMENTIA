@@ -34,25 +34,28 @@ describe('EventInvitationsService',()=>{
  });
  it('rejects an already active member or banned user',async()=>{
   const active=jest.fn()
-   .mockResolvedValueOnce({rowCount:0,rows:[]})
-   .mockResolvedValueOnce({rowCount:2,rows:[]})
-   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // advisory lock
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'s1'}]}) // event
+   .mockResolvedValueOnce({rowCount:2,rows:[{id:'u1'},{id:'u2'}]}) // accounts
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // blocks
    .mockResolvedValueOnce({rowCount:1,rows:[{state:'active'}]});
   useTx(active);
   await expect(service.create('u1','s1',{inviteeUserId:'123e4567-e89b-42d3-a456-426614174000'})).rejects.toBeInstanceOf(BadRequestException);
   const banned=jest.fn()
-   .mockResolvedValueOnce({rowCount:0,rows:[]})
-   .mockResolvedValueOnce({rowCount:2,rows:[]})
-   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // advisory lock
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'s1'}]}) // event
+   .mockResolvedValueOnce({rowCount:2,rows:[{id:'u1'},{id:'u2'}]}) // accounts
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // blocks
    .mockResolvedValueOnce({rowCount:1,rows:[{state:'banned'}]});
   useTx(banned);
   await expect(service.create('u1','s1',{inviteeUserId:'123e4567-e89b-42d3-a456-426614174000'})).rejects.toBeInstanceOf(NotFoundException);
  });
  it('rejects invitations across a block relationship',async()=>{
   const q=jest.fn()
-   .mockResolvedValueOnce({rowCount:0,rows:[]})
-   .mockResolvedValueOnce({rowCount:2,rows:[]})
-   .mockResolvedValueOnce({rowCount:1,rows:[{}]});
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // advisory lock
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'s1'}]}) // event
+   .mockResolvedValueOnce({rowCount:2,rows:[{id:'u1'},{id:'u2'}]}) // accounts
+   .mockResolvedValueOnce({rowCount:1,rows:[{}]}); // block relationship
   useTx(q);
   await expect(service.create('u1','s1',{inviteeUserId:'123e4567-e89b-42d3-a456-426614174000'})).rejects.toBeInstanceOf(ForbiddenException);
  });
@@ -90,7 +93,7 @@ describe('EventInvitationsService',()=>{
   await expect(service.respond('u2','11111111-1111-4111-8111-111111111111','accept')).rejects.toBeInstanceOf(NotFoundException);
  });
  it('rejects invitations not addressed to the authenticated user',async()=>{
-  const q=jest.fn().mockResolvedValueOnce({rowCount:0,rows:[]});
+  const q=jest.fn().mockResolvedValueOnce({rowCount:0,rows:[]}).mockResolvedValueOnce({rowCount:0,rows:[]});
   useTx(q);
   await expect(service.respond('u2','11111111-1111-4111-8111-111111111111','accept')).rejects.toBeInstanceOf(NotFoundException);
  });
