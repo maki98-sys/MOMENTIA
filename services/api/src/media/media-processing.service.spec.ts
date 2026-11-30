@@ -6,6 +6,7 @@ describe('MediaProcessingService',()=>{
   const query=jest.fn();
   const transaction=jest.fn();
   const service=new MediaProcessingService({query,transaction} as unknown as DatabaseService);
+  const previousModerators=process.env.MOMENTIA_MODERATOR_USER_IDS;
   const worker='media-worker-01';
   const jobId='11111111-1111-4111-8111-111111111111';
   const assetId='22222222-2222-4222-8222-222222222222';
@@ -16,6 +17,7 @@ describe('MediaProcessingService',()=>{
   };
 
   beforeEach(()=>{query.mockReset();transaction.mockReset();});
+  afterAll(()=>{if(previousModerators===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS; else process.env.MOMENTIA_MODERATOR_USER_IDS=previousModerators;});
 
   it('rejects invalid worker identifiers before claiming jobs',async()=>{
     await expect(service.claim('x')).rejects.toBeInstanceOf(BadRequestException);
