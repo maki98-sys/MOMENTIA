@@ -174,19 +174,23 @@ export class EventInvitationsService {
   }
 
   async listLinks(userId:string,spaceId:string) {
-    const access=await this.db.query(
-      `SELECT 1 FROM spaces s JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$2
-       JOIN users u ON u.id=sm.user_id AND u.status='active'
-       WHERE s.id=$1 AND s.type='EVENT' AND s.status IN ('active','archived')
-         AND sm.state='active' AND sm.role IN ('owner','admin')`,
-      [spaceId,userId]);
-    if(!access.rowCount) throw new NotFoundException('Event not found.');
-    const result=await this.db.query(
-      `SELECT id,role,expires_at,max_uses,uses,created_at,revoked_at
-       FROM space_invitations
-       WHERE space_id=$1 AND revoked_at IS NULL AND expires_at>now() AND uses<max_uses
-       ORDER BY created_at DESC LIMIT 100`,[spaceId]);
-    return result.rows;
+    return this.db.transaction(async client=>{
+      // Keep authorization stable while invite-link metadata is read.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization',0))");
+      const access=await client.query(
+        `SELECT 1 FROM spaces s JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$2
+         JOIN users u ON u.id=sm.user_id AND u.status='active'
+         WHERE s.id=$1 AND s.type='EVENT' AND s.status IN ('active','archived')
+           AND sm.state='active' AND sm.role IN ('owner','admin')`,
+        [spaceId,userId]);
+      if(!access.rowCount) throw new NotFoundException('Event not found.');
+      const result=await client.query(
+        `SELECT id,role,expires_at,max_uses,uses,created_at,revoked_at
+         FROM space_invitations
+         WHERE space_id=$1 AND revoked_at IS NULL AND expires_at>now() AND uses<max_uses
+         ORDER BY created_at DESC LIMIT 100`,[spaceId]);
+      return result.rows;
+    });
   }
 
   async revokeLink(userId:string,spaceId:string,invitationId:string) {
