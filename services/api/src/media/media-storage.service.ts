@@ -4,7 +4,7 @@ import { createReadStream, createWriteStream } from 'fs';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
-import { lstat, mkdir, rename, rm, stat, writeFile, readFile } from 'fs/promises';
+import { lstat, mkdir, readdir, rename, rm, stat, writeFile, readFile } from 'fs/promises';
 import { join, resolve } from 'path';
 
 async function sha256File(filePath: string): Promise<string> {
@@ -136,11 +136,11 @@ export class LocalMediaStorage extends MediaStorage {
     const objects: Array<{ key: string; size: number }> = [];
     const walk = async (directory: string, relative: string): Promise<void> => {
       await assertNoSymlinkPath(this.root, directory);
-      const entries = (await import('fs/promises')).readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      const entries = readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return [];
         throw error;
       });
-      for (const entry of (await entries).sort((a, b) => a.name.localeCompare(b.name))) {
+      for (const entry of (await entries).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
         const key = relative ? relative + '/' + entry.name : entry.name;
         const target = join(directory, entry.name);
         const info = await lstat(target);
