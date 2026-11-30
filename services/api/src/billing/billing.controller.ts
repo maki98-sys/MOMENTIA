@@ -42,7 +42,7 @@ export class BillingController {
     @Query('limit') limit?: string,
   ) {
     if (!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
-    if (limit !== undefined && !/^\\d{1,3}$/.test(limit)) {
+    if (limit !== undefined && !/^\d{1,3}$/.test(limit)) {
       throw new ForbiddenException('limit must be a positive integer.');
     }
     const parsed = limit === undefined ? 50 : Number(limit);
