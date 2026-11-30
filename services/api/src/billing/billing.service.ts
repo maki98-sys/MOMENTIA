@@ -5,12 +5,32 @@ import { DatabaseService } from '../database/database.service';
 export class BillingService {
   constructor(private readonly db: DatabaseService) {}
 
+  private assertModerator(moderatorId: string) {
+    const moderators = (process.env.MOMENTIA_MODERATOR_USER_IDS || '')
+      .split(',').map(value => value.trim()).filter(Boolean);
+    if (!moderators.includes(moderatorId)) {
+      throw new ForbiddenException('Platform moderator permission is required.');
+    }
+  }
+
   async listPlans() {
     const result = await this.db.query(
       `SELECT code,display_name,monthly_price_minor,currency,
               storage_quota_bytes,max_upload_bytes,features
        FROM subscription_plans
        WHERE is_public=true
+       ORDER BY monthly_price_minor,code`,
+    );
+    return result.rows;
+  }
+
+  async listOperationsPlans(moderatorId: string) {
+    this.assertModerator(moderatorId);
+    const result = await this.db.query(
+      `SELECT id,code,display_name,monthly_price_minor,currency,
+              storage_quota_bytes,max_upload_bytes,features,is_public,
+              created_at,updated_at
+       FROM subscription_plans
        ORDER BY monthly_price_minor,code`,
     );
     return result.rows;
@@ -88,6 +108,7 @@ export class BillingService {
       features: row.features ?? {},
     };
   }
+
   async listMySubscriptions(userId: string) {
     const result = await this.db.query(
       `SELECT us.id,us.status,us.current_period_start,us.current_period_end,
@@ -104,12 +125,8 @@ export class BillingService {
     return result.rows;
   }
 
-
   async getOperationsSummary(moderatorId:string) {
-    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
-    if(!moderators.includes(moderatorId)) {
-      throw new ForbiddenException('Platform moderator permission is required.');
-    }
+    this.assertModerator(moderatorId);
     const result=await this.db.query(
       `SELECT
          (SELECT count(*)::bigint FROM user_subscriptions)::text subscription_count,
@@ -127,5 +144,4 @@ export class BillingService {
     const row=result.rows[0]??{};
     return Object.fromEntries(Object.entries(row).map(([key,value])=>[key,String(value??'0')]));
   }
-
 }
