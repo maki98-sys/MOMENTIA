@@ -903,4 +903,49 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     });
   });
 
+
+  it('dead-letters storage deletion after max attempts and never reclaims it', async () => {
+    await seedUpload();
+    const storageKey = `pending/${userId}/terminal-delete-failure`;
+    await pool.query(
+      `INSERT INTO media_storage_deletions(
+         media_asset_id,storage_key,storage_provider,attempts,max_attempts,status
+       ) VALUES($1,$2,'local',0,2,'pending')`,
+      [assetId, storageKey],
+    );
+
+    const workerId = 'media-delete-dead-letter-worker';
+    const [firstAttempt] = await processing.claimDeletions(workerId, 1);
+    expect(firstAttempt).toMatchObject({ storage_key: storageKey, attempts: 1 });
+
+    await expect(processing.completeDeletion(workerId, String(firstAttempt.id), {
+      attempts: Number(firstAttempt.attempts),
+      success: false,
+      errorCode: 'STORAGE_UNAVAILABLE',
+    })).resolves.toMatchObject({ status: 'failed', dead_lettered_at: null });
+
+    await pool.query('UPDATE media_storage_deletions SET available_at=now() WHERE id=$1', [firstAttempt.id]);
+    const [secondAttempt] = await processing.claimDeletions(workerId, 1);
+    expect(secondAttempt).toMatchObject({ id: firstAttempt.id, attempts: 2 });
+
+    await expect(processing.completeDeletion(workerId, String(secondAttempt.id), {
+      attempts: Number(secondAttempt.attempts),
+      success: false,
+      errorCode: 'PERMISSION_DENIED',
+    })).resolves.toMatchObject({ status: 'failed' });
+
+    const persisted = await pool.query(
+      'SELECT status,attempts,last_error_code,dead_lettered_at,locked_by FROM media_storage_deletions WHERE id=$1',
+      [firstAttempt.id],
+    );
+    expect(persisted.rows[0].status).toBe('failed');
+    expect(persisted.rows[0].attempts).toBe(2);
+    expect(persisted.rows[0].last_error_code).toBe('RETRY_EXHAUSTED:PERMISSION_DENIED');
+    expect(persisted.rows[0].dead_lettered_at).not.toBeNull();
+    expect(persisted.rows[0].locked_by).toBeNull();
+
+    await pool.query('UPDATE media_storage_deletions SET available_at=now() WHERE id=$1', [firstAttempt.id]);
+    await expect(processing.claimDeletions(workerId, 10)).resolves.toEqual([]);
+  });
+
 });
