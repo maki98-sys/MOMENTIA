@@ -34,7 +34,7 @@ La etapa se divide en 12 bloques. Un bloque solo se marca completo cuando el có
 
 | # | Bloque | Estado inicial |
 |---:|---|---|
-| 1 | Catálogo de planes y lectura de entitlements/cuotas | Implementado; requiere validación integral |
+| 1 | Catálogo de planes y lectura de entitlements | Parcial: upload limita originales; falta contabilizar/reservar derivados al procesar multimedia |
 | 2 | Historial de suscripciones del usuario | Implementado; requiere flujo UI |
 | 3 | Motor de webhooks: idempotencia, reintentos, orden y dead-letter | Implementado; falta adaptador de proveedor |
 | 4 | Moderación: reportes, cola, acciones y auditoría | Implementado; falta operación administrativa completa |
@@ -47,7 +47,11 @@ La etapa se divide en 12 bloques. Un bloque solo se marca completo cuando el có
 | 11 | Scheduler de workers, despliegue, secretos y rotación | Pendiente de seleccionar proveedor |
 | 12 | Backups, restauración probada, retención, privacidad y respuesta a incidentes | Pendiente |
 
-**Línea base provisional: 4/12 bloques (33%).** Es una medida de cobertura de bloques, no significa que haya facturación real ni que el entorno esté listo para producción. Los bloques 1–4 tienen componentes de backend en el repositorio; los flujos de extremo a extremo siguen pendientes.
+**Línea base provisional: 3/12 bloques (25%).** Se cuentan solo tres capacidades de backend con cobertura funcional verificable: historial de suscripciones, motor de webhooks interno y moderación. El catálogo/entitlements existe, pero la aplicación de cuota no está completa: `MediaService.createUpload()` suma originales y derivados existentes al aceptar un original, pero `MediaProcessingService` registra variantes sin reservar ni comprobar el espacio adicional que consumen. Por tanto, el uso real puede superar la cuota al crear variantes. No hay facturación real ni entorno listo para producción.
+
+## Hallazgo técnico prioritario: cuota de almacenamiento
+
+La creación de uploads toma un advisory lock por usuario y valida cuota y tamaño máximo contra los bytes de originales y variantes ya registrados. Sin embargo, al insertar las variantes procesadas, el servicio de procesamiento no vuelve a verificar ni reserva el consumo adicional. El primer bloque de esta etapa será cerrar esa brecha sin permitir que el procesamiento de un archivo deje la cuenta por encima de su cuota; las pruebas deben cubrir carreras, reintentos/idempotencia y límites de cuota.
 
 ## Secuencia de ejecución
 
