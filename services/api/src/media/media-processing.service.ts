@@ -57,7 +57,7 @@ export class MediaProcessingService {
     return this.db.transaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const locked=await client.query(
-        `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected,a.storage_provider,a.status asset_status
+        `SELECT j.id,j.media_asset_id,j.job_type,j.attempts,j.max_attempts,a.mime_type_detected,a.storage_provider,a.status asset_status,a.owner_id
          FROM media_processing_jobs j JOIN media_assets a ON a.id=j.media_asset_id
          WHERE j.id=$1 AND j.status='processing' AND j.locked_by=$2 AND j.attempts=$3
          FOR UPDATE OF j,a`,[jobId,workerId,value.attempts]);
@@ -112,6 +112,7 @@ export class MediaProcessingService {
         if(!Array.isArray(value.variants)||value.variants.length<1||value.variants.length>8) {
           throw new BadRequestException('A successful variant job must return between 1 and 8 variants.');
         }
+        const validatedVariants: Array<Record<string,unknown>>=[];
         for(const item of value.variants) {
           if(!item||typeof item!=='object'||Array.isArray(item)) throw new BadRequestException('Invalid media variant.');
           const v=item as Record<string,unknown>;
@@ -122,6 +123,64 @@ export class MediaProcessingService {
              Number(v.width)<1||Number(v.height)<1||Number(v.width)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.height)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.width)*Number(v.height)>MAX_MEDIA_VARIANT_PIXELS||Number(v.sizeBytes)>MAX_MEDIA_VARIANT_BYTES||typeof v.checksumSha256!=='string'||! /^[a-f0-9]{64}$/i.test(v.checksumSha256)) {
             throw new BadRequestException('Invalid generated media variant metadata.');
           }
+          if(validatedVariants.some(existing=>existing.variantType===v.variantType)) {
+            throw new BadRequestException('Duplicate generated media variant type.');
+          }
+          validatedVariants.push(v);
+        }
+
+        // Serialize all media quota mutations for this owner. Upload creation
+        // uses the same per-owner lock, so concurrent uploads cannot race this
+        // derived-media reservation.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[String(job.owner_id)+':storage-quota']);
+        const entitlement=await client.query(
+          `SELECT p.storage_quota_bytes,
+             (COALESCE((SELECT sum(a.size_bytes) FROM media_assets a
+                        WHERE a.owner_id=$1 AND a.status<>'deleted'),0)
+              +COALESCE((SELECT sum(v.size_bytes) FROM media_variants v
+                         JOIN media_assets a ON a.id=v.media_asset_id
+                         WHERE a.owner_id=$1 AND a.status<>'deleted'),0))::bigint used_bytes
+           FROM subscription_plans p
+           LEFT JOIN LATERAL (
+             SELECT us.plan_id FROM user_subscriptions us
+             WHERE us.user_id=$1 AND us.status IN ('trialing','active','past_due')
+               AND (us.current_period_end IS NULL OR us.current_period_end>now())
+             ORDER BY CASE us.status WHEN 'active' THEN 0 WHEN 'trialing' THEN 1 ELSE 2 END,
+                      us.created_at DESC LIMIT 1
+           ) s ON true
+           WHERE p.id=COALESCE(s.plan_id,(SELECT id FROM subscription_plans WHERE code='free'))`,
+          [job.owner_id]);
+        if(!entitlement.rowCount) throw new BadRequestException('Storage plans are not configured.');
+        const priorVariants=await client.query(
+          'SELECT COALESCE(sum(size_bytes),0)::bigint used_bytes FROM media_variants WHERE media_asset_id=$1',
+          [job.media_asset_id]);
+        const currentBytes=BigInt(entitlement.rows[0].used_bytes)-BigInt(priorVariants.rows[0].used_bytes);
+        const nextBytes=validatedVariants.reduce((total,v)=>total+BigInt(Number(v.sizeBytes)),currentBytes);
+        if(nextBytes>BigInt(entitlement.rows[0].storage_quota_bytes)) {
+          // The worker has already written these objects. Queue their deletion
+          // and fail this asset instead of leaving unaccounted physical bytes.
+          await client.query(
+            `INSERT INTO media_storage_deletions(media_asset_id,storage_key,storage_provider)
+             SELECT x.media_asset_id,x.storage_key,x.storage_provider
+             FROM jsonb_to_recordset($1::jsonb)
+               AS x(media_asset_id uuid,storage_key text,storage_provider text)
+             ON CONFLICT(media_asset_id,storage_key) DO NOTHING`,
+            [JSON.stringify(validatedVariants.map(v=>({
+              media_asset_id:job.media_asset_id,storage_key:v.storageKey,
+              storage_provider:String(job.storage_provider??'local'),
+            })))]);
+          await client.query(
+            `UPDATE media_assets SET status='failed'
+             WHERE id=$1 AND status IN ('pending','processing','quarantined')`,
+            [job.media_asset_id]);
+          await client.query(
+            `UPDATE media_processing_jobs SET status='failed',last_error_code='STORAGE_QUOTA_EXCEEDED',
+               locked_at=NULL,locked_by=NULL,updated_at=now() WHERE id=$1`,
+            [jobId]);
+          return {jobId,status:'failed',retryable:false,reason:'STORAGE_QUOTA_EXCEEDED',mediaAssetId:job.media_asset_id};
+        }
+
+        for(const v of validatedVariants) {
           await client.query(
             `INSERT INTO media_variants(media_asset_id,variant_type,storage_key,mime_type,size_bytes,width,height,checksum_sha256,storage_provider)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)

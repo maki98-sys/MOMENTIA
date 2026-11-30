@@ -131,19 +131,54 @@ describe('MediaProcessingService',()=>{
     expect(clientQuery).toHaveBeenCalledTimes(2);
   });
 
+  it('rejects duplicate variant types so quota reservation matches the rows that will persist',async()=>{
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing',owner_id:'owner-1'}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[variant,{...variant,storageKey:variant.storageKey+'-duplicate'}]}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+  });
+
   it('persists validated variants and schedules finalization',async()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
-      .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'s3',asset_status:'processing'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'s3',asset_status:'processing',owner_id:'owner-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{storage_quota_bytes:'100000',used_bytes:'100'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{used_bytes:'0'}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[variant]}))
       .resolves.toMatchObject({status:'completed',nextStage:'continue'});
-    expect(clientQuery.mock.calls[2][0]).toContain('INSERT INTO media_variants');
-    expect(clientQuery.mock.calls[2][1][8]).toBe('s3');
-    expect(clientQuery.mock.calls[3][0]).toContain("'finalize'");
+    expect(clientQuery.mock.calls[2][0]).toContain('pg_advisory_xact_lock');
+    expect(clientQuery.mock.calls[3][0]).toContain('storage_quota_bytes');
+    expect(clientQuery.mock.calls[4][0]).toContain('sum(size_bytes)');
+    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO media_variants');
+    expect(clientQuery.mock.calls[5][1][8]).toBe('s3');
+    expect(clientQuery.mock.calls[6][0]).toContain("'finalize'");
+  });
+
+  it('queues generated variants for deletion and fails media when their bytes exceed the owner quota',async()=>{
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[{id:jobId,media_asset_id:assetId,job_type:'image_variants',attempts:1,max_attempts:5,mime_type_detected:'image/jpeg',storage_provider:'local',asset_status:'processing',owner_id:'owner-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{storage_quota_bytes:'1000',used_bytes:'900'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{used_bytes:'0'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.complete(worker,jobId,{attempts:1,success:true,variants:[variant]}))
+      .resolves.toMatchObject({jobId,status:'failed',retryable:false,reason:'STORAGE_QUOTA_EXCEEDED'});
+    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO media_storage_deletions');
+    expect(clientQuery.mock.calls[6][0]).toContain("status='failed'");
+    expect(clientQuery.mock.calls[7][0]).toContain("last_error_code='STORAGE_QUOTA_EXCEEDED'");
+    expect(clientQuery.mock.calls.some(call=>String(call[0]).includes('INSERT INTO media_variants'))).toBe(false);
   });
 
   it('finalizes only scanned media with at least one variant',async()=>{
