@@ -114,6 +114,41 @@ describe('AudioGateway', () => {
     expect(otherUserSocket.leave).not.toHaveBeenCalled();
   });
 
+  it('serializes REST revocation behind a pending socket join', async () => {
+    const sessionId = '11111111-1111-4111-8111-111111111111';
+    let finishJoin!: () => void;
+    let signalJoinStarted!: () => void;
+    const joinStarted = new Promise<void>(resolve => { signalJoinStarted = resolve; });
+    (audio.join as jest.Mock).mockImplementationOnce(() => new Promise<void>(resolve => {
+      finishJoin = resolve;
+      signalJoinStarted();
+    }));
+    (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 6 });
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValueOnce(true);
+    const socket = {
+      data: { userId: 'user-123' },
+      join: jest.fn().mockResolvedValue(undefined),
+      leave: jest.fn().mockResolvedValue(undefined),
+      emit: jest.fn(),
+    } as any;
+    gateway.server = {
+      to: jest.fn(() => ({ emit: jest.fn() })),
+      in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([socket]) })),
+    } as any;
+
+    const joining = gateway.join(socket, { sessionId });
+    await joinStarted;
+    const revoking = gateway.removeUserFromSession('user-123', sessionId);
+    expect(socket.leave).not.toHaveBeenCalled();
+
+    finishJoin();
+    await expect(joining).resolves.toEqual({ event: 'audio:joined', data: { sessionId, serverVersion: 6 } });
+    await revoking;
+
+    expect(socket.leave).toHaveBeenCalledWith(`audio-session:${sessionId}`);
+    expect(socket.data.sessionId).toBeUndefined();
+  });
+
   it('keeps participant presence when another socket for the same user remains connected', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     gateway.server = { in: jest.fn(() => ({ fetchSockets: jest.fn().mockResolvedValue([

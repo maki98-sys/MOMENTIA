@@ -142,8 +142,11 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     const sockets = await this.server?.in(room(sessionId)).fetchSockets();
     for (const socket of sockets ?? []) {
       if (socket.data.userId === userId) {
-        await socket.leave(room(sessionId));
-        if (socket.data.sessionId === sessionId) delete socket.data.sessionId;
+        // Serialize REST revocation with a pending join/heartbeat on this socket.
+        await this.runSocketOperation(socket as unknown as Socket, async () => {
+          await socket.leave(room(sessionId));
+          if (socket.data.sessionId === sessionId) delete socket.data.sessionId;
+        });
       }
     }
   }
