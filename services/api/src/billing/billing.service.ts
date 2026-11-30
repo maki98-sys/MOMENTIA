@@ -125,6 +125,25 @@ export class BillingService {
     return result.rows;
   }
 
+
+  async getSubscriptionBreakdown(moderatorId: string) {
+    this.assertModerator(moderatorId);
+    const result = await this.db.query(
+      `SELECT p.code AS plan_code,p.display_name AS plan_name,
+              us.status,count(*)::text AS subscription_count
+       FROM user_subscriptions us
+       JOIN subscription_plans p ON p.id=us.plan_id
+       GROUP BY p.code,p.display_name,us.status
+       ORDER BY p.code,us.status`,
+    );
+    return result.rows.map(row => ({
+      plan_code: row.plan_code,
+      plan_name: row.plan_name,
+      status: row.status,
+      subscription_count: String(row.subscription_count),
+    }));
+  }
+
   async getOperationsSummary(moderatorId:string) {
     this.assertModerator(moderatorId);
     const result=await this.db.query(

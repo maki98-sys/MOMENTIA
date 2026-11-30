@@ -5,11 +5,11 @@ jest.mock('../auth/oidc-bearer.guard',()=>({OidcBearerGuard:class OidcBearerGuar
 import { BillingController } from './billing.controller';
 
 describe('BillingController',()=>{
- const listPlans=jest.fn(),getEntitlements=jest.fn(),listMySubscriptions=jest.fn(),listOperationsPlans=jest.fn();
- const service={listPlans,getEntitlements,listMySubscriptions,listOperationsPlans} as unknown as BillingService;
+ const listPlans=jest.fn(),getEntitlements=jest.fn(),listMySubscriptions=jest.fn(),listOperationsPlans=jest.fn(),getSubscriptionBreakdown=jest.fn();
+ const service={listPlans,getEntitlements,listMySubscriptions,listOperationsPlans,getSubscriptionBreakdown} as unknown as BillingService;
  const controller=new BillingController(service);
  const req={userId:'subscriber-1'} as Request&AuthenticatedRequest;
- beforeEach(()=>{for(const fn of [listPlans,getEntitlements,listMySubscriptions,listOperationsPlans])fn.mockReset();});
+ beforeEach(()=>{for(const fn of [listPlans,getEntitlements,listMySubscriptions,listOperationsPlans,getSubscriptionBreakdown])fn.mockReset();});
  it('returns public plans from the billing service',()=>{
   listPlans.mockReturnValueOnce([{code:'free'}]);
   expect(controller.listPlans()).toEqual([{code:'free'}]);
