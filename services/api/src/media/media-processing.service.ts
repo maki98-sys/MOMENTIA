@@ -123,6 +123,9 @@ export class MediaProcessingService {
              Number(v.width)<1||Number(v.height)<1||Number(v.width)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.height)>MAX_MEDIA_VARIANT_DIMENSION||Number(v.width)*Number(v.height)>MAX_MEDIA_VARIANT_PIXELS||Number(v.sizeBytes)>MAX_MEDIA_VARIANT_BYTES||typeof v.checksumSha256!=='string'||! /^[a-f0-9]{64}$/i.test(v.checksumSha256)) {
             throw new BadRequestException('Invalid generated media variant metadata.');
           }
+          if(validatedVariants.some(existing=>existing.variantType===v.variantType)) {
+            throw new BadRequestException('Duplicate generated media variant type.');
+          }
           validatedVariants.push(v);
         }
 
