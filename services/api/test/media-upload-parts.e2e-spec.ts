@@ -340,7 +340,7 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     const claimed = await processing.claimDeletions(workerId, 10);
     expect(claimed).toHaveLength(2);
     for (const deletion of claimed) {
-      await storage.remove(deletion.storage_key, deletion.storage_provider);
+      await storage.remove(String(deletion.storage_key));
       await processing.completeDeletion(workerId, String(deletion.id), {
         attempts: Number(deletion.attempts),
         success: true,
