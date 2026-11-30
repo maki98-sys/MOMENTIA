@@ -25,6 +25,10 @@ export class CoupleInvitationsService {
         `SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)`,
         [inviterId,inviteeId]);
       if(blocked.rowCount) throw new ForbiddenException('This invitation cannot be sent.');
+      await client.query(
+        `UPDATE couple_invitations SET status='expired',responded_at=now()
+         WHERE inviter_id=$1 AND invitee_id=$2 AND status='pending' AND expires_at<=now()`,
+        [inviterId,inviteeId]);
       const existing=await client.query(
         `SELECT id FROM couple_invitations WHERE inviter_id=$1 AND invitee_id=$2 AND status='pending' AND expires_at>now() FOR UPDATE`,
         [inviterId,inviteeId]);
