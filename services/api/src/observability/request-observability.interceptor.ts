@@ -14,15 +14,19 @@ interface TraceContext {
 function createTraceContext(header: string | string[] | undefined): TraceContext {
   const value = typeof header === 'string' ? header : undefined;
   const match = value?.match(/^00-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/i);
-  const validParent = match
-    && !/^0{32}$/i.test(match[1])
-    && !/^0{16}$/i.test(match[2]);
+  if (match && !/^0{32}$/i.test(match[1]) && !/^0{16}$/i.test(match[2])) {
+    return {
+      traceId: match[1].toLowerCase(),
+      spanId: randomBytes(8).toString('hex'),
+      traceFlags: match[3].toLowerCase(),
+      parentSpanId: match[2].toLowerCase(),
+    };
+  }
 
   return {
-    traceId: validParent ? match[1].toLowerCase() : randomUUID().replace(/-/g, ''),
+    traceId: randomUUID().replace(/-/g, ''),
     spanId: randomBytes(8).toString('hex'),
-    traceFlags: validParent ? match[3].toLowerCase() : '00',
-    ...(validParent ? { parentSpanId: match[2].toLowerCase() } : {}),
+    traceFlags: '00',
   };
 }
 
