@@ -8,6 +8,8 @@ export class MetricsService {
   private readonly duration: Histogram<string>;
   private readonly databaseOperations: Counter<string>;
   private readonly databaseDuration: Histogram<string>;
+  private readonly redisOperations: Counter<string>;
+  private readonly redisDuration: Histogram<string>;
 
   constructor() {
     this.registry.setDefaultLabels({ service: 'momentia-api' });
@@ -38,6 +40,19 @@ export class MetricsService {
       buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
       registers: [this.registry],
     });
+    this.redisOperations = new Counter({
+      name: 'momentia_redis_lifecycle_operations_total',
+      help: 'Redis connection, adapter setup, and shutdown operations.',
+      labelNames: ['operation', 'outcome'],
+      registers: [this.registry],
+    });
+    this.redisDuration = new Histogram({
+      name: 'momentia_redis_lifecycle_operation_duration_seconds',
+      help: 'Redis lifecycle operation duration in seconds.',
+      labelNames: ['operation', 'outcome'],
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+      registers: [this.registry],
+    });
   }
 
   recordHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
@@ -50,6 +65,16 @@ export class MetricsService {
     const labels = { operation, outcome };
     this.databaseOperations.inc(labels);
     this.databaseDuration.observe(labels, Math.max(0, durationMs) / 1000);
+  }
+
+  recordRedisOperation(
+    operation: 'publisher_connect' | 'subscriber_connect' | 'adapter_setup' | 'publisher_disconnect' | 'subscriber_disconnect',
+    outcome: 'success' | 'error',
+    durationMs: number,
+  ): void {
+    const labels = { operation, outcome };
+    this.redisOperations.inc(labels);
+    this.redisDuration.observe(labels, Math.max(0, durationMs) / 1000);
   }
 
   metrics(): Promise<string> {
