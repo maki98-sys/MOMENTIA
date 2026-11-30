@@ -53,7 +53,7 @@ export class DatabaseService implements OnApplicationShutdown {
         if (discardClient) client.release(new Error('PostgreSQL transaction rollback failed.'));
         else client.release();
       }
-      this.metrics.recordDatabaseOperation('transaction', outcome, Date.now() - startedAt);
+      this.metrics?.recordDatabaseOperation('transaction', outcome, Date.now() - startedAt);
     }
   }
 
@@ -66,7 +66,7 @@ export class DatabaseService implements OnApplicationShutdown {
       outcome = 'error';
       throw error;
     } finally {
-      this.metrics.recordDatabaseOperation('ping', outcome, Date.now() - startedAt);
+      this.metrics?.recordDatabaseOperation('ping', outcome, Date.now() - startedAt);
     }
   }
 
