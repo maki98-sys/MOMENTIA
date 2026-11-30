@@ -1,6 +1,7 @@
 import { Logger, type CallHandler, type ExecutionContext } from '@nestjs/common';
 import { firstValueFrom, of } from 'rxjs';
 import { MetricsService } from './metrics.service';
+import { OtlpTraceExporterService } from './otlp-trace-exporter.service';
 import { RequestObservabilityInterceptor } from './request-observability.interceptor';
 
 describe('RequestObservabilityInterceptor', () => {
@@ -39,7 +40,7 @@ describe('RequestObservabilityInterceptor', () => {
     const next = { handle: () => of({ ok: true }) } as CallHandler;
 
     await expect(firstValueFrom(
-      new RequestObservabilityInterceptor(metrics).intercept(context, next),
+      new RequestObservabilityInterceptor(metrics, { exportServerSpan: jest.fn().mockResolvedValue(undefined) } as unknown as OtlpTraceExporterService).intercept(context, next),
     )).resolves.toEqual({ ok: true });
 
     expect(setHeader).toHaveBeenCalledWith('x-request-id', expect.any(String));
@@ -71,7 +72,7 @@ describe('RequestObservabilityInterceptor', () => {
     const { context, setHeader } = createContext('invalid-trace-context');
     const next = { handle: () => of(null) } as CallHandler;
 
-    await firstValueFrom(new RequestObservabilityInterceptor(metrics).intercept(context, next));
+    await firstValueFrom(new RequestObservabilityInterceptor(metrics, { exportServerSpan: jest.fn().mockResolvedValue(undefined) } as unknown as OtlpTraceExporterService).intercept(context, next));
 
     const traceHeader = setHeader.mock.calls.find(([name]) => name === 'traceparent')?.[1] as string;
     expect(traceHeader).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-00$/);
@@ -95,7 +96,7 @@ describe('RequestObservabilityInterceptor', () => {
     } as unknown as ExecutionContext;
     const next = { handle: () => of(null) } as CallHandler;
 
-    await firstValueFrom(new RequestObservabilityInterceptor(metrics).intercept(context, next));
+    await firstValueFrom(new RequestObservabilityInterceptor(metrics, { exportServerSpan: jest.fn().mockResolvedValue(undefined) } as unknown as OtlpTraceExporterService).intercept(context, next));
     expect(recordHttpRequest).toHaveBeenCalledWith('GET', 'unmatched', 404, expect.any(Number));
   });
 });
