@@ -207,27 +207,46 @@ describe('NotificationsService', () => {
   it('completes a successful push delivery and stores the provider receipt', async () => {
     const row={id:'11111111-1111-4111-8111-111111111111',status:'delivered'};
     query.mockResolvedValueOnce({rows:[row],rowCount:1});
-    await expect(service.completePushDelivery(row.id,{delivered:true,providerMessageId:'expo-ticket-1'})).resolves.toBe(row);
-    expect(query.mock.calls[0][1]).toEqual([row.id,'expo-ticket-1']);
+    await expect(service.completePushDelivery(row.id,1,{delivered:true,providerMessageId:'expo-ticket-1'})).resolves.toBe(row);
+    expect(query.mock.calls[0][0]).toContain('AND attempts=$3');
+    expect(query.mock.calls[0][1]).toEqual([row.id,'expo-ticket-1',1]);
     expect(query.mock.calls[0][0]).toContain("status='processing'");
   });
 
   it('rejects completion for a delivery that is no longer processing', async () => {
     query.mockResolvedValueOnce({rows:[],rowCount:0});
-    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',{delivered:true}))
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',1,{delivered:true}))
       .rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('schedules a retry for a failed push delivery', async () => {
     const row={id:'11111111-1111-4111-8111-111111111111',status:'failed',attempts:2};
     query.mockResolvedValueOnce({rows:[row],rowCount:1});
-    await expect(service.completePushDelivery(row.id,{delivered:false,errorCode:'EXPO_UNAVAILABLE'})).resolves.toBe(row);
+    await expect(service.completePushDelivery(row.id,2,{delivered:false,errorCode:'EXPO_UNAVAILABLE'})).resolves.toBe(row);
     expect(query.mock.calls[0][0]).toContain("status=CASE WHEN attempts>=8 THEN 'cancelled' ELSE 'failed' END");
-    expect(query.mock.calls[0][1]).toEqual([row.id,'EXPO_UNAVAILABLE']);
+    expect(query.mock.calls[0][0]).toContain('AND attempts=$3');
+    expect(query.mock.calls[0][1]).toEqual([row.id,'EXPO_UNAVAILABLE',2]);
+  });
+
+  it('rejects stale push delivery attempts after a newer claim has taken ownership', async () => {
+    query.mockResolvedValueOnce({rows:[],rowCount:0});
+    await expect(service.completePushDelivery(
+      '11111111-1111-4111-8111-111111111111',1,{delivered:true,providerMessageId:'late-ticket'},
+    )).rejects.toBeInstanceOf(NotFoundException);
+    expect(query.mock.calls[0][0]).toContain("status='processing' AND attempts=$3");
+    expect(query.mock.calls[0][1]).toEqual(['11111111-1111-4111-8111-111111111111','late-ticket',1]);
+  });
+
+  it('rejects invalid delivery attempt numbers before querying', async () => {
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',0,{delivered:true}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',9,{delivered:true}))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('rejects malformed failed-delivery results before querying', async () => {
-    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',{delivered:false,errorCode:''}))
+    await expect(service.completePushDelivery('11111111-1111-4111-8111-111111111111',1,{delivered:false,errorCode:''}))
       .rejects.toBeInstanceOf(BadRequestException);
     expect(query).not.toHaveBeenCalled();
   });
