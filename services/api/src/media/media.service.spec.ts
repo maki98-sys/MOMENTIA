@@ -622,11 +622,20 @@ describe('MediaService asset read contracts',()=>{
   expect(openReadStream).toHaveBeenCalledWith('original/asset.jpg',4096,'s3');
  });
 
- it('returns asset details together with the available variant metadata',async()=>{
+ it('returns public asset metadata and variants without internal storage identifiers',async()=>{
   const variants=[{variant_type:'thumbnail',mime_type:'image/webp',size_bytes:256,width:160,height:90}];
   const query=jest.fn().mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row(variants));
   const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
-  await expect(media.getAsset('viewer',assetId)).resolves.toMatchObject({...asset,variants});
+  const result=await media.getAsset('viewer',assetId);
+  expect(result).toEqual({
+   id:assetId,status:'ready',owner_id:'owner',mime_type_detected:'image/jpeg',
+   original_filename:'memory.jpg',size_bytes:4096,width:1920,height:1080,
+   created_at:'2026-11-29T00:00:00.000Z',
+   processing_completed_at:'2026-11-29T00:01:00.000Z',
+   moderation_scan_status:'clean',variants,
+  });
+  expect(result).not.toHaveProperty('storage_key_original');
+  expect(result).not.toHaveProperty('storage_provider');
   expect(query.mock.calls[1][0]).toContain('FROM media_variants');
   expect(query.mock.calls[1][1]).toEqual([assetId]);
  });
