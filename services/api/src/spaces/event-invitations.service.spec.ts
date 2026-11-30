@@ -170,4 +170,38 @@ describe('EventInvitationsService',()=>{
   expect(transaction).not.toHaveBeenCalled();
  });
 
+ it('lists active invite links only while the caller has current event admin access',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // shared authorization lock
+   .mockResolvedValueOnce({rowCount:1,rows:[{}]}) // active owner/admin
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'link-1',role:'member',uses:2,max_uses:10}]});
+  useTx(q);
+  await expect(service.listLinks('u1','s1')).resolves.toEqual([{id:'link-1',role:'member',uses:2,max_uses:10}]);
+  expect(q.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(q.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
+  expect(q.mock.calls[2][0]).toContain('uses<max_uses');
+ });
+ it('does not list invite links after event admin access is lost',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]});
+  useTx(q);
+  await expect(service.listLinks('u2','s1')).rejects.toBeInstanceOf(NotFoundException);
+  expect(q).toHaveBeenCalledTimes(2);
+ });
+ it('revokes an invite link with an audit event for an authorized creator or admin',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'11111111-1111-4111-8111-111111111111',revoked_at:'now'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  useTx(q);
+  await expect(service.revokeLink('u1','s1','11111111-1111-4111-8111-111111111111')).resolves.toMatchObject({id:'11111111-1111-4111-8111-111111111111'});
+  expect(q.mock.calls[1][0]).toContain('(i.created_by=$3 OR sm.role IN (\'owner\',\'admin\'))');
+  expect(q.mock.calls[2][0]).toContain('event.invite_link_revoked');
+ });
+ it('rejects malformed invite-link IDs before opening a transaction',async()=>{
+  await expect(service.revokeLink('u1','s1','bad')).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
 });
