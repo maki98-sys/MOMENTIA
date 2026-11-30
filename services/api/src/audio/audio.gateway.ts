@@ -2,13 +2,14 @@ import {
   ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayDisconnect,
   OnGatewayInit, SubscribeMessage, WebSocketGateway, WebSocketServer,
 } from '@nestjs/websockets';
-import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { createClient } from 'redis';
 import { OidcTokenVerifier } from '../auth/oidc-token-verifier.service';
 import { OidcIdentityService } from '../auth/oidc-identity.service';
 import { AudioService } from './audio.service';
+import { MetricsService } from '../observability/metrics.service';
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const room = (id: string) => `audio-session:${id}`;
@@ -34,7 +35,24 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
     private readonly verifier: OidcTokenVerifier,
     private readonly identities: OidcIdentityService,
     private readonly audio: AudioService,
+    @Optional() private readonly metrics?: MetricsService,
   ) {}
+
+  private async measureRedisOperation<T>(
+    operation: 'publisher_connect' | 'subscriber_connect' | 'adapter_setup' | 'publisher_disconnect' | 'subscriber_disconnect',
+    action: () => Promise<T> | T,
+  ): Promise<T> {
+    const startedAt = Date.now();
+    let outcome: 'success' | 'error' = 'success';
+    try {
+      return await action();
+    } catch (error) {
+      outcome = 'error';
+      throw error;
+    } finally {
+      this.metrics?.recordRedisOperation(operation, outcome, Date.now() - startedAt);
+    }
+  }
 
   async afterInit() {
     const redisUrl=process.env.AUDIO_REDIS_URL;
@@ -44,8 +62,13 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
       publisher.on('error',error=>this.logger.error('Social Audio Redis publisher error.',error));
       subscriber.on('error',error=>this.logger.error('Social Audio Redis subscriber error.',error));
       try {
-        await Promise.all([publisher.connect(),subscriber.connect()]);
-        this.server.adapter(createAdapter(publisher,subscriber));
+        await Promise.all([
+          this.measureRedisOperation('publisher_connect', () => publisher.connect()),
+          this.measureRedisOperation('subscriber_connect', () => subscriber.connect()),
+        ]);
+        await this.measureRedisOperation('adapter_setup', () => {
+          this.server.adapter(createAdapter(publisher, subscriber));
+        });
         this.redisPublisher=publisher;
         this.redisSubscriber=subscriber;
         this.logger.log('Social Audio Redis adapter connected; cross-instance broadcasts enabled.');
@@ -77,8 +100,8 @@ export class AudioGateway implements OnGatewayInit, OnGatewayConnection, OnGatew
   async onModuleDestroy() {
     if (this.cleanupTimer) clearInterval(this.cleanupTimer);
     await Promise.allSettled([
-      ...(this.redisPublisher?[this.redisPublisher.quit()]:[]),
-      ...(this.redisSubscriber?[this.redisSubscriber.quit()]:[]),
+      ...(this.redisPublisher ? [this.measureRedisOperation('publisher_disconnect', () => this.redisPublisher!.quit())] : []),
+      ...(this.redisSubscriber ? [this.measureRedisOperation('subscriber_disconnect', () => this.redisSubscriber!.quit())] : []),
     ]);
   }
 
