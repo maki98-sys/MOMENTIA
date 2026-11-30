@@ -59,7 +59,7 @@ export abstract class MediaStorage {
   abstract locate(storageKey: string, expectedSize?: number, provider?: string): Promise<string>;
   abstract read(storageKey: string, provider?: string): Promise<Buffer>;
   abstract openReadStream(storageKey: string, expectedSize?: number, provider?: string): Promise<{ stream: Readable; sizeBytes: number }>;
-  abstract listObjects(prefix?: string, continuationToken?: string, limit?: number): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }>;
+  abstract listObjects(prefix?: string, continuationToken?: string, limit?: number, provider?: string): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }>;
 }
 
 @Injectable()
@@ -128,7 +128,7 @@ export class LocalMediaStorage extends MediaStorage {
     return { stream: createReadStream(target), sizeBytes: info.size };
   }
 
-  async listObjects(prefix = '', continuationToken?: string, limit = 100): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
+  async listObjects(prefix = '', continuationToken?: string, limit = 100, _provider?: string): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }> {
     if (prefix.startsWith('/') || prefix.includes('..') || prefix.includes('\\\\') || prefix.includes('\\0')) {
       throw new ServiceUnavailableException('Invalid media inventory prefix.');
     }
@@ -293,5 +293,5 @@ export class RoutedMediaStorage extends MediaStorage {
   locate(key: string, size?: number, provider?: string) { return this.select(provider).locate(key,size); }
   read(key: string, provider?: string) { return this.select(provider).read(key); }
   openReadStream(key: string, size?: number, provider?: string) { return this.select(provider).openReadStream(key,size); }
-  listObjects(prefix?: string, continuationToken?: string, limit?: number) { return this.select().listObjects(prefix,continuationToken,limit); }
+  listObjects(prefix?: string, continuationToken?: string, limit?: number, provider?: string) { return this.select(provider).listObjects(prefix,continuationToken,limit); }
 }
