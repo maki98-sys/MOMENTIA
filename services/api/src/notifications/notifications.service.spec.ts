@@ -75,6 +75,8 @@ describe('NotificationsService', () => {
     await expect(dispatchService.dispatchPushBatch(1)).resolves.toEqual({claimed:1,delivered:0,failed:0});
     expect(query.mock.calls[0][0]).toContain('d.revoked_at');
     expect(query.mock.calls[1][0]).toContain("status='cancelled'");
+    expect(query.mock.calls[1][0]).toContain('AND attempts=$3');
+    expect(query.mock.calls[1][1]).toEqual(['outbox-1','DEVICE_UNAVAILABLE',1]);
   });
 
   it('does not create notifications for suspended or deleted users',async()=>{
@@ -87,6 +89,37 @@ describe('NotificationsService', () => {
     await expect(createService.createForUser('user-1','social.comment',{postId:'p1'}))
       .rejects.toThrow('Notification recipient is not active.');
     expect(clientQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not invalidate a newly rotated push token when an old Expo token is unregistered', async () => {
+    const originalKey = process.env.PUSH_TOKEN_ENCRYPTION_KEY;
+    process.env.PUSH_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
+    const { encryptPushToken } = await import('./push-token-crypto');
+    const oldCipher = encryptPushToken('ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]');
+    const transaction = jest.fn()
+      .mockImplementationOnce(async (work: any) => work({ query: jest.fn()
+        .mockResolvedValueOnce({ rows: [{ id: 'outbox-1', notification_id: 'n1', user_id: 'user-1', device_id: 'device-1', attempts: 1 }], rowCount: 1 })
+        .mockResolvedValueOnce({ rows: [{ id: 'outbox-1', notification_id: 'n1', user_id: 'user-1', device_id: 'device-1', attempts: 1, platform: 'ios', push_token_encrypted: oldCipher, category: 'social.comment', payload: {} }], rowCount: 1 }) }))
+      .mockImplementationOnce(async (work: any) => {
+        const clientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 0 });
+        return work({ query: clientQuery });
+      });
+    const dispatchService = new NotificationsService({ query, transaction } as unknown as DatabaseService);
+    query.mockResolvedValueOnce({ rows: [{ revoked_at: null, platform: 'ios', push_token_encrypted: oldCipher, push_enabled: true, actor_blocked: false }], rowCount: 1 });
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: { status: 'error', details: { error: 'DeviceNotRegistered' } } }),
+    } as Response);
+    try {
+      await expect(dispatchService.dispatchPushBatch(1)).resolves.toEqual({ claimed: 1, delivered: 0, failed: 0 });
+      const invalidationClient = (transaction.mock.calls[1] as any);
+      expect(invalidationClient).toBeDefined();
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+      if (originalKey === undefined) delete process.env.PUSH_TOKEN_ENCRYPTION_KEY;
+      else process.env.PUSH_TOKEN_ENCRYPTION_KEY = originalKey;
+    }
   });
 
   it('cancels pending push notifications from an actor the recipient has blocked',async()=>{
