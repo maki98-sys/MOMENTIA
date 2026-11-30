@@ -35,6 +35,35 @@ describe('TimelineService',()=>{
   expect(clientQuery.mock.calls[1][1]).toEqual(['u1','s1',null,null,30]);
   expect(clientQuery.mock.calls[2][0]).toContain("viewer.status='active'");
  });
+ it('allows the content owner to remove only the timeline entry and records an audit event',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'entry-1',content_owner_id:'u1',role:'member'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.remove('u1','s1','entry-1')).resolves.toEqual({removed:true});
+  expect(clientQuery.mock.calls[2][0]).toContain('DELETE FROM timeline_entries');
+  expect(clientQuery.mock.calls[2][1]).toEqual(['entry-1','s1']);
+  expect(clientQuery.mock.calls[3][0]).toContain("'timeline.entry_removed'");
+ });
+ it('prevents a regular member from removing another member timeline entry',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'entry-1',content_owner_id:'u2',role:'member'}]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.remove('u1','s1','entry-1')).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+ it('allows a moderator to remove another member timeline entry',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'entry-1',content_owner_id:'u2',role:'moderator'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.remove('u1','s1','entry-1')).resolves.toEqual({removed:true});
+ });
  it('rejects adding a post with an incompatible audience or blocked author',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rowCount:0,rows:[]})
