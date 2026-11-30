@@ -47,6 +47,26 @@ describe('environmentSchema', () => {
     }).error).toBeDefined();
   });
 
+  it('accepts a Firebase project ID without requiring generic OIDC settings', () => {
+    const result = environmentSchema.validate({
+      DATABASE_URL: database,
+      MOMENTIA_SESSION_SECRET: 's'.repeat(32),
+      FIREBASE_PROJECT_ID: 'momentia-dev-12345',
+    });
+    expect(result.error).toBeUndefined();
+    expect(result.value.FIREBASE_PROJECT_ID).toBe('momentia-dev-12345');
+  });
+
+  it('rejects malformed Firebase project IDs and mixed provider configuration', () => {
+    const base = { DATABASE_URL: database, MOMENTIA_SESSION_SECRET: 's'.repeat(32) };
+    expect(environmentSchema.validate({ ...base, FIREBASE_PROJECT_ID: 'bad' }).error).toBeDefined();
+    expect(environmentSchema.validate({
+      ...base, FIREBASE_PROJECT_ID: 'momentia-dev-12345',
+      OIDC_ISSUER: 'https://id.example.test/', OIDC_AUDIENCE: 'api',
+      OIDC_JWKS_URI: 'https://id.example.test/jwks',
+    }).error).toBeDefined();
+  });
+
   it('rejects an HTTP JWKS endpoint', () => {
     const result = environmentSchema.validate({
       DATABASE_URL: database,
