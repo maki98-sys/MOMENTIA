@@ -28,4 +28,24 @@ export class EventInvitationsController {
   cancel(@Req() req:Request & AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('invitationId') id:string) {
     return this.invitations.cancel(req.userId!,spaceId,id);
   }
+
+  @Post('spaces/:spaceId/event/invite-links')
+  createLink(@Req() req:Request & AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown) {
+    return this.invitations.createLink(req.userId!,spaceId,body);
+  }
+
+  @Get('spaces/:spaceId/event/invite-links')
+  listLinks(@Req() req:Request & AuthenticatedRequest,@Param('spaceId') spaceId:string) {
+    return this.invitations.listLinks(req.userId!,spaceId);
+  }
+
+  @Delete('spaces/:spaceId/event/invite-links/:invitationId')
+  revokeLink(@Req() req:Request & AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('invitationId') id:string) {
+    return this.invitations.revokeLink(req.userId!,spaceId,id);
+  }
+
+  @Post('event-invitations/links/redeem')
+  redeemLink(@Req() req:Request & AuthenticatedRequest,@Body() body:unknown) {
+    return this.invitations.redeemLink(req.userId!,body);
+  }
 }
