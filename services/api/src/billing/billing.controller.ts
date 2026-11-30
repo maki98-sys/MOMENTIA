@@ -24,9 +24,15 @@ export class BillingController {
     return this.billing.listMySubscriptions(request.userId!);
   }
 
+  @Get('ops/billing/plans')
+  listOperationsPlans(@Req() request: Request & AuthenticatedRequest) {
+    if (!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
+    return this.billing.listOperationsPlans(request.userId);
+  }
+
   @Get('ops/billing/summary')
   getOperationsSummary(@Req() request: Request & AuthenticatedRequest) {
-    if(!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
+    if (!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
     return this.billing.getOperationsSummary(request.userId);
   }
 }
