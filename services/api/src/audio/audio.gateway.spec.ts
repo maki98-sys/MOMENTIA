@@ -66,6 +66,44 @@ describe('AudioGateway', () => {
     }
   });
 
+
+  it('records Redis connect, adapter setup, and graceful disconnect lifecycle metrics', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousRedisUrl = process.env.AUDIO_REDIS_URL;
+    const subscriber = {
+      on: jest.fn(),
+      connect: jest.fn().mockResolvedValue(undefined),
+      quit: jest.fn().mockResolvedValue(undefined),
+    };
+    const publisher = {
+      on: jest.fn(),
+      duplicate: jest.fn().mockReturnValue(subscriber),
+      connect: jest.fn().mockResolvedValue(undefined),
+      quit: jest.fn().mockResolvedValue(undefined),
+    };
+    const metrics = { recordRedisOperation: jest.fn() };
+    (createClient as jest.Mock).mockReturnValueOnce(publisher);
+    process.env.NODE_ENV = 'test';
+    process.env.AUDIO_REDIS_URL = 'redis://localhost:6379';
+    gateway = new AudioGateway(verifier, identities, audio, metrics as any);
+    gateway.server = { adapter: jest.fn() } as any;
+
+    try {
+      await gateway.afterInit();
+      expect(metrics.recordRedisOperation).toHaveBeenCalledWith('publisher_connect', 'success', expect.any(Number));
+      expect(metrics.recordRedisOperation).toHaveBeenCalledWith('subscriber_connect', 'success', expect.any(Number));
+      expect(metrics.recordRedisOperation).toHaveBeenCalledWith('adapter_setup', 'success', expect.any(Number));
+      await gateway.onModuleDestroy();
+      expect(metrics.recordRedisOperation).toHaveBeenCalledWith('publisher_disconnect', 'success', expect.any(Number));
+      expect(metrics.recordRedisOperation).toHaveBeenCalledWith('subscriber_disconnect', 'success', expect.any(Number));
+    } finally {
+      if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = previousNodeEnv;
+      if (previousRedisUrl === undefined) delete process.env.AUDIO_REDIS_URL;
+      else process.env.AUDIO_REDIS_URL = previousRedisUrl;
+    }
+  });
+
   it('uses the configured stale timeout when deciding which sockets remain active', async () => {
     const sessionId = '11111111-1111-4111-8111-111111111111';
     const socket = { data: { userId: 'user-123' }, leave: jest.fn(), disconnect: jest.fn() };
