@@ -173,7 +173,7 @@ export class AlbumsService {
     return this.db.transaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const result=await client.query(
-        `SELECT i.id,i.added_by,sm.role FROM space_album_items i
+        `SELECT i.id,i.added_by,a.visibility,sm.role FROM space_album_items i
          JOIN space_albums a ON a.id=i.album_id
          JOIN spaces s ON s.id=a.space_id AND s.status='active'
          JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$1 AND sm.state='active'
@@ -182,7 +182,8 @@ export class AlbumsService {
         [userId,itemId,albumId,spaceId]);
       if(!result.rowCount) throw new NotFoundException('Album item not found.');
       const item=result.rows[0];
-      if(item.added_by!==userId&&!['owner','admin','moderator'].includes(String(item.role))) throw new NotFoundException('Album item not found.');
+      const moderator=['owner','admin','moderator'].includes(String(item.role));
+      if((item.visibility==='admins'&&!moderator)||(item.added_by!==userId&&!moderator)) throw new NotFoundException('Album item not found.');
       await client.query(`UPDATE space_album_items SET status='removed',removed_at=now() WHERE id=$1`,[itemId]);
       await client.query(`INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
         VALUES($1,$2,'album.item_removed','album_item',$3)`,[spaceId,userId,itemId]);
