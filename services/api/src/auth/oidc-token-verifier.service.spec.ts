@@ -42,6 +42,33 @@ describe('OidcTokenVerifier', () => {
     });
   });
 
+  it('configures Firebase Authentication issuer, project audience and Google signing keys', () => {
+    new OidcTokenVerifier(createConfig({ FIREBASE_PROJECT_ID: 'momentia-dev-12345' }));
+    expect(createRemoteJWKSet).toHaveBeenCalledWith(
+      new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
+      { timeoutDuration: 5_000, cooldownDuration: 30_000, cacheMaxAge: 10 * 60_000 },
+    );
+  });
+
+  it('validates Firebase ID tokens against the exact project issuer and audience', async () => {
+    (jwtVerify as jest.Mock).mockResolvedValue({ payload: {
+      iss: 'https://securetoken.google.com/momentia-dev-12345',
+      sub: 'firebase-user-123', aud: 'momentia-dev-12345', exp: 2_000_000_000,
+      email: 'firebase-user@example.test', email_verified: true,
+    } });
+    const verifier = new OidcTokenVerifier(createConfig({ FIREBASE_PROJECT_ID: 'momentia-dev-12345' }));
+    await expect(verifier.verifyAccessToken('firebase-signed-id-token')).resolves.toEqual({
+      issuer: 'https://securetoken.google.com/momentia-dev-12345',
+      subject: 'firebase-user-123', audience: ['momentia-dev-12345'],
+      email: 'firebase-user@example.test', emailVerified: true,
+    });
+    expect(jwtVerify).toHaveBeenCalledWith('firebase-signed-id-token', expect.any(Function), {
+      issuer: 'https://securetoken.google.com/momentia-dev-12345',
+      audience: 'momentia-dev-12345', algorithms: ['RS256', 'ES256'],
+      requiredClaims: ['sub', 'iss', 'aud', 'exp'], clockTolerance: 5,
+    });
+  });
+
   it('accepts a verified token and returns only the minimal principal', async () => {
     (jwtVerify as jest.Mock).mockResolvedValue({
       payload: {
