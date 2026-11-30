@@ -7,10 +7,12 @@ import { CoupleInvitationsController } from './couple-invitations.controller';
 import { CoupleInvitationsService } from './couple-invitations.service';
 import { CircleJoinRequestsController } from './circle-join-requests.controller';
 import { CircleJoinRequestsService } from './circle-join-requests.service';
+import { EventInvitationsController } from './event-invitations.controller';
+import { EventInvitationsService } from './event-invitations.service';
 
 @Module({
   imports: [AuthModule],
-  controllers: [SpacesController, EventsWorkerController, CoupleInvitationsController, CircleJoinRequestsController],
-  providers: [SpacesService, CoupleInvitationsService, CircleJoinRequestsService],
+  controllers: [SpacesController, EventsWorkerController, CoupleInvitationsController, CircleJoinRequestsController, EventInvitationsController],
+  providers: [SpacesService, CoupleInvitationsService, CircleJoinRequestsService, EventInvitationsService],
 })
 export class SpacesModule {}
