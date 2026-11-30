@@ -11,6 +11,11 @@ export const environmentSchema = Joi.object({
   DATABASE_IDLE_TRANSACTION_TIMEOUT_MS: Joi.number().integer().min(1000).max(300000).default(30000),
   CORS_ORIGINS: Joi.string().allow('').default(''),
   METRICS_BEARER_TOKEN: Joi.when('NODE_ENV', { is: 'production', then: Joi.string().min(32).required(), otherwise: Joi.string().min(32) }),
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().uri({ scheme: ['https'] }),
+    otherwise: Joi.string().uri({ scheme: ['http', 'https'] }),
+  }),
   MOMENTIA_MODERATOR_USER_IDS: Joi.string().allow('').default('').custom((value, helpers) => {
     const ids = value.split(',').map((entry: string) => entry.trim()).filter(Boolean);
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

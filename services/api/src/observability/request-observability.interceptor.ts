@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { finalize, type Observable } from 'rxjs';
 import { MetricsService } from './metrics.service';
+import { OtlpTraceExporterService } from './otlp-trace-exporter.service';
 
 interface TraceContext {
   traceId: string;
@@ -34,7 +35,10 @@ function createTraceContext(header: string | string[] | undefined): TraceContext
 export class RequestObservabilityInterceptor implements NestInterceptor {
   private readonly logger = new Logger('HttpRequest');
 
-  constructor(private readonly metrics: MetricsService) {}
+  constructor(
+    private readonly metrics: MetricsService,
+    private readonly traceExporter: OtlpTraceExporterService,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const http = context.switchToHttp();
@@ -55,6 +59,17 @@ export class RequestObservabilityInterceptor implements NestInterceptor {
           : 'unmatched';
         const durationMs = Math.max(0, Date.now() - startedAt);
         this.metrics.recordHttpRequest(request.method, route, response.statusCode, durationMs);
+        void this.traceExporter.exportServerSpan({
+          traceId: trace.traceId,
+          spanId: trace.spanId,
+          ...(trace.parentSpanId ? { parentSpanId: trace.parentSpanId } : {}),
+          traceFlags: trace.traceFlags,
+          method: request.method,
+          route,
+          statusCode: response.statusCode,
+          startTimeUnixNano: String(startedAt * 1_000_000),
+          endTimeUnixNano: String(Date.now() * 1_000_000),
+        });
         this.logger.log(JSON.stringify({
           event: 'http.request.completed',
           requestId,
