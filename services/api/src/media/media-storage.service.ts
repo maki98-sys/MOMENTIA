@@ -135,7 +135,16 @@ export class LocalMediaStorage extends MediaStorage {
     const batch = Math.min(Math.max(Number(limit) || 100, 1), 500);
     const objects: Array<{ key: string; size: number }> = [];
     const walk = async (directory: string, relative: string): Promise<void> => {
-      await assertNoSymlinkPath(this.root, directory);
+      // Inventory must remain strictly read-only: unlike write/read path
+      // validation, never call assertNoSymlinkPath here because it mkdirs root.
+      const directoryInfo = await lstat(directory).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (!directoryInfo) return;
+      if (directoryInfo.isSymbolicLink() || !directoryInfo.isDirectory()) {
+        throw new ServiceUnavailableException('Media inventory directories must be real directories.');
+      }
       const entries: Dirent[] = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException): Dirent[] => {
         if (error.code === 'ENOENT') return [];
         throw error;
