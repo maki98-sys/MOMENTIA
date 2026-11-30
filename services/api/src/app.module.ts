@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { environmentSchema } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
@@ -21,6 +22,7 @@ import { BillingModule } from './billing/billing.module';
 import { SyncModule } from './sync/sync.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { EventRsvpsModule } from './events/event-rsvps.module';
+import { RequestObservabilityInterceptor } from './observability/request-observability.interceptor';
 
 @Module({
   imports: [
@@ -50,6 +52,12 @@ import { EventRsvpsModule } from './events/event-rsvps.module';
     SyncModule,
     PrivacyModule,
     EventRsvpsModule,
+  ],
+  providers: [
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: RequestObservabilityInterceptor,
+    },
   ],
 })
 export class AppModule {}
