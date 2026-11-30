@@ -65,6 +65,33 @@ export class TimelineService {
     });
   }
 
+  async remove(userId:string,spaceId:string,entryId:string) {
+    return this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
+      const access=await client.query(
+        `SELECT t.id,COALESCE(p.author_id,m.owner_id) content_owner_id,sm.role
+         FROM timeline_entries t
+         JOIN spaces s ON s.id=t.space_id AND s.status='active'
+         JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$1 AND sm.state='active'
+         JOIN users viewer ON viewer.id=$1 AND viewer.status='active'
+         LEFT JOIN posts p ON p.id=t.post_id
+         LEFT JOIN media_assets m ON m.id=t.media_asset_id
+         WHERE t.id=$2 AND t.space_id=$3
+         FOR UPDATE OF t,s`,
+        [userId,entryId,spaceId]);
+      if(!access.rowCount) throw new NotFoundException('Timeline entry not found.');
+      const row=access.rows[0] as Record<string,unknown>;
+      const moderator=['owner','admin','moderator'].includes(String(row.role));
+      if(!moderator&&row.content_owner_id!==userId) throw new NotFoundException('Timeline entry not found.');
+      await client.query('DELETE FROM timeline_entries WHERE id=$1 AND space_id=$2',[entryId,spaceId]);
+      await client.query(
+        `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+         VALUES($1,$2,'timeline.entry_removed','timeline_entry',$3)`,
+        [spaceId,userId,entryId]);
+      return {removed:true};
+    });
+  }
+
   async add(userId:string,spaceId:string,input:unknown) {
     if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Timeline entry data is required.');
     const v=input as Record<string,unknown>;
