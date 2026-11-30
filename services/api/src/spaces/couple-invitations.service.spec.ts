@@ -20,15 +20,16 @@ describe('CoupleInvitationsService',()=>{
       .mockResolvedValueOnce({rows:[{id:'user-1'},{id:'user-2'}],rowCount:2})
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[],rowCount:0})
+      .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{id:'invite-1',status:'pending'}],rowCount:1});
     transaction.mockImplementationOnce((work:(client:unknown)=>Promise<unknown>)=>work({query:q}));
     await expect(service.create('user-1',{inviteeUserId:'22222222-2222-4222-8222-222222222222',name:'  Us  '}))
       .resolves.toMatchObject({id:'invite-1',status:'pending'});
-    expect(q.mock.calls[4][1]).toEqual(['user-1','22222222-2222-4222-8222-222222222222','Us']);
+    expect(q.mock.calls[5][1]).toEqual(['user-1','22222222-2222-4222-8222-222222222222','Us']);
   });
 
   it('does not create a couple space if the invitation is not addressed to the responder',async()=>{
-    const q=jest.fn().mockResolvedValueOnce({rows:[],rowCount:0});
+    const q=jest.fn().mockResolvedValueOnce({rows:[],rowCount:0}).mockResolvedValueOnce({rows:[],rowCount:0});
     transaction.mockImplementationOnce((work:(client:unknown)=>Promise<unknown>)=>work({query:q}));
     await expect(service.respond('user-3','11111111-1111-4111-8111-111111111111','accept')).rejects.toBeInstanceOf(NotFoundException);
     expect(q).toHaveBeenCalledTimes(2);
