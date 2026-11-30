@@ -57,6 +57,17 @@ describe('LocalMediaStorage symlink path hardening', () => {
     expect(second.nextToken).toBeUndefined();
   });
 
+  it('keeps global key order when a file sorts before a same-prefix directory', async () => {
+    await storage.put('a/z.bin', Buffer.from('nested'));
+    await storage.put('a.txt', Buffer.from('flat'));
+    const first = await storage.listObjects('', undefined, 1);
+    expect(first.objects).toEqual([{ key: 'a.txt', size: 4 }]);
+    expect(first.nextToken).toBe('a.txt');
+    const second = await storage.listObjects('', first.nextToken, 1);
+    expect(second.objects).toEqual([{ key: 'a/z.bin', size: 6 }]);
+    expect(second.nextToken).toBeUndefined();
+  });
+
   it('streams a staged file into local storage without constructing a media Buffer', async () => {
     const source = join(root, 'staged-upload.bin');
     const payload = Buffer.from('streamed-media-content');
