@@ -105,7 +105,7 @@ export class EventInvitationsService {
       if(membership.rowCount) {
         await client.query(
           `UPDATE space_memberships SET role='member',state='active',joined_at=now(),left_at=NULL
-           WHERE space_id=$1 AND user_id=$2 AND state IN ('left','removed')`,[spaceId,userId]);
+           WHERE space_id=$1 AND user_id=$2 AND state IN ('invited','left','removed')`,[spaceId,userId]);
       } else {
         await client.query(
           `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
@@ -250,7 +250,7 @@ export class EventInvitationsService {
       if(membership.rowCount) {
         await client.query(
           `UPDATE space_memberships SET role=$3,state='active',joined_at=now(),left_at=NULL
-           WHERE space_id=$1 AND user_id=$2 AND state IN ('left','removed')`,
+           WHERE space_id=$1 AND user_id=$2 AND state IN ('invited','left','removed')`,
           [link.space_id,userId,link.role]);
       } else {
         await client.query(
