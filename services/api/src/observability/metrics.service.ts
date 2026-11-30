@@ -6,6 +6,8 @@ export class MetricsService {
   private readonly registry = new Registry();
   private readonly requests: Counter<string>;
   private readonly duration: Histogram<string>;
+  private readonly databaseOperations: Counter<string>;
+  private readonly databaseDuration: Histogram<string>;
 
   constructor() {
     this.registry.setDefaultLabels({ service: 'momentia-api' });
@@ -23,16 +25,31 @@ export class MetricsService {
       buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
       registers: [this.registry],
     });
+    this.databaseOperations = new Counter({
+      name: 'momentia_database_operations_total',
+      help: 'Completed PostgreSQL operations.',
+      labelNames: ['operation', 'outcome'],
+      registers: [this.registry],
+    });
+    this.databaseDuration = new Histogram({
+      name: 'momentia_database_operation_duration_seconds',
+      help: 'PostgreSQL operation duration in seconds.',
+      labelNames: ['operation', 'outcome'],
+      buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+      registers: [this.registry],
+    });
   }
 
   recordHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
-    const labels = {
-      method,
-      route,
-      status_code: String(statusCode),
-    };
+    const labels = { method, route, status_code: String(statusCode) };
     this.requests.inc(labels);
     this.duration.observe(labels, Math.max(0, durationMs) / 1000);
+  }
+
+  recordDatabaseOperation(operation: 'query' | 'transaction' | 'ping', outcome: 'success' | 'error', durationMs: number): void {
+    const labels = { operation, outcome };
+    this.databaseOperations.inc(labels);
+    this.databaseDuration.observe(labels, Math.max(0, durationMs) / 1000);
   }
 
   metrics(): Promise<string> {
