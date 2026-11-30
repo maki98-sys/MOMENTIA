@@ -1,4 +1,4 @@
-import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationShutdown, Optional } from '@nestjs/common';
 import { Pool, PoolClient, QueryResult } from 'pg';
 import { MetricsService } from '../observability/metrics.service';
 import { DATABASE_POOL } from './database.constants';
@@ -7,7 +7,7 @@ import { DATABASE_POOL } from './database.constants';
 export class DatabaseService implements OnApplicationShutdown {
   constructor(
     @Inject(DATABASE_POOL) private readonly pool: Pool,
-    private readonly metrics: MetricsService,
+    @Optional() private readonly metrics?: MetricsService,
   ) {}
 
   async query<T extends Record<string, unknown> = Record<string, unknown>>(
@@ -22,7 +22,7 @@ export class DatabaseService implements OnApplicationShutdown {
       outcome = 'error';
       throw error;
     } finally {
-      this.metrics.recordDatabaseOperation('query', outcome, Date.now() - startedAt);
+      this.metrics?.recordDatabaseOperation('query', outcome, Date.now() - startedAt);
     }
   }
 
