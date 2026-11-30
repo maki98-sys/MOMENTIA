@@ -107,6 +107,22 @@ describe('SpacesService', () => {
     await expect(service.getMine('user-1', 'space-secret')).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('queues event reminders only for active accounts under the authorization lock', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 })
+      .mockResolvedValueOnce({ rows: [{ id: 'notification-1', user_id: 'user-1' }], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
+
+    await expect(service.enqueueEventReminders()).resolves.toEqual({ queued: 1 });
+
+    expect(clientQuery).toHaveBeenCalledTimes(3);
+    expect(clientQuery.mock.calls[0][0]).toContain('momentia.sync.authorization');
+    expect(clientQuery.mock.calls[1][0]).toContain("JOIN users u ON u.id=sm.user_id AND u.status='active'");
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain('notification_outbox');
+  });
+
   it('creates a circle and its owner membership atomically', async () => {
     const clientQuery = jest.fn()
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })

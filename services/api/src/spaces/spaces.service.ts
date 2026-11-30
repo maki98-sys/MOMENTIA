@@ -274,6 +274,8 @@ export class SpacesService {
 
   async enqueueEventReminders() {
     return this.database.transaction(async client => {
+      // Serialize reminder eligibility with membership and account authorization changes.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
       const created = await client.query(
         `WITH reminder_windows AS (
            SELECT 24 AS hours_before, '24h'::text AS label
@@ -284,6 +286,7 @@ export class SpacesService {
            FROM spaces s
            JOIN event_details ed ON ed.space_id=s.id
            JOIN space_memberships sm ON sm.space_id=s.id AND sm.state='active'
+           JOIN users u ON u.id=sm.user_id AND u.status='active'
            CROSS JOIN reminder_windows r
            WHERE s.type='EVENT' AND s.status='active'
              AND ed.starts_at IS NOT NULL
