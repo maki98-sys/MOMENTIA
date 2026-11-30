@@ -257,7 +257,7 @@ export class MediaProcessingService {
     if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
     const batch=Math.min(Math.max(Number(limit)||50,1),100);
     const result=await this.db.query(
-      `SELECT id,media_asset_id,attempts,max_attempts,last_error_code,dead_lettered_at,created_at,updated_at,
+      `SELECT id,media_asset_id,attempts,max_attempts,last_error_code,dead_lettered_at,created_at,
          COUNT(*) OVER()::int AS total_count
        FROM media_storage_deletions
        WHERE dead_lettered_at IS NOT NULL
