@@ -1,6 +1,6 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'crypto';
-import { createReadStream, createWriteStream } from 'fs';
+import { createReadStream, createWriteStream, Dirent } from 'fs';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -136,11 +136,11 @@ export class LocalMediaStorage extends MediaStorage {
     const objects: Array<{ key: string; size: number }> = [];
     const walk = async (directory: string, relative: string): Promise<void> => {
       await assertNoSymlinkPath(this.root, directory);
-      const entries = readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      const entries: Dirent[] = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException): Dirent[] => {
         if (error.code === 'ENOENT') return [];
         throw error;
       });
-      for (const entry of (await entries).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+      for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
         const key = relative ? relative + '/' + entry.name : entry.name;
         const target = join(directory, entry.name);
         const info = await lstat(target);
