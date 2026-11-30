@@ -1,5 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
+import { MetricsService } from '../observability/metrics.service';
 
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TARGETS=['user','post','comment','space','media'] as const;
@@ -8,7 +9,7 @@ type Target=typeof TARGETS[number];
 
 @Injectable()
 export class ModerationService {
-  constructor(private readonly db:DatabaseService) {}
+  constructor(private readonly db:DatabaseService, private readonly metrics?:MetricsService) {}
 
   private isModerator(userId:string):boolean {
     const ids=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
@@ -29,7 +30,7 @@ export class ModerationService {
   async submit(reporterId:string,input:unknown) {
     const v=this.validateReport(input);
     if(v.targetType==='user'&&v.targetId===reporterId) throw new BadRequestException('You cannot report your own account.');
-    return this.db.transaction(async client=>{
+    const created = await this.db.transaction(async client=>{
       const table:Record<Target,string>={user:'users',post:'posts',comment:'post_comments',space:'spaces',media:'media_assets'};
       const found=await client.query(`SELECT 1 FROM ${table[v.targetType]} WHERE id=$1`,[v.targetId]);
       if(!found.rowCount) throw new NotFoundException('Report target not found.');
@@ -39,6 +40,8 @@ export class ModerationService {
       await client.query(`INSERT INTO user_audit_events(actor_id,subject_user_id,action,target_type,target_id,metadata) VALUES($1,NULL,'moderation.report.submitted','report',$2,jsonb_build_object('targetType',$3::text,'reason',$4::text))`,[reporterId,created.rows[0].id,v.targetType,v.reason]);
       return created.rows[0];
     });
+    this.metrics?.recordModerationOperation('report_submitted', 'open');
+    return created;
   }
 
   async listMine(userId:string,limit=30) {
@@ -93,7 +96,7 @@ export class ModerationService {
     if(v.action!==undefined&&!['none','hide','restore','suspend_user','unsuspend_user','remove_media'].includes(String(v.action))) throw new BadRequestException('Invalid moderation action.');
     if(v.decision!=='resolve'&&v.action!==undefined&&v.action!=='none') throw new BadRequestException('Moderation actions can only be applied when resolving a report.');
     if(v.note!==undefined&&(typeof v.note!=='string'||v.note.length>2000)) throw new BadRequestException('note must not exceed 2000 characters.');
-    return this.db.transaction(async client=>{
+    const updated = await this.db.transaction(async client=>{
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const found=await client.query(`SELECT * FROM user_reports WHERE id=$1 FOR UPDATE`,[reportId]);
       if(!found.rowCount) throw new NotFoundException('Report not found.');
@@ -106,6 +109,9 @@ export class ModerationService {
       await client.query(`INSERT INTO moderation_audit_events(moderator_id,report_id,target_type,target_id,decision,action,note) VALUES($1,$2,$3,$4,$5,$6,$7)`,[userId,reportId,report.target_type,report.target_id,next,action,v.note??null]);
       return updated.rows[0];
     });
+    const outcome = updated.status as 'reviewing' | 'resolved' | 'dismissed';
+    this.metrics?.recordModerationOperation('review_decision', outcome);
+    return updated;
   }
 
   private async applyAction(client:{query:(sql:string,values?:unknown[])=>Promise<any>},target:Target,id:string,action:string) {
