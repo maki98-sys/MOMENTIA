@@ -323,7 +323,7 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     expect(parts.rowCount).toBe(0);
 
     const queued = await pool.query(
-      `SELECT storage_key FROM media_storage_deletions
+      `SELECT id,storage_key,storage_provider FROM media_storage_deletions
        WHERE media_asset_id=$1 ORDER BY storage_key`,
       [assetId],
     );
@@ -331,6 +331,31 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
       `parts/${userId}/${uploadId}/0-${partChecksum}`,
       `pending/${userId}/${assetId}`,
     ].sort());
+
+    // Exercise the same claim -> physical remove -> completion lifecycle used by
+    // the media worker, rather than stopping after the cleanup queue is populated.
+    const originalKey = `pending/${userId}/${assetId}`;
+    objects.set(originalKey, Buffer.from('expired-original'));
+    const workerId = 'media-expired-upload-cleanup';
+    const claimed = await processing.claimDeletions(workerId, 10);
+    expect(claimed).toHaveLength(2);
+    for (const deletion of claimed) {
+      await storage.remove(String(deletion.storage_key));
+      await processing.completeDeletion(workerId, String(deletion.id), {
+        attempts: Number(deletion.attempts),
+        success: true,
+      });
+    }
+
+    expect(objects.has(originalKey)).toBe(false);
+    expect(objects.has(`parts/${userId}/${uploadId}/0-${partChecksum}`)).toBe(false);
+    const completed = await pool.query(
+      `SELECT status,attempts,locked_by FROM media_storage_deletions
+       WHERE media_asset_id=$1 ORDER BY storage_key`,
+      [assetId],
+    );
+    expect(completed.rows).toHaveLength(2);
+    expect(completed.rows.every(row => row.status === 'completed' && row.attempts === 1 && row.locked_by === null)).toBe(true);
     await expect(service.completeResumableUpload(userId, uploadId)).rejects.toMatchObject({ status: 409 });
   });
 
