@@ -96,14 +96,12 @@ describe('NotificationsService', () => {
     process.env.PUSH_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
     const { encryptPushToken } = await import('./push-token-crypto');
     const oldCipher = encryptPushToken('ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]');
+    const invalidationQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 0 });
     const transaction = jest.fn()
       .mockImplementationOnce(async (work: any) => work({ query: jest.fn()
         .mockResolvedValueOnce({ rows: [{ id: 'outbox-1', notification_id: 'n1', user_id: 'user-1', device_id: 'device-1', attempts: 1 }], rowCount: 1 })
         .mockResolvedValueOnce({ rows: [{ id: 'outbox-1', notification_id: 'n1', user_id: 'user-1', device_id: 'device-1', attempts: 1, platform: 'ios', push_token_encrypted: oldCipher, category: 'social.comment', payload: {} }], rowCount: 1 }) }))
-      .mockImplementationOnce(async (work: any) => {
-        const clientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 0 });
-        return work({ query: clientQuery });
-      });
+      .mockImplementationOnce(async (work: any) => work({ query: invalidationQuery }));
     const dispatchService = new NotificationsService({ query, transaction } as unknown as DatabaseService);
     query.mockResolvedValueOnce({ rows: [{ revoked_at: null, platform: 'ios', push_token_encrypted: oldCipher, push_enabled: true, actor_blocked: false }], rowCount: 1 });
     const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
@@ -112,8 +110,9 @@ describe('NotificationsService', () => {
     } as Response);
     try {
       await expect(dispatchService.dispatchPushBatch(1)).resolves.toEqual({ claimed: 1, delivered: 0, failed: 0 });
-      const invalidationClient = (transaction.mock.calls[1] as any);
-      expect(invalidationClient).toBeDefined();
+      expect(invalidationQuery).toHaveBeenCalledTimes(1);
+      expect(invalidationQuery.mock.calls[0][0]).toContain('push_token_encrypted=$2');
+      expect(invalidationQuery.mock.calls[0][1]).toEqual(['device-1', oldCipher]);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
