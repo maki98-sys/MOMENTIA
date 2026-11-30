@@ -178,4 +178,25 @@ describe('AlbumsService',()=>{
   expect(q.mock.calls[2][0]).toContain('UPDATE space_album_items');
   expect(q.mock.calls[3][0]).toContain('album.item_updated');
  });
+ it('prevents regular members from removing their own item from an admin-only album',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'item1',added_by:'u1',visibility:'admins',role:'member'}],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.removeItem('u1','s1','a1','item1')).rejects.toBeInstanceOf(NotFoundException);
+  expect(clientQuery.mock.calls[1][0]).toContain('a.visibility');
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+ });
+ it('allows moderators to remove items from admin-only albums',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'item1',added_by:'u2',visibility:'admins',role:'moderator'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.removeItem('u1','s1','a1','item1')).resolves.toEqual({removed:true});
+  expect(clientQuery.mock.calls[2][0]).toContain("status='removed'");
+  expect(clientQuery.mock.calls[3][0]).toContain('album.item_removed');
+ });
+
 });
