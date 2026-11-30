@@ -76,9 +76,16 @@ export async function registerPushDevice(projectId: string = env.easProjectId ??
 /** Persist Expo token rotations using the same stable device key. */
 export function subscribeToPushTokenRotation(
   onError?: (error: unknown) => void,
+  projectId: string = env.easProjectId ?? '',
 ): ReturnType<typeof Notifications.addPushTokenListener> {
-  return Notifications.addPushTokenListener(token => {
-    void saveDevice(token.data).catch(error => onError?.(error));
+  return Notifications.addPushTokenListener(() => {
+    // The native device token emitted by this listener is not an Expo push
+    // token. Exchange it through Expo's service before persisting it in the API.
+    void (async () => {
+      if (!projectId.trim()) throw new Error('Falta configurar el EAS projectId de Momentia.');
+      const expoToken = await Notifications.getExpoPushTokenAsync({ projectId });
+      await saveDevice(expoToken.data);
+    })().catch(error => onError?.(error));
   });
 }
 
