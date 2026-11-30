@@ -116,6 +116,32 @@ describe('AlbumsService',()=>{
   expect(clientQuery.mock.calls[3][0]).toContain('ON CONFLICT(album_id,media_asset_id) DO NOTHING');
   expect(clientQuery).toHaveBeenCalledTimes(4);
  });
+ it('does not expose admin-only album media through the shared timeline',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'admins',role:'moderator'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'m1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'item1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).resolves.toMatchObject({id:'item1'});
+  expect(clientQuery).toHaveBeenCalledTimes(5);
+  expect(clientQuery.mock.calls[4][0]).toContain('space_audit_events');
+  expect(clientQuery.mock.calls.some(([sql]:[string])=>sql.includes('INSERT INTO timeline_entries'))).toBe(false);
+ });
+ it('adds regular album media to the shared timeline',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'member'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'m1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'item1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).resolves.toMatchObject({id:'item1'});
+  expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO timeline_entries');
+  expect(clientQuery.mock.calls[5][0]).toContain('space_audit_events');
+ });
  it('prevents a regular member from removing another member album entry',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rows:[],rowCount:0})
