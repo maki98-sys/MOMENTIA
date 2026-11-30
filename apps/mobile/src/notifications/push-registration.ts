@@ -76,7 +76,7 @@ export async function registerPushDevice(projectId: string = env.easProjectId ??
 /** Persist Expo token rotations using the same stable device key. */
 export function subscribeToPushTokenRotation(
   onError?: (error: unknown) => void,
-): Notifications.Subscription {
+): ReturnType<typeof Notifications.addPushTokenListener> {
   return Notifications.addPushTokenListener(token => {
     void saveDevice(token.data).catch(error => onError?.(error));
   });
