@@ -56,6 +56,29 @@ export class ModerationService {
     return r.rows;
   }
 
+  async getOperationsSummary(userId:string) {
+    this.assertModerator(userId);
+    const result=await this.db.query(
+      `SELECT
+         count(*)::text AS total_reports,
+         count(*) FILTER (WHERE status='open')::text AS open_reports,
+         count(*) FILTER (WHERE status='reviewing')::text AS reviewing_reports,
+         count(*) FILTER (WHERE status='resolved')::text AS resolved_reports,
+         count(*) FILTER (WHERE status='dismissed')::text AS dismissed_reports,
+         COALESCE(EXTRACT(EPOCH FROM now()-min(created_at) FILTER (WHERE status='open'))::bigint,0)::text AS oldest_open_age_seconds,
+         COALESCE((SELECT jsonb_object_agg(reason,report_count)
+                   FROM (SELECT reason,count(*)::int AS report_count
+                         FROM user_reports WHERE status IN ('open','reviewing')
+                         GROUP BY reason) reason_counts),'{}'::jsonb) AS active_reports_by_reason
+       FROM user_reports`,
+    );
+    const row=result.rows[0]??{};
+    return Object.fromEntries(Object.entries(row).map(([key,value])=>[
+      key,
+      key==='active_reports_by_reason'?(value??{}):String(value??'0'),
+    ]));
+  }
+
   private assertModerator(userId:string) {
     if(!this.isModerator(userId)) throw new ForbiddenException('Platform moderator permission is required.');
   }
