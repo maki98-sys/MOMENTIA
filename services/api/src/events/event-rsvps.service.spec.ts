@@ -115,11 +115,14 @@ describe('EventRsvpsService',()=>{
   it('removes only the caller RSVP from an event where they remain an active member',async()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
-      .mockResolvedValueOnce({rows:[{id:'rsvp-1'}],rowCount:1});
+      .mockResolvedValueOnce({rows:[{id:'rsvp-1'}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:1});
     useTransaction(clientQuery);
     await expect(service.remove('u1','event-1')).resolves.toEqual({removed:true});
     expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
     expect(clientQuery.mock.calls[1][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain("'event.rsvp_removed'");
+    expect(clientQuery.mock.calls[2][1]).toEqual(['event-1','u1','rsvp-1']);
   });
 
   it('returns not found when the caller has no removable RSVP',async()=>{
