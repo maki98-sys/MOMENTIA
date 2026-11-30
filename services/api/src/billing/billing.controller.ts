@@ -1,4 +1,4 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedRequest } from '../auth/auth.types';
 import { OidcBearerGuard } from '../auth/oidc-bearer.guard';
@@ -22,5 +22,11 @@ export class BillingController {
   @Get('me/subscriptions')
   listMySubscriptions(@Req() request: Request & AuthenticatedRequest) {
     return this.billing.listMySubscriptions(request.userId!);
+  }
+
+  @Get('ops/billing/summary')
+  getOperationsSummary(@Req() request: Request & AuthenticatedRequest) {
+    if(!request.userId) throw new ForbiddenException('Authenticated moderator identity is required.');
+    return this.billing.getOperationsSummary(request.userId);
   }
 }

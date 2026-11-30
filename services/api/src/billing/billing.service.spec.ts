@@ -115,4 +115,40 @@ describe('BillingService', () => {
     await expect(service.getEntitlements('user-1')).resolves.toBeNull();
   });
 
+
+  it('requires moderator authorization for aggregate billing operations metrics', async () => {
+    const previous=process.env.MOMENTIA_MODERATOR_USER_IDS;
+    delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+    try {
+      await expect(service.getOperationsSummary('user-1')).rejects.toMatchObject({status:403});
+      expect(db.query).not.toHaveBeenCalled();
+    } finally {
+      if(previous===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+      else process.env.MOMENTIA_MODERATOR_USER_IDS=previous;
+    }
+  });
+
+  it('returns aggregate operations counts without exposing subscriber identities', async () => {
+    const previous=process.env.MOMENTIA_MODERATOR_USER_IDS;
+    process.env.MOMENTIA_MODERATOR_USER_IDS='moderator-1, moderator-2';
+    db.query.mockResolvedValue({rows:[{
+      subscription_count:'12',active_subscriptions:'8',trialing_subscriptions:'1',
+      past_due_subscriptions:'2',ended_subscriptions:'1',webhook_pending:'3',
+      webhook_processing:'1',webhook_dead_letter:'2',media_assets:'30',storage_bytes:'987654',
+    }],rowCount:1} as never);
+    try {
+      await expect(service.getOperationsSummary('moderator-2')).resolves.toEqual({
+        subscription_count:'12',active_subscriptions:'8',trialing_subscriptions:'1',
+        past_due_subscriptions:'2',ended_subscriptions:'1',webhook_pending:'3',
+        webhook_processing:'1',webhook_dead_letter:'2',media_assets:'30',storage_bytes:'987654',
+      });
+      expect(db.query).toHaveBeenCalledTimes(1);
+      expect(db.query.mock.calls[0][0]).toContain('webhook_dead_letter');
+      expect(db.query.mock.calls[0][0]).not.toContain('user_id,');
+    } finally {
+      if(previous===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
+      else process.env.MOMENTIA_MODERATOR_USER_IDS=previous;
+    }
+  });
+
 });
