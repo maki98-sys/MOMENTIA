@@ -25,4 +25,13 @@ describe('BillingController',()=>{
   expect(controller.listMySubscriptions(req)).toEqual([]);
   expect(listMySubscriptions).toHaveBeenCalledWith('subscriber-1');
  });
+
+ it('exposes aggregate operations summary only through authenticated moderator identity',()=>{
+  getEntitlements.mockReturnValueOnce({summary:true});
+  const billingWithOps={...service,getOperationsSummary:jest.fn().mockReturnValueOnce({active_subscriptions:'2'})} as unknown as BillingService;
+  const opsController=new BillingController(billingWithOps);
+  expect(opsController.getOperationsSummary(req)).toEqual({active_subscriptions:'2'});
+  expect((billingWithOps as any).getOperationsSummary).toHaveBeenCalledWith('subscriber-1');
+ });
+
 });
