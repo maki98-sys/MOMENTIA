@@ -91,4 +91,22 @@ describe('ModerationService',()=>{
     expect(transaction).not.toHaveBeenCalled();
   });
 
+  it('returns aggregate moderation operations metrics without report identities',async()=>{
+    query.mockResolvedValueOnce({rows:[{
+      total_reports:'12',open_reports:'4',reviewing_reports:'2',resolved_reports:'5',
+      dismissed_reports:'1',oldest_open_age_seconds:'3600',
+      active_reports_by_reason:{spam:3,harassment:1},
+    }],rowCount:1});
+    await expect(service.getOperationsSummary('moderator-1')).resolves.toEqual({
+      total_reports:'12',open_reports:'4',reviewing_reports:'2',resolved_reports:'5',
+      dismissed_reports:'1',oldest_open_age_seconds:'3600',
+      active_reports_by_reason:{spam:3,harassment:1},
+    });
+    expect(query.mock.calls[0][0]).not.toMatch(/reporter_id|target_id|details/i);
+  });
+  it('denies moderation operations summary to non-moderators',async()=>{
+    await expect(service.getOperationsSummary('ordinary-user')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
 });

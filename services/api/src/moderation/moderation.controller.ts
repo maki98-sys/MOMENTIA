@@ -14,6 +14,8 @@ export class ModerationController {
   listMine(@Req() req:Request&AuthenticatedRequest,@Query('limit') limit?:string) { return this.moderation.listMine(req.userId!,Number(limit)||30); }
   @Get('moderation/reports')
   queue(@Req() req:Request&AuthenticatedRequest,@Query('status') status?:string,@Query('limit') limit?:string) { return this.moderation.queue(req.userId!,status??'open',Number(limit)||50); }
+  @Get('moderation/summary')
+  operationsSummary(@Req() req:Request&AuthenticatedRequest) { return this.moderation.getOperationsSummary(req.userId!); }
   @Post('moderation/reports/:reportId/review')
   review(@Req() req:Request&AuthenticatedRequest,@Param('reportId') id:string,@Body() body:unknown) { return this.moderation.review(req.userId!,id,body); }
 }
