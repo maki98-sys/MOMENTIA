@@ -46,7 +46,6 @@ export async function registerPushDevice(projectId: string = env.easProjectId ??
   permission: 'granted' | 'denied';
   device: RegisteredDevice;
 }> {
-  if (!projectId.trim()) throw new Error('Falta configurar el EAS projectId de Momentia.');
   const platform = nativePlatform();
 
   if (platform === 'android') {
@@ -65,6 +64,7 @@ export async function registerPushDevice(projectId: string = env.easProjectId ??
     || permissions.ios?.status === Notifications.IosAuthorizationStatus.PROVISIONAL;
   let pushToken: string | null = null;
   if (granted) {
+    if (!projectId.trim()) throw new Error('Falta configurar el EAS projectId de Momentia.');
     pushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   }
 
