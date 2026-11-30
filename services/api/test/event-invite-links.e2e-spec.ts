@@ -110,7 +110,10 @@ describe('Event invite links (PostgreSQL)', () => {
 
   it('does not redeem an expired link', async () => {
     const link = await invitations.createLink(ownerId, spaceId, { maxUses: 2 });
-    await pool.query("UPDATE space_invitations SET expires_at=now()-interval '1 second' WHERE id=$1", [link.id]);
+    await pool.query(
+      "UPDATE space_invitations SET created_at=now()-interval '2 days', expires_at=now()-interval '1 second' WHERE id=$1",
+      [link.id],
+    );
 
     await expect(invitations.redeemLink(memberOneId, { token: link.token }))
       .rejects.toThrow('Invite link is invalid or no longer available.');
