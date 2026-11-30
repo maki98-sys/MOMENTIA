@@ -78,7 +78,7 @@ describe('EventInvitationsService',()=>{
    .mockResolvedValueOnce({rowCount:1,rows:[]});
   useTx(q);
   await expect(service.respond('u2','11111111-1111-4111-8111-111111111111','accept')).resolves.toEqual({invitationId:'11111111-1111-4111-8111-111111111111',spaceId:'s1',status:'accepted'});
-  expect(q.mock.calls[6][0]).toContain("state IN ('left','removed')");
+  expect(q.mock.calls[6][0]).toContain("state IN ('invited','left','removed')");
   expect(q.mock.calls[8][0]).toContain('event.invitation_accepted');
  });
  it('does not let a banned user accept an event invitation',async()=>{
