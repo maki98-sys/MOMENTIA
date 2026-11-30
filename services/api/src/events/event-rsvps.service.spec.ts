@@ -16,14 +16,16 @@ describe('EventRsvpsService',()=>{
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{role:'admin'}],rowCount:1})
       .mockResolvedValueOnce({rows:[{going:2,interested:1,declined:0,additional_guests:1}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{response:'going',guest_count:1,note:'On my way'}],rowCount:1})
       .mockResolvedValueOnce({rows:[{user_id:'u2',display_name:'Member',response:'going'}],rowCount:1});
     useTransaction(clientQuery);
     await expect(service.summary('u1','s1')).resolves.toMatchObject({
-      going:2,interested:1,attendees:[{user_id:'u2',display_name:'Member',response:'going'}],
+      going:2,interested:1,my_rsvp:{response:'going',guest_count:1,note:'On my way'},attendees:[{user_id:'u2',display_name:'Member',response:'going'}],
     });
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
     expect(clientQuery.mock.calls[2][0]).toContain("u.status='active'");
-    expect(clientQuery.mock.calls[3][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[3][0]).toContain('FROM event_rsvps WHERE space_id=$1 AND user_id=$2');
+    expect(clientQuery.mock.calls[4][0]).toContain("u.status='active'");
   });
 
   it('does not return RSVP counts to a user without active membership',async()=>{
@@ -39,12 +41,14 @@ describe('EventRsvpsService',()=>{
     const clientQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{role:'member'}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{going:3,interested:2,declined:1,additional_guests:4}],rowCount:1});
+      .mockResolvedValueOnce({rows:[{going:3,interested:2,declined:1,additional_guests:4}],rowCount:1})
+      .mockResolvedValueOnce({rows:[],rowCount:0});
     useTransaction(clientQuery);
     await expect(service.summary('u1','event-1')).resolves.toEqual({
-      going:3,interested:2,declined:1,additional_guests:4,
+      going:3,interested:2,declined:1,additional_guests:4,my_rsvp:null,
     });
-    expect(clientQuery).toHaveBeenCalledTimes(3);
+    expect(clientQuery).toHaveBeenCalledTimes(4);
+    expect(clientQuery.mock.calls[3][1]).toEqual(['event-1','u1']);
   });
 
   it.each([
