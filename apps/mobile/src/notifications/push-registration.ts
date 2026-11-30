@@ -3,8 +3,10 @@ import * as Crypto from 'expo-crypto';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { apiRequest } from '../api/client';
+import { env } from '../config/env';
 
 const DEVICE_KEY = 'momentia.device-key';
+const REGISTERED_DEVICE_ID = 'momentia.registered-device-id';
 
 type RegisteredDevice = {
   id: string;
@@ -40,7 +42,7 @@ async function saveDevice(pushToken: string | null): Promise<RegisteredDevice> {
 }
 
 /** Call after authentication and only after the user opts into notifications. */
-export async function registerPushDevice(projectId: string): Promise<{
+export async function registerPushDevice(projectId: string = env.easProjectId ?? ''): Promise<{
   permission: 'granted' | 'denied';
   device: RegisteredDevice;
 }> {
@@ -66,7 +68,9 @@ export async function registerPushDevice(projectId: string): Promise<{
     pushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   }
 
-  return { permission: granted ? 'granted' : 'denied', device: await saveDevice(pushToken) };
+  const device = await saveDevice(pushToken);
+  await SecureStore.setItemAsync(REGISTERED_DEVICE_ID, device.id);
+  return { permission: granted ? 'granted' : 'denied', device };
 }
 
 /** Persist Expo token rotations using the same stable device key. */
@@ -78,14 +82,22 @@ export function subscribeToPushTokenRotation(
   });
 }
 
-export async function heartbeatPushDevice(deviceId: string): Promise<{ id: string; last_seen_at: string }> {
-  return apiRequest('/auth/devices/' + encodeURIComponent(deviceId) + '/heartbeat', { method: 'POST' });
+export async function heartbeatPushDevice(deviceId?: string): Promise<{ id: string; last_seen_at: string }> {
+  const id = deviceId ?? await SecureStore.getItemAsync(REGISTERED_DEVICE_ID);
+  if (!id) throw new Error('Este dispositivo todavía no está registrado.');
+  return apiRequest('/auth/devices/' + encodeURIComponent(id) + '/heartbeat', { method: 'POST' });
 }
 
-export async function revokePushDevice(deviceId: string): Promise<{
+export async function revokePushDevice(deviceId?: string): Promise<{
   revoked: boolean;
   revokedSessions: number;
   cancelledPushDeliveries: number;
 }> {
-  return apiRequest('/auth/devices/' + encodeURIComponent(deviceId), { method: 'DELETE' });
+  const id = deviceId ?? await SecureStore.getItemAsync(REGISTERED_DEVICE_ID);
+  if (!id) return { revoked: false, revokedSessions: 0, cancelledPushDeliveries: 0 };
+  const result = await apiRequest<{ revoked: boolean; revokedSessions: number; cancelledPushDeliveries: number }>(
+    '/auth/devices/' + encodeURIComponent(id), { method: 'DELETE' },
+  );
+  await SecureStore.deleteItemAsync(REGISTERED_DEVICE_ID);
+  return result;
 }
