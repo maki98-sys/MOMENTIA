@@ -13,6 +13,7 @@ export class MetricsController {
 
   @Get()
   @Header('Cache-Control', 'no-store')
+  @Header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8')
   async scrape(@Req() request: Request): Promise<string> {
     const expected = this.config.get<string>('METRICS_BEARER_TOKEN');
     if (!expected) throw new NotFoundException();
