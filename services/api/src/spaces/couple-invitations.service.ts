@@ -67,7 +67,7 @@ export class CoupleInvitationsService {
       if(invitation.status!=='pending') throw new BadRequestException('Invitation has already been answered.');
       if(new Date(String(invitation.expires_at)).getTime()<=Date.now()) {
         await client.query(`UPDATE couple_invitations SET status='expired',responded_at=now() WHERE id=$1`,[invitationId]);
-        throw new BadRequestException('Invitation has expired.');
+        return {invitationId,status:'expired'};
       }
       const inviterId=String(invitation.inviter_id);
       const inviter=await client.query(`SELECT id FROM users WHERE id=$1 AND status='active' FOR SHARE`,[inviterId]);
