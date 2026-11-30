@@ -260,7 +260,7 @@ describe('MediaProcessingService',()=>{
       .rejects.toBeInstanceOf(NotFoundException);
   });
   it('lists dead-letter deletion metadata for moderators without exposing storage identifiers',async()=>{
-    const rows=[{id:deletionId,media_asset_id:assetId,attempts:5,max_attempts:5,last_error_code:'RETRY_EXHAUSTED:S3_UNAVAILABLE',dead_lettered_at:'2026-11-30T00:00:00.000Z',created_at:'2026-11-29T00:00:00.000Z',updated_at:'2026-11-30T00:00:00.000Z',total_count:1}];
+    const rows=[{id:deletionId,media_asset_id:assetId,attempts:5,max_attempts:5,last_error_code:'RETRY_EXHAUSTED:S3_UNAVAILABLE',dead_lettered_at:'2026-11-30T00:00:00.000Z',created_at:'2026-11-29T00:00:00.000Z',total_count:1}];
     query.mockResolvedValueOnce({rows,rowCount:1});
     process.env.MOMENTIA_MODERATOR_USER_IDS='moderator-1';
     await expect(service.listDeadLetterDeletions('moderator-1',500)).resolves.toEqual(rows);
