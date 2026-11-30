@@ -13,13 +13,15 @@ describe('AlbumsController', () => {
   const create = jest.fn();
   const listItems = jest.fn();
   const addItem = jest.fn();
+  const updateAlbum = jest.fn();
+  const updateItem = jest.fn();
   const removeItem = jest.fn();
-  const service = { list, create, listItems, addItem, removeItem } as unknown as AlbumsService;
+  const service = { list, create, listItems, addItem, removeItem, updateAlbum, updateItem } as unknown as AlbumsService;
   const controller = new AlbumsController(service);
   const request = { userId: '11111111-1111-4111-8111-111111111111' } as Request & AuthenticatedRequest;
 
   beforeEach(() => {
-    for (const mock of [list, create, listItems, addItem, removeItem]) mock.mockReset();
+    for (const mock of [list, create, listItems, addItem, removeItem, updateAlbum, updateItem]) mock.mockReset();
   });
 
   it('lists albums within the authenticated user and space scope', () => {
@@ -65,5 +67,12 @@ describe('AlbumsController', () => {
     removeItem.mockReturnValueOnce({ removed: true });
     expect(controller.remove(request, 'space-1', 'album-1', 'item-1')).toEqual({ removed: true });
     expect(removeItem).toHaveBeenCalledWith(request.userId, 'space-1', 'album-1', 'item-1');
+  });
+  it('routes album and item edits through the authenticated user scope', () => {
+    const body = { name: 'Updated album' };
+    controller.update(request, 'space-1', 'album-1', body);
+    controller.updateItem(request, 'space-1', 'album-1', 'item-1', { caption: 'Updated' });
+    expect(updateAlbum).toHaveBeenCalledWith(request.userId, 'space-1', 'album-1', body);
+    expect(updateItem).toHaveBeenCalledWith(request.userId, 'space-1', 'album-1', 'item-1', { caption: 'Updated' });
   });
 });
