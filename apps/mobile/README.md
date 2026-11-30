@@ -7,16 +7,19 @@ Aplicación nativa Android/iOS basada en Expo, React Native y TypeScript.
 1. Instalar Node.js 22 o superior y las herramientas Android/iOS correspondientes.
 2. Desde esta carpeta ejecutar `npm install`.
 3. Definir `EXPO_PUBLIC_API_URL` apuntando a la API (por ejemplo `http://10.0.2.2:3000/api/v1` para Android Emulator).
-4. Ejecutar `npm run start`; para cámara, SQLite y SecureStore se recomienda un Development Build.
+4. Para push, configurar `EXPO_PUBLIC_EAS_PROJECT_ID` con el UUID real del proyecto EAS; no usar un valor ficticio.
+5. Ejecutar `npm run start`; para cámara, SQLite, SecureStore y notificaciones push se recomienda un Development Build.
 
 ## Base inicial implementada
 
 - Navegación Expo Router.
 - Cliente HTTP con Bearer token opcional y errores tipados.
-- Almacenamiento seguro de token mediante Expo SecureStore.
+- Almacenamiento seguro de token y clave estable del dispositivo mediante Expo SecureStore.
+- Adaptador de registro push Expo para Android/iOS: permisos bajo consentimiento, canal Android, token Expo cifrado en API, sincronización de rotación, heartbeat y revocación del dispositivo.
+- La función `registerPushDevice()` debe invocarse después de autenticar al usuario y cuando este active las notificaciones; `subscribeToPushTokenRotation()` debe mantenerse mientras la sesión esté activa. Antes de cerrar sesión, ejecutar `revokePushDevice()` mientras el Bearer token siga disponible.
 - SQLite local con tablas iniciales para operaciones pendientes y entidades cacheadas.
 - Pantalla de arranque con comprobación de API y base local.
 
 ## Aún pendiente
 
-Autenticación UI/OIDC completa, navegación por experiencias, cámara y flujo de carga, cola de sincronización/reintentos, conflictos, notificaciones, audio nativo, pruebas y builds firmadas. La tabla local no implica que la sincronización offline esté implementada todavía.
+Autenticación UI/OIDC completa y conexión del adaptador push al flujo real de inicio/cierre de sesión, navegación por experiencias, cámara y flujo de carga, cola de sincronización/reintentos, conflictos, presentación de notificaciones, audio nativo, pruebas móviles y builds firmadas. El registro push queda implementado como módulo reutilizable, pero no se activa automáticamente hasta que exista el flujo de autenticación UI. La tabla local no implica que la sincronización offline esté implementada todavía.

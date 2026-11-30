@@ -2,10 +2,12 @@ import { z } from 'zod';
 
 const EnvSchema = z.object({
   EXPO_PUBLIC_API_URL: z.string().url().default('http://localhost:3000/api/v1'),
+  EXPO_PUBLIC_EAS_PROJECT_ID: z.string().uuid().optional(),
 });
 
 const parsed = EnvSchema.safeParse({
   EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+  EXPO_PUBLIC_EAS_PROJECT_ID: process.env.EXPO_PUBLIC_EAS_PROJECT_ID,
 });
 
 if (!parsed.success) {
@@ -14,4 +16,5 @@ if (!parsed.success) {
 
 export const env = {
   apiUrl: parsed.data.EXPO_PUBLIC_API_URL.replace(/\/$/, ''),
+  easProjectId: parsed.data.EXPO_PUBLIC_EAS_PROJECT_ID,
 };
