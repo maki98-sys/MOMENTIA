@@ -252,17 +252,21 @@ export class NotificationsService {
 
   async completePushDelivery(
     outboxId: string,
+    attempt: number,
     result: { delivered: true; providerMessageId?: string } | { delivered: false; errorCode: string },
   ) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(outboxId)) {
       throw new BadRequestException('outboxId must be a UUID.');
     }
+    if (!Number.isSafeInteger(attempt) || attempt < 1 || attempt > 8) {
+      throw new BadRequestException('attempt must be an integer between 1 and 8.');
+    }
     if (result.delivered) {
       const updated = await this.db.query(
         `UPDATE notification_outbox SET status='delivered',provider_message_id=$2,
            delivered_at=now(),last_error_code=NULL,processing_started_at=NULL
-         WHERE id=$1 AND status='processing' RETURNING id,status,delivered_at`,
-        [outboxId,result.providerMessageId?.slice(0,255) ?? null],
+         WHERE id=$1 AND status='processing' AND attempts=$3 RETURNING id,status,delivered_at`,
+        [outboxId,result.providerMessageId?.slice(0,255) ?? null,attempt],
       );
       if (!updated.rowCount) throw new NotFoundException('Processing delivery not found.');
       return updated.rows[0];
@@ -273,9 +277,9 @@ export class NotificationsService {
          status=CASE WHEN attempts>=8 THEN 'cancelled' ELSE 'failed' END,
          last_error_code=$2,processing_started_at=NULL,
          next_attempt_at=now()+make_interval(secs=>LEAST(3600,30*(2^LEAST(attempts,7))::integer))
-       WHERE id=$1 AND status='processing'
+       WHERE id=$1 AND status='processing' AND attempts=$3
        RETURNING id,status,attempts,next_attempt_at`,
-      [outboxId,result.errorCode],
+      [outboxId,result.errorCode,attempt],
     );
     if (!updated.rowCount) throw new NotFoundException('Processing delivery not found.');
     return updated.rows[0];
@@ -374,12 +378,12 @@ export class NotificationsService {
           }
           throw new Error(providerError);
         }
-        await this.completePushDelivery(String(item.id), { delivered: true, providerMessageId: body.data.id });
+        await this.completePushDelivery(String(item.id), Number(item.attempts), { delivered: true, providerMessageId: body.data.id });
         delivered++;
       } catch (error) {
         const code = error instanceof Error ? error.message.slice(0, 120) : 'PUSH_DELIVERY_FAILED';
         try {
-          await this.completePushDelivery(String(item.id), { delivered: false, errorCode: code });
+          await this.completePushDelivery(String(item.id), Number(item.attempts), { delivered: false, errorCode: code });
         } catch {
           failed++;
           continue;
