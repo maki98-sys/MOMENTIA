@@ -5,11 +5,11 @@ jest.mock('../auth/oidc-bearer.guard',()=>({OidcBearerGuard:class OidcBearerGuar
 import { ModerationController } from './moderation.controller';
 
 describe('ModerationController',()=>{
- const submit=jest.fn(),listMine=jest.fn(),queue=jest.fn(),review=jest.fn(),getOperationsSummary=jest.fn();
- const service={submit,listMine,queue,review,getOperationsSummary} as unknown as ModerationService;
+ const submit=jest.fn(),listMine=jest.fn(),queue=jest.fn(),review=jest.fn(),getOperationsSummary=jest.fn(),listAuditEvents=jest.fn();
+ const service={submit,listMine,queue,review,getOperationsSummary,listAuditEvents} as unknown as ModerationService;
  const controller=new ModerationController(service);
  const req={userId:'moderator-1'} as Request&AuthenticatedRequest;
- beforeEach(()=>{for(const fn of [submit,listMine,queue,review,getOperationsSummary])fn.mockReset();});
+ beforeEach(()=>{for(const fn of [submit,listMine,queue,review,getOperationsSummary,listAuditEvents])fn.mockReset();});
  it('submits a report for the authenticated user with the original payload',()=>{
   const body={targetType:'post',targetId:'post-1',reason:'spam'};
   submit.mockReturnValueOnce({id:'report-1'});
@@ -33,6 +33,11 @@ describe('ModerationController',()=>{
   review.mockReturnValueOnce({id:'report-2',status:'resolved'});
   expect(controller.review(req,'report-2',body)).toEqual({id:'report-2',status:'resolved'});
   expect(review).toHaveBeenCalledWith('moderator-1','report-2',body);
+ });
+ it('lists moderation audit metadata for the authenticated moderator',()=>{
+  listAuditEvents.mockReturnValueOnce({items:[]});
+  expect(controller.audit(req,'20','00000000-0000-4000-8000-000000000001')).toEqual({items:[]});
+  expect(listAuditEvents).toHaveBeenCalledWith('moderator-1',20,'00000000-0000-4000-8000-000000000001');
  });
  it('returns the moderator operations summary for the authenticated identity',()=>{
   getOperationsSummary.mockReturnValueOnce({open_reports:'3'});
