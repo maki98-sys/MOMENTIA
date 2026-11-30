@@ -104,6 +104,16 @@ describe('ModerationService',()=>{
     });
     expect(query.mock.calls[0][0]).not.toMatch(/reporter_id|target_id|details/i);
   });
+  it('lists bounded moderation audit metadata and excludes private notes and target identities',async()=>{
+    query.mockResolvedValueOnce({rows:[{id:'audit-1',moderator_id:'moderator-1',report_id:'report-1',target_type:'post',decision:'resolved',action:'hide',created_at:new Date()}],rowCount:1});
+    await expect(service.listAuditEvents('moderator-1',25)).resolves.toMatchObject({items:[{decision:'resolved',action:'hide'}]});
+    expect(query.mock.calls[0][0]).not.toMatch(/note|reporter_id|target_id|details/i);
+    expect(query.mock.calls[0][1]).toEqual([null,25]);
+  });
+  it('rejects invalid report filters before querying audit history',async()=>{
+    await expect(service.listAuditEvents('moderator-1',50,'not-a-uuid')).rejects.toBeInstanceOf(BadRequestException);
+    expect(query).not.toHaveBeenCalled();
+  });
   it('denies moderation operations summary to non-moderators',async()=>{
     await expect(service.getOperationsSummary('ordinary-user')).rejects.toBeInstanceOf(ForbiddenException);
     expect(query).not.toHaveBeenCalled();
