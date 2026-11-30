@@ -10,9 +10,32 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      ["expo-camera", { "cameraPermission": "MOMENTIA necesita acceso a la cámara para capturar recuerdos." }],
-      ["expo-image-picker", { "photosPermission": "MOMENTIA necesita acceso a tus fotos para compartir recuerdos." }],
-      ["expo-sqlite", { "enableFTS": false }]
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "MOMENTIA necesita acceso a la cámara para capturar recuerdos."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "MOMENTIA necesita acceso a tus fotos para compartir recuerdos."
+        }
+      ],
+      [
+        "expo-sqlite",
+        {
+          "enableFTS": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#10131A",
+          "defaultChannel": "default"
+        }
+      ]
     ],
     "ios": {
       "supportsTablet": true,
@@ -20,8 +43,13 @@
     },
     "android": {
       "package": "com.momentia.mobile",
-      "permissions": ["CAMERA", "READ_MEDIA_IMAGES"]
+      "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES"
+      ]
     },
-    "experiments": { "typedRoutes": true }
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }
