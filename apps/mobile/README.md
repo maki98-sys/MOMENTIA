@@ -16,6 +16,7 @@ Aplicación nativa Android/iOS basada en Expo, React Native y TypeScript.
 - Cliente HTTP con Bearer token opcional y errores tipados.
 - Almacenamiento seguro de token y clave estable del dispositivo mediante Expo SecureStore.
 - Adaptador de registro push Expo para Android/iOS: permisos bajo consentimiento, canal Android, token Expo cifrado en API, sincronización de rotación, heartbeat y revocación del dispositivo.
+- Transporte Socket.IO de Social Audio con autenticación Bearer, reconexión automática, reingreso a sesión, heartbeat de presencia y eventos de snapshot/cola/participantes/reproducción; no implementa reproducción musical ni proveedor de catálogo.
 - La función `registerPushDevice()` debe invocarse después de autenticar al usuario y cuando este active las notificaciones; `subscribeToPushTokenRotation()` debe mantenerse mientras la sesión esté activa. Antes de cerrar sesión, ejecutar `revokePushDevice()` mientras el Bearer token siga disponible.
 - SQLite local con tablas iniciales para operaciones pendientes y entidades cacheadas.
 - Pantalla de arranque con comprobación de API y base local.
