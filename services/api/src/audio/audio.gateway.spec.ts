@@ -124,7 +124,8 @@ describe('AudioGateway', () => {
       signalJoinStarted();
     }));
     (audio.getSession as jest.Mock).mockResolvedValueOnce({ id: sessionId, server_version: 6 });
-    (audio.isActiveParticipant as jest.Mock).mockResolvedValueOnce(true);
+    (audio.isActiveParticipant as jest.Mock).mockResolvedValue(true);
+    (audio.leave as jest.Mock).mockResolvedValue({ left: true, sessionEnded: false });
     const socket = {
       data: { userId: 'user-123' },
       join: jest.fn().mockResolvedValue(undefined),
@@ -147,6 +148,8 @@ describe('AudioGateway', () => {
 
     expect(socket.leave).toHaveBeenCalledWith(`audio-session:${sessionId}`);
     expect(socket.data.sessionId).toBeUndefined();
+    expect(audio.isActiveParticipant).toHaveBeenLastCalledWith('user-123', sessionId);
+    expect(audio.leave).toHaveBeenCalledWith('user-123', sessionId);
   });
 
   it('keeps participant presence when another socket for the same user remains connected', async () => {
