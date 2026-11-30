@@ -23,6 +23,7 @@ import { SyncModule } from './sync/sync.module';
 import { PrivacyModule } from './privacy/privacy.module';
 import { EventRsvpsModule } from './events/event-rsvps.module';
 import { RequestObservabilityInterceptor } from './observability/request-observability.interceptor';
+import { ObservabilityModule } from './observability/observability.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { RequestObservabilityInterceptor } from './observability/request-observa
     SyncModule,
     PrivacyModule,
     EventRsvpsModule,
+    ObservabilityModule,
   ],
   providers: [
     {

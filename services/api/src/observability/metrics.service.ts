@@ -1,0 +1,45 @@
+import { Injectable } from '@nestjs/common';
+import { collectDefaultMetrics, Counter, Histogram, Registry } from 'prom-client';
+
+@Injectable()
+export class MetricsService {
+  private readonly registry = new Registry();
+  private readonly requests: Counter<string>;
+  private readonly duration: Histogram<string>;
+
+  constructor() {
+    this.registry.setDefaultLabels({ service: 'momentia-api' });
+    collectDefaultMetrics({ register: this.registry, prefix: 'momentia_' });
+    this.requests = new Counter({
+      name: 'momentia_http_requests_total',
+      help: 'Total completed HTTP requests.',
+      labelNames: ['method', 'route', 'status_code'],
+      registers: [this.registry],
+    });
+    this.duration = new Histogram({
+      name: 'momentia_http_request_duration_seconds',
+      help: 'HTTP request duration in seconds.',
+      labelNames: ['method', 'route', 'status_code'],
+      buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10],
+      registers: [this.registry],
+    });
+  }
+
+  recordHttpRequest(method: string, route: string, statusCode: number, durationMs: number): void {
+    const labels = {
+      method,
+      route,
+      status_code: String(statusCode),
+    };
+    this.requests.inc(labels);
+    this.duration.observe(labels, Math.max(0, durationMs) / 1000);
+  }
+
+  metrics(): Promise<string> {
+    return this.registry.metrics();
+  }
+
+  contentType(): string {
+    return this.registry.contentType;
+  }
+}

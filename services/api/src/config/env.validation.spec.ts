@@ -101,6 +101,7 @@ describe('environmentSchema', () => {
       EVENTS_WORKER_TOKEN: 'e'.repeat(32),
       AUDIO_WORKER_TOKEN: 'u'.repeat(32),
       BILLING_WORKER_TOKEN: 'b'.repeat(32),
+      METRICS_BEARER_TOKEN: 't'.repeat(32),
       PUSH_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
     };
     expect(environmentSchema.validate(base).error).toBeUndefined();
@@ -113,6 +114,7 @@ describe('environmentSchema', () => {
       'EVENTS_WORKER_TOKEN',
       'AUDIO_WORKER_TOKEN',
       'BILLING_WORKER_TOKEN',
+      'METRICS_BEARER_TOKEN',
       'PUSH_TOKEN_ENCRYPTION_KEY',
     ]) {
       const incomplete = { ...base };
