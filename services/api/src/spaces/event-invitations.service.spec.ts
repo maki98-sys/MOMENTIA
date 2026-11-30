@@ -111,4 +111,63 @@ describe('EventInvitationsService',()=>{
   await expect(service.respond('u1','bad','yes')).rejects.toBeInstanceOf(BadRequestException);
   expect(transaction).not.toHaveBeenCalled();
  });
+
+ it('validates shareable event invite link options',async()=>{
+  await expect(service.createLink('u1','s1',null)).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.createLink('u1','s1',{role:'admin'})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.createLink('u1','s1',{maxUses:501})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.createLink('u1','s1',{expiresInHours:721})).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+ it('creates a shareable event link while storing only its token hash',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'s1'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'link-1',role:'guest',max_uses:12}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  useTx(q);
+  const result=await service.createLink('u1','s1',{role:'guest',maxUses:12,expiresInHours:48});
+  expect(result).toMatchObject({id:'link-1',role:'guest'});
+  expect(result.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(q.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
+  expect(q.mock.calls[2][0]).toContain('token_hash');
+  expect(q.mock.calls[2][1][2]).not.toBe(result.token);
+  expect(q.mock.calls[3][0]).toContain('event.invite_link_created');
+ });
+ it('redeems a valid invite link and atomically counts its use',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // advisory lock
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'link-1',space_id:'s1',created_by:'u1',owner_id:'u1',role:'guest'}]}) // link
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'u2'}]}) // active account
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // no block
+   .mockResolvedValueOnce({rowCount:0,rows:[]}) // no membership
+   .mockResolvedValueOnce({rowCount:1,rows:[]}) // membership insert
+   .mockResolvedValueOnce({rowCount:1,rows:[{uses:1,max_uses:12}]}) // consume use
+   .mockResolvedValueOnce({rowCount:1,rows:[]}); // audit
+  useTx(q);
+  const token='A'.repeat(43);
+  await expect(service.redeemLink('u2',{token})).resolves.toEqual({spaceId:'s1',role:'guest',uses:1,maxUses:12});
+  expect(q.mock.calls[1][0]).toContain('token_hash=$1');
+  expect(q.mock.calls[1][0]).toContain('creator_membership');
+  expect(q.mock.calls[5][0]).toContain('space_memberships');
+  expect(q.mock.calls[6][0]).toContain('uses=uses+1');
+  expect(q.mock.calls[7][0]).toContain('event.invite_link_redeemed');
+ });
+ it('does not allow banned users to redeem event links',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'link-1',space_id:'s1',created_by:'u1',owner_id:'u1',role:'member'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'u2'}]})
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{state:'banned'}]});
+  useTx(q);
+  await expect(service.redeemLink('u2',{token:'B'.repeat(43)})).rejects.toBeInstanceOf(NotFoundException);
+  expect(q).toHaveBeenCalledTimes(5);
+ });
+ it('rejects malformed or unknown invite tokens before granting access',async()=>{
+  await expect(service.redeemLink('u2',{token:'short'})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.redeemLink('u2',{token:'A'.repeat(43),extra:true})).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
 });
