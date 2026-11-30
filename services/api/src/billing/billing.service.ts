@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
 @Injectable()
@@ -108,7 +108,6 @@ export class BillingService {
   async getOperationsSummary(moderatorId:string) {
     const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
     if(!moderators.includes(moderatorId)) {
-      const { ForbiddenException } = await import('@nestjs/common');
       throw new ForbiddenException('Platform moderator permission is required.');
     }
     const result=await this.db.query(
