@@ -29,25 +29,30 @@ export class DatabaseService implements OnApplicationShutdown {
   async transaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
     const startedAt = Date.now();
     let outcome: 'success' | 'error' = 'success';
-    const client = await this.pool.connect();
-    let discardClient=false;
+    let client: PoolClient | undefined;
+    let discardClient = false;
     try {
+      client = await this.pool.connect();
       await client.query('BEGIN');
       const result = await operation(client);
       await client.query('COMMIT');
       return result;
     } catch (error) {
       outcome = 'error';
-      try {
-        await client.query('ROLLBACK');
-      } catch {
-        // A connection that cannot roll back must not be returned to the pool.
-        discardClient=true;
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // A connection that cannot roll back must not be returned to the pool.
+          discardClient = true;
+        }
       }
       throw error;
     } finally {
-      if(discardClient) client.release(new Error('PostgreSQL transaction rollback failed.'));
-      else client.release();
+      if (client) {
+        if (discardClient) client.release(new Error('PostgreSQL transaction rollback failed.'));
+        else client.release();
+      }
       this.metrics.recordDatabaseOperation('transaction', outcome, Date.now() - startedAt);
     }
   }
