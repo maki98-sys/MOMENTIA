@@ -55,7 +55,9 @@ export class ProfileService {
   }
 
   async getPublicProfile(viewerId: string, targetId: string) {
-    const result = await this.database.query(
+    const result = await this.database.transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      return client.query(
       `SELECT u.id, p.display_name, p.bio, p.visibility, p.avatar_media_id,
               CASE WHEN ur.state = 'accepted' THEN true ELSE false END AS viewer_follows
        FROM users u
@@ -70,7 +72,8 @@ export class ProfileService {
          )
        LIMIT 1`,
       [viewerId, targetId],
-    );
+      );
+    });
     const row = result.rows[0] as Record<string, unknown> | undefined;
     if (!row) throw new NotFoundException('Profile not found.');
     const visibility = String(row.visibility);
