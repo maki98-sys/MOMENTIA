@@ -8,7 +8,7 @@ describe('ProfileService', () => {
   const database = { query, transaction } as unknown as DatabaseService;
   const service = new ProfileService(database);
 
-  beforeEach(() => { query.mockReset(); transaction.mockReset(); });
+  beforeEach(() => { query.mockReset(); transaction.mockReset(); transaction.mockImplementation(async (work: any) => work({ query })); });
 
   it('returns the authenticated account and nullable profile', async () => {
     query.mockResolvedValueOnce({ rows: [{
@@ -47,8 +47,9 @@ describe('ProfileService', () => {
     await expect(service.getPublicProfile('viewer-1', 'user-2')).resolves.toEqual({
       id: 'user-2', displayName: 'Bea', bio: 'Hola', avatarMediaId: null,
     });
-    expect(query.mock.calls[0][0]).toContain('user_blocks');
-    expect(query.mock.calls[0][0]).not.toContain('email_normalized');
+    expect(query.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(query.mock.calls[1][0]).toContain('user_blocks');
+    expect(query.mock.calls[1][0]).not.toContain('email_normalized');
   });
 
   it('hides private profiles from non-followers', async () => {
