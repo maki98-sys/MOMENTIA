@@ -8,7 +8,6 @@ import {
   type LanTransferResult,
 } from './lan-transfer';
 import type { LanAuthorizationScope } from './lan-authenticated-connection';
-import type { LanSecureFrame } from './lan-secure-channel';
 
 const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
