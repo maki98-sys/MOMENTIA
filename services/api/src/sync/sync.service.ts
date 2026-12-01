@@ -33,7 +33,7 @@ export class SyncService {
       const value = item as Record<string, unknown>;
       if (Object.keys(value).some(key => !['operationId','type','payload'].includes(key))) throw new BadRequestException('Unsupported sync operation fields.');
       if (!UUID.test(String(value.operationId ?? ''))) throw new BadRequestException('operationId must be a UUID.');
-      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
+      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove', 'space.create'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
       if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) throw new BadRequestException('Operation payload is required.');
       if (Buffer.byteLength(JSON.stringify(value.payload)) > 64000) throw new BadRequestException('Sync operation payload exceeds 64 KB.');
       return { operationId: String(value.operationId), type: String(value.type), payload: value.payload as Record<string, unknown> };
@@ -91,7 +91,8 @@ export class SyncService {
           else if (operation.type === 'event.rsvp.remove') created = await this.removeEventRsvp(client, userId, operation.payload);
           else if (operation.type === 'couple.journal.create') created = await this.createCoupleJournalEntry(client, userId, operation.payload);
           else if (operation.type === 'couple.journal.update') created = await this.updateCoupleJournalEntry(client, userId, operation.payload);
-          else created = await this.removeCoupleJournalEntry(client, userId, operation.payload);
+          else if (operation.type === 'couple.journal.remove') created = await this.removeCoupleJournalEntry(client, userId, operation.payload);
+          else created = await this.createSpace(client, userId, operation.payload);
           await client.query(
             `UPDATE sync_operation_receipts SET state='succeeded',result=$3::jsonb,completed_at=now()
              WHERE user_id=$1 AND operation_id=$2`,
@@ -126,6 +127,81 @@ export class SyncService {
       }
     }
     return { accepted: results.filter(r => r.state === 'succeeded').length, rejected: results.filter(r => r.state === 'rejected').length, results };
+  }
+
+  private async createSpace(client: any, userId: string, payload: Record<string, unknown>) {
+    const allowed = ['type','name','visibility','timezone','startsAt','endsAt','description','joinPolicy'];
+    if (Object.keys(payload).some(key => !allowed.includes(key))) throw new Error('INVALID_PAYLOAD');
+    const type = String(payload.type ?? '');
+    if (type !== 'EVENT' && type !== 'CIRCLE') throw new Error('INVALID_SPACE_TYPE');
+    const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+    if (!name || name.length > 120) throw new Error('INVALID_SPACE_NAME');
+    const visibility = String(payload.visibility ?? 'private');
+    if (!['private','unlisted','public'].includes(visibility)) throw new Error('INVALID_SPACE_VISIBILITY');
+    const timezone = payload.timezone ?? 'UTC';
+    if (typeof timezone !== 'string' || !timezone.trim() || timezone.length > 80) throw new Error('INVALID_TIMEZONE');
+    const startsAt = payload.startsAt ?? null;
+    const endsAt = payload.endsAt ?? null;
+    const description = payload.description ?? null;
+    const joinPolicy = String(payload.joinPolicy ?? 'invite');
+    if (type === 'EVENT') {
+      if (payload.description !== undefined || payload.joinPolicy !== undefined) throw new Error('INVALID_PAYLOAD');
+      for (const value of [startsAt,endsAt]) {
+        if (value !== null && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) throw new Error('INVALID_EVENT_DATE');
+      }
+      if (startsAt !== null && endsAt !== null && Date.parse(String(endsAt)) < Date.parse(String(startsAt))) throw new Error('INVALID_EVENT_RANGE');
+    } else {
+      if (payload.startsAt !== undefined || payload.endsAt !== undefined || payload.timezone !== undefined) throw new Error('INVALID_PAYLOAD');
+      if (description !== null && (typeof description !== 'string' || description.length > 500)) throw new Error('INVALID_DESCRIPTION');
+      if (!['invite','approval'].includes(joinPolicy)) throw new Error('INVALID_JOIN_POLICY');
+    }
+
+    const limits = await client.query(
+      `SELECT COALESCE((p.features->>'max_spaces')::integer,5) max_spaces,p.features
+       FROM subscription_plans p
+       LEFT JOIN LATERAL (
+         SELECT us.plan_id FROM user_subscriptions us
+         WHERE us.user_id=$1 AND us.status IN ('trialing','active','past_due')
+           AND (us.current_period_end IS NULL OR us.current_period_end>now())
+         ORDER BY CASE us.status WHEN 'active' THEN 0 WHEN 'trialing' THEN 1 ELSE 2 END,
+                  us.created_at DESC LIMIT 1
+       ) s ON s.plan_id=p.id
+       WHERE p.id=COALESCE(s.plan_id,(SELECT id FROM subscription_plans WHERE code='free'))`,
+      [userId],
+    );
+    if (!limits.rowCount) throw new Error('SUBSCRIPTION_PLAN_UNAVAILABLE');
+    const features = limits.rows[0].features ?? {};
+    if (type === 'EVENT' && features.events === false) throw new Error('EVENTS_NOT_INCLUDED_IN_PLAN');
+    if (type === 'CIRCLE' && features.circles === false) throw new Error('CIRCLES_NOT_INCLUDED_IN_PLAN');
+    const count = await client.query(
+      `SELECT count(*)::integer total FROM spaces
+       WHERE owner_id=$1 AND status IN ('active','archived')`, [userId],
+    );
+    if (Number(count.rows[0].total) >= Number(limits.rows[0].max_spaces)) throw new Error('SPACE_LIMIT_REACHED');
+
+    const inserted = await client.query(
+      `INSERT INTO spaces(type,owner_id,name,visibility)
+       VALUES($1,$2,$3,$4)
+       RETURNING id,type,name,visibility,status,owner_id,created_at`,
+      [type,userId,name,visibility],
+    );
+    const space = inserted.rows[0];
+    await client.query(
+      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+       VALUES($1,$2,'owner','active',now())`, [space.id,userId],
+    );
+    if (type === 'EVENT') {
+      await client.query(
+        `INSERT INTO event_details(space_id,starts_at,ends_at,timezone)
+         VALUES($1,$2,$3,$4)`, [space.id,startsAt,endsAt,timezone],
+      );
+    } else {
+      await client.query(
+        `INSERT INTO circle_details(space_id,description,join_policy)
+         VALUES($1,$2,$3)`, [space.id,description,joinPolicy],
+      );
+    }
+    return { entityType:'space', ...space, memberCount:1 };
   }
 
   private async resolveInteractablePost(client: any, userId: string, targetType: string, targetId: string) {
