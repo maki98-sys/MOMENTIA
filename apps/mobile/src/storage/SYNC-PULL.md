@@ -21,3 +21,19 @@ The server currently caps one materialized snapshot at 25,000 rows / 24 MiB. If 
 user exceeds that cap, the refresh fails closed and the previous cache and cursor remain
 intact. Section-by-section UI consumption and large-account partitioning remain follow-up work. No local cache entry bypasses server authorization:
 the snapshot is rebuilt by the API using current permissions.
+
+
+## Offline space and membership operations
+
+The SQLite operation queue can create an owner's EVENT or CIRCLE space with
+`space.create`. It can also create and cancel the signed-in user's own circle join
+request with `circle.join_request.create` and `circle.join_request.cancel`.
+
+Join-request creation is accepted only for an active, visible circle whose join policy
+is `approval`. The server checks account status, existing membership, bans, and block
+relationships when the queued operation is replayed. A request does not grant access;
+only an authorized online circle moderator can approve or reject it. Replays use the
+same operation UUID and server receipt, so a retry does not create a second request.
+
+Cross-user invitations, invitation responses, and moderator review are not currently
+implemented as offline queue operations.

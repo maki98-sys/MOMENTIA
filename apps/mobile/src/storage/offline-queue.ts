@@ -19,6 +19,8 @@ export const SYNC_OPERATION_TYPES = [
   'couple.journal.create',
   'couple.journal.update',
   'couple.journal.remove',
+  'circle.join_request.create',
+  'circle.join_request.cancel',
 ] as const;
 
 export type SyncOperationType = typeof SYNC_OPERATION_TYPES[number];
