@@ -53,8 +53,6 @@ export async function establishLanAuthenticatedConnection(
       timeoutMs,
       randomBytes,
     });
-    onPairingSecretConsumed?.();
-
     const authorized = await authorizePeer(expectedPeerInstanceId);
     if (!authorized) {
       throw new Error('El dispositivo está emparejado, pero no tiene autorización para este contenido.');
