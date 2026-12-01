@@ -154,7 +154,7 @@ export function createLanTransferReceiver(options: {
       try {
         parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(frame.payload));
       } catch {
-        fail('El mensaje de transferencia LAN no contiene JSON válido.');
+        return fail('El mensaje de transferencia LAN no contiene JSON válido.');
       }
       if (!isRecord(parsed) || parsed.protocol !== 'MOMENTIA-LAN-TRANSFER' || parsed.version !== VERSION) {
         return fail('La versión o protocolo de transferencia LAN no es válido.');
