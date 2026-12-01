@@ -86,6 +86,7 @@ export async function sendLanScopedBundle(
   connection: LanTcpSecureConnection,
   scope: LanAuthorizationScope,
   value: unknown,
+  createTransferId: () => Promise<string> = async () => (await import('expo-crypto')).randomUUID(),
 ): Promise<LanTransferResult> {
   if (!['EVENT', 'CIRCLE', 'ALBUM'].includes(scope.type) || !UUID.test(scope.id)) {
     throw new Error('El alcance del envío LAN no es válido.');
@@ -94,7 +95,7 @@ export async function sendLanScopedBundle(
   if (bytes.length < 1 || bytes.length > MAX_TRANSFER_BYTES) {
     throw new Error('El paquete LAN debe ocupar entre 1 byte y 8 MB.');
   }
-  const transferId = globalThis.crypto?.randomUUID?.();
+  const transferId = await createTransferId();
   if (!transferId || !UUID.test(transferId)) throw new Error('No hay un generador seguro de identificadores para la transferencia LAN.');
   const digest = encodeHash(bytes);
   const chunkCount = Math.ceil(bytes.length / CHUNK_BYTES);
