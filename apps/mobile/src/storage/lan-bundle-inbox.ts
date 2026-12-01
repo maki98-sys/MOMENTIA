@@ -147,13 +147,15 @@ export async function persistLanReceivedBundle(
     }
 
     const receivedAt = new Date().toISOString();
+    let inserted = false;
     await db.withTransactionAsync(async () => {
-      await db.runAsync(
+      const insertResult = await db.runAsync(
         `INSERT OR IGNORE INTO lan_received_bundles(
           transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
         ) VALUES(?,?,?,?,?,?,?,'STAGED')`,
         [transfer.transferId, scope.type, scope.id, transfer.sha256, transfer.byteLength, payloadJson, receivedAt],
       );
+      inserted = insertResult.changes > 0;
     });
 
     const existing = await db.getFirstAsync<LanBundleInboxRecord>(
@@ -171,7 +173,7 @@ export async function persistLanReceivedBundle(
 
     return {
       transferId: transfer.transferId,
-      state: 'DUPLICATE',
+      state: inserted ? 'STORED' : 'DUPLICATE',
       scope,
       byteLength: transfer.byteLength,
     };
@@ -217,4 +219,3 @@ export function createLanTransferInboxReceiver(options: {
   });
 }
 
-export type LanBundleFrame = LanSecureFrame;
