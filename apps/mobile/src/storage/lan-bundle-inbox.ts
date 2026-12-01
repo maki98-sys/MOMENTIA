@@ -229,11 +229,12 @@ export function createLanTransferInboxReceiver(options: {
 export async function getStagedLanBundle(
   transferId: string,
   scope: LanAuthorizationScope,
+  getDatabase: DatabaseProvider = defaultDatabaseProvider,
 ): Promise<LanBundleInboxRecord | null> {
   if (!UUID.test(transferId) || !isScope(scope)) {
     throw new Error('La consulta de la bandeja LAN no es válida.');
   }
-  const db = await defaultDatabaseProvider();
+  const db = await getDatabase();
   return db.getFirstAsync<LanBundleInboxRecord>(
     `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
      FROM lan_received_bundles
@@ -249,11 +250,12 @@ export async function getStagedLanBundle(
 export async function discardStagedLanBundle(
   transferId: string,
   scope: LanAuthorizationScope,
+  getDatabase: DatabaseProvider = defaultDatabaseProvider,
 ): Promise<boolean> {
   if (!UUID.test(transferId) || !isScope(scope)) {
     throw new Error('La eliminación de la bandeja LAN no es válida.');
   }
-  const db = await defaultDatabaseProvider();
+  const db = await getDatabase();
   let deleted = false;
   await db.withTransactionAsync(async () => {
     const result = await db.runAsync(
