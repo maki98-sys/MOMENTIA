@@ -24,6 +24,10 @@ function nativePlatform(): DevicePlatform {
   return Platform.OS;
 }
 
+export async function getRegisteredDeviceId(): Promise<string | null> {
+  return SecureStore.getItemAsync(REGISTERED_DEVICE_ID);
+}
+
 async function getDeviceKey(): Promise<string> {
   const stored = await SecureStore.getItemAsync(DEVICE_KEY);
   if (stored) return stored;
