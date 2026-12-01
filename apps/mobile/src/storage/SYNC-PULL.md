@@ -32,7 +32,7 @@ request with `circle.join_request.create` and `circle.join_request.cancel`.
 Join-request creation is accepted only for an active, visible circle whose join policy
 is `approval`. The server checks account status, existing membership, bans, and block
 relationships when the queued operation is replayed. A request does not grant access;
-only an authorized online circle moderator can approve or reject it. Replays use the
+an authorized circle owner, admin, or moderator can approve or reject it online or through an offline sync operation when connectivity returns. Replays use the
 same operation UUID and server receipt, so a retry does not create a second request.
 
 Cross-user invitations, invitation responses, and moderator review are not currently
@@ -51,3 +51,10 @@ never grants membership. Cancellation requires an active event owner or admin.
 All three operations use the normal sync receipt and idempotency key. The API writes
 the same audit events as the online invitation service. Offline replay does not bypass
 server authorization or make event membership available before the server accepts it.
+
+
+The circle review operation `circle.join_request.respond` accepts `spaceId`,
+`requestId`, and a `decision` of `approve` or `reject`. Only an active circle
+owner, admin, or moderator can review a pending request. Approval rechecks requester
+account status, blocks, bans, and membership before granting membership; rejection
+never creates membership. Both outcomes record the reviewer and an audit event.
