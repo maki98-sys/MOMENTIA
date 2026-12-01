@@ -15,7 +15,7 @@ const MAX_ACTIVE_PEERS = 4;
 const CONNECT_TIMEOUT_MS = 8_000;
 const SERVICE_PROTOCOL_VERSION = '1';
 
-type SocketLike = {
+export type SocketLike = {
   on(event: string, listener: (...args: unknown[]) => void): SocketLike;
   write(data: Buffer): boolean;
   destroy(): void;
