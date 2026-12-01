@@ -103,6 +103,42 @@ describe('Social visibility after moderation (PostgreSQL)', () => {
     );
   });
 
+
+  it('removes a suspended account from profiles and social content, then restores visibility on unsuspension', async () => {
+    await expect(social.getPost(reporterId, postId))
+      .resolves.toMatchObject({ id: postId, status: 'published' });
+    await expect(profiles.getPublicProfile(reporterId, authorId))
+      .resolves.toMatchObject({ id: authorId, displayName: 'Moderated author' });
+
+    const report = await moderation.submit(reporterId, {
+      targetType: 'user', targetId: authorId, reason: 'impersonation',
+    });
+    await moderation.review(moderatorId, String(report.id), {
+      decision: 'resolve', action: 'suspend_user', note: 'Suspend account for policy review',
+    });
+
+    expect(await social.feed(reporterId)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: postId })]),
+    );
+    await expect(social.getPost(reporterId, postId)).rejects.toThrow('Post not found.');
+    await expect(profiles.getPublicProfile(reporterId, authorId)).rejects.toThrow('Profile not found.');
+
+    const appeal = await moderation.submit(reporterId, {
+      targetType: 'user', targetId: authorId, reason: 'other', details: 'Account reinstatement review',
+    });
+    await moderation.review(moderatorId, String(appeal.id), {
+      decision: 'resolve', action: 'unsuspend_user', note: 'Restore account after review',
+    });
+
+    await expect(social.getPost(reporterId, postId))
+      .resolves.toMatchObject({ id: postId, status: 'published' });
+    await expect(profiles.getPublicProfile(reporterId, authorId))
+      .resolves.toMatchObject({ id: authorId, displayName: 'Moderated author' });
+    expect(await social.feed(reporterId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: postId })]),
+    );
+  });
+
   it('hides moderated comments from readers and prevents reactions to them', async () => {
     const comment = await social.addComment(reporterId, postId, 'A comment awaiting moderation');
     const report = await moderation.submit(authorId, {
