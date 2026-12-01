@@ -197,7 +197,7 @@ export function createLanTransferReceiver(options: {
       }
       chunks[index] = bytes;
       receivedBytes += bytes.length;
-      if (chunks.every(Boolean)) {
+      if (chunks.filter((chunk): chunk is Uint8Array => chunk !== undefined).length === activeManifest.chunkCount) {
         completing = true;
         const bundle = concat(chunks as Uint8Array[], activeManifest.byteLength);
         try {
