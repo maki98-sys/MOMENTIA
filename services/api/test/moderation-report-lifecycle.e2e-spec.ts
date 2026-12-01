@@ -109,6 +109,35 @@ describe('Moderation report lifecycle (PostgreSQL)', () => {
     })).rejects.toThrow('This report is already closed.');
   });
 
+  it('restores a post only through a new resolved moderation report and records both decisions', async () => {
+    const hideReport = await moderation.submit(reporterId, {
+      targetType: 'post', targetId: postId, reason: 'spam',
+    });
+    await moderation.review(moderatorId, String(hideReport.id), {
+      decision: 'resolve', action: 'hide', note: 'Hide for review',
+    });
+
+    const restoreReport = await moderation.submit(reporterId, {
+      targetType: 'post', targetId: postId, reason: 'other',
+      details: 'Appeal: content was reviewed and should be restored',
+    });
+    await expect(moderation.review(moderatorId, String(restoreReport.id), {
+      decision: 'resolve', action: 'restore', note: 'Appeal accepted',
+    })).resolves.toMatchObject({ id: restoreReport.id, status: 'resolved' });
+
+    const storedPost = await pool.query('SELECT status FROM posts WHERE id=$1', [postId]);
+    expect(storedPost.rows).toEqual([{ status: 'published' }]);
+
+    const audit = await pool.query(
+      'SELECT action,decision FROM moderation_audit_events WHERE target_id=$1 ORDER BY created_at,id',
+      [postId],
+    );
+    expect(audit.rows).toEqual([
+      { action: 'hide', decision: 'resolved' },
+      { action: 'restore', decision: 'resolved' },
+    ]);
+  });
+
   it('rejects malformed and self-targeted reports without writing records', async () => {
     await expect(moderation.submit(reporterId, {
       targetType: 'post',
