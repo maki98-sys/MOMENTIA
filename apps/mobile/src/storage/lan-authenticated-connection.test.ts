@@ -113,3 +113,49 @@ test('refuses to attach the encrypted channel when object authorization is denie
   assert.equal(a.destroyed || b.destroyed, true);
   assert.equal(framesDelivered, 0);
 });
+
+
+test('closes the socket when the local authorization policy never resolves', async () => {
+  const [a, b] = socketPair();
+  const results = await Promise.allSettled([
+    establishLanAuthenticatedConnection({
+      socket: a as never, role: 'initiator', instanceId: A, expectedPeerInstanceId: B,
+      pairingSecret: SECRET, scope: SCOPE,
+      authorize: () => new Promise<boolean>(() => undefined),
+      onFrame: () => undefined, timeoutMs: 500, randomBytes: randomSource(71),
+    }),
+    establishLanAuthenticatedConnection({
+      socket: b as never, role: 'responder', instanceId: B, expectedPeerInstanceId: A,
+      pairingSecret: SECRET, scope: SCOPE,
+      authorize: async () => true,
+      onFrame: () => undefined, timeoutMs: 1500, randomBytes: randomSource(72),
+    }),
+  ]);
+  assert.equal(results.every(result => result.status === 'rejected'), true);
+  assert.equal(a.destroyed || b.destroyed, true);
+});
+
+test('rejects invalid authorization timeout and scope type before handshake', async () => {
+  const [a] = socketPair();
+  await assert.rejects(
+    establishLanAuthenticatedConnection({
+      socket: a as never, role: 'initiator', instanceId: A, expectedPeerInstanceId: B,
+      pairingSecret: SECRET, scope: SCOPE, authorize: async () => true,
+      onFrame: () => undefined, timeoutMs: 10, randomBytes: randomSource(81),
+    }),
+    /tiempo límite/,
+  );
+  assert.equal(a.destroyed, true);
+
+  const [b] = socketPair();
+  await assert.rejects(
+    establishLanAuthenticatedConnection({
+      socket: b as never, role: 'initiator', instanceId: A, expectedPeerInstanceId: B,
+      pairingSecret: SECRET, scope: { type: 'UNKNOWN' as never, id: SCOPE.id },
+      authorize: async () => true, onFrame: () => undefined,
+      randomBytes: randomSource(82),
+    }),
+    /identificador del recurso/,
+  );
+  assert.equal(b.destroyed, true);
+});
