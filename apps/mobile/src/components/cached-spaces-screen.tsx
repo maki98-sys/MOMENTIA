@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { getCachedSyncSection, pullServerChanges } from '../storage/sync-pull';
+import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 
 type SpaceRecord = {
   id: string;
@@ -57,7 +57,12 @@ export function CachedSpacesScreen(props: Props) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await pullServerChanges();
+      if (await hasCachedSyncSection('spaces')) {
+        await pullServerChanges();
+      } else {
+        // A first install may have no change-log entries yet; bootstrap the snapshot explicitly.
+        await refreshAuthorizedSnapshot();
+      }
       await loadCache();
       setOffline(false);
     } catch {
