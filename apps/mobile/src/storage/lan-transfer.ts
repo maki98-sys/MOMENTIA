@@ -6,7 +6,7 @@ import type { LanTcpSecureConnection } from './lan-tcp-transport';
 
 const VERSION = 1;
 const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
-const CHUNK_BYTES = 192 * 1024;
+const CHUNK_BYTES = 180 * 1024;
 const MAX_CHUNKS = Math.ceil(MAX_TRANSFER_BYTES / CHUNK_BYTES);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[A-Za-z0-9_-]{43}$/;
@@ -103,16 +103,20 @@ export async function sendLanScopedBundle(
     protocol: 'MOMENTIA-LAN-TRANSFER', version: VERSION, kind: 'manifest',
     transferId, scope, byteLength: bytes.length, chunkCount, sha256: digest,
   };
-  connection.send('sync', new TextEncoder().encode(JSON.stringify(manifest)));
-  for (let index = 0; index < chunkCount; index += 1) {
-    const part = bytes.subarray(index * CHUNK_BYTES, Math.min(bytes.length, (index + 1) * CHUNK_BYTES));
-    const chunk: Chunk = {
-      protocol: 'MOMENTIA-LAN-TRANSFER', version: VERSION, kind: 'chunk',
-      transferId, index, data: fromByteArray(part).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_'),
-    };
-    connection.send('sync', new TextEncoder().encode(JSON.stringify(chunk)));
+  try {
+    connection.send('sync', new TextEncoder().encode(JSON.stringify(manifest)));
+    for (let index = 0; index < chunkCount; index += 1) {
+      const part = bytes.subarray(index * CHUNK_BYTES, Math.min(bytes.length, (index + 1) * CHUNK_BYTES));
+      const chunk: Chunk = {
+        protocol: 'MOMENTIA-LAN-TRANSFER', version: VERSION, kind: 'chunk',
+        transferId, index, data: fromByteArray(part).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_'),
+      };
+      connection.send('sync', new TextEncoder().encode(JSON.stringify(chunk)));
+    }
+    return { transferId, byteLength: bytes.length, sha256: digest };
+  } finally {
+    bytes.fill(0);
   }
-  return { transferId, byteLength: bytes.length, sha256: digest };
 }
 
 export function createLanTransferReceiver(options: {
@@ -201,7 +205,12 @@ export function createLanTransferReceiver(options: {
           try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bundle)); }
           catch { fail('El paquete LAN no contiene JSON UTF-8 válido.'); }
           const result = { transferId: manifest.transferId, byteLength: manifest.byteLength, sha256: manifest.sha256 };
-          await options.onComplete(value, result);
+          try {
+            await options.onComplete(value, result);
+          } catch (error) {
+            close();
+            throw error;
+          }
           close();
         } finally {
           bundle.fill(0);
