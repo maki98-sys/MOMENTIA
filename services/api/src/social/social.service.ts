@@ -139,7 +139,9 @@ export class SocialService {
       throw new BadRequestException('limit must be an integer between 1 and 50.');
     }
     const cursor = cursorValue ? decodeConnectionCursor(cursorValue) : null;
-    const result = await this.db.query<{
+    const result = await this.db.transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      return client.query<{
       relationship_id: string;
       created_at: Date | string;
       user_id: string;
@@ -168,7 +170,8 @@ export class SocialService {
        ORDER BY r.created_at DESC, r.id DESC
        LIMIT $5`,
       [userId, kind, cursor?.createdAt ?? null, cursor?.id ?? null, requestedLimit + 1],
-    );
+      );
+    });
     const hasMore = result.rows.length > requestedLimit;
     const rows = result.rows.slice(0, requestedLimit);
     const users = rows.map(row => ({
@@ -233,7 +236,9 @@ export class SocialService {
         cursorId=parts[1];
       }
     }
-    const result = await this.db.query(
+    const result = await this.db.transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      return client.query(
       `SELECT p.id,p.author_id,p.space_id,p.media_asset_id,p.body,p.audience,p.published_at::text AS published_at,
               up.display_name,up.avatar_media_id,
               (SELECT count(*)::int FROM content_reactions r
@@ -265,6 +270,7 @@ export class SocialService {
            OR p.audience='private' AND p.author_id=$1)
        ORDER BY p.published_at DESC,p.id DESC LIMIT $4`,
       [userId,cursorAt,cursorId,safeLimit]);
+    });
     return result.rows;
   }
 
