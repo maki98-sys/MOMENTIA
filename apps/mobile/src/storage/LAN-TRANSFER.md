@@ -3,7 +3,7 @@
 This protocol runs only over a `LanTcpSecureConnection` returned after mutual
 QR/HMAC authentication and exact EVENT/CIRCLE/ALBUM scope authorization.
 
-- JSON bundles are capped at 8 MiB and split into 192 KiB chunks.
+- JSON bundles are capped at 8 MiB and split into 180 KiB chunks.
 - A manifest binds the transfer UUID, exact resource scope, total byte length,
   chunk count and SHA-256 digest.
 - The receiver accepts only the configured exact scope, rejects duplicate,
