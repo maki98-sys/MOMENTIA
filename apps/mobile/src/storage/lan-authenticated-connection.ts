@@ -145,6 +145,9 @@ export async function establishLanAuthenticatedConnection(
         options.onClose?.();
         if (!acknowledged) rejectAuthorization(new Error('El socket se cerró antes de confirmar la autorización mutua.'));
       },
+      error => {
+        rejectAuthorization(error instanceof Error ? error : new Error('Falló la validación del frame cifrado LAN.'));
+      },
     );
 
     authorizationTimer = setTimeout(() => {
