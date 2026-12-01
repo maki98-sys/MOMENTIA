@@ -1,4 +1,3 @@
-import * as Crypto from 'expo-crypto';
 import { fromByteArray, toByteArray } from 'base64-js';
 import { hkdf } from '@noble/hashes/hkdf';
 import { hmac } from '@noble/hashes/hmac';
@@ -19,6 +18,12 @@ export type LanHandshakeHello = {
 
 export type LanHandshakeRole = 'initiator' | 'responder';
 export type LanSessionKey = Uint8Array;
+export type LanRandomBytes = (length: number) => Promise<Uint8Array>;
+
+async function secureRandomBytes(length: number): Promise<Uint8Array> {
+  const Crypto = await import('expo-crypto');
+  return Crypto.getRandomBytesAsync(length);
+}
 
 function encodeBase64Url(bytes: Uint8Array): string {
   return fromByteArray(bytes).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
@@ -63,17 +68,17 @@ function validatePairingSecret(secret: string): Uint8Array {
  * Generates a one-time QR pairing secret. Do not persist or log this value.
  * The user must explicitly approve sharing it with the intended nearby device.
  */
-export async function createLanPairingSecret(): Promise<string> {
-  return encodeBase64Url(await Crypto.getRandomBytesAsync(SECRET_BYTES));
+export async function createLanPairingSecret(randomBytes: LanRandomBytes = secureRandomBytes): Promise<string> {
+  return encodeBase64Url(await randomBytes(SECRET_BYTES));
 }
 
 /** Creates a fresh hello message. Generate a new hello for every handshake attempt. */
-export async function createLanHandshakeHello(instanceId: string): Promise<LanHandshakeHello> {
+export async function createLanHandshakeHello(instanceId: string, randomBytes: LanRandomBytes = secureRandomBytes): Promise<LanHandshakeHello> {
   if (!UUID_PATTERN.test(instanceId)) throw new Error('El identificador del dispositivo no es válido.');
   return {
     protocolVersion: PROTOCOL_VERSION,
     instanceId,
-    nonce: encodeBase64Url(await Crypto.getRandomBytesAsync(NONCE_BYTES)),
+    nonce: encodeBase64Url(await randomBytes(NONCE_BYTES)),
   };
 }
 
