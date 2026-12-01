@@ -120,4 +120,32 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
     );
     expect(relationships.rows).toHaveLength(0);
   });
+
+  it('enforces comment ownership and supports editing, reacting, unreacting and removal', async () => {
+    await social.follow(followerId, authorId);
+    const post = await social.create(authorId, { body: 'Comment lifecycle post', audience: 'followers' });
+    const comment = await social.addComment(followerId, String(post.id), 'Original comment');
+    await expect(social.updateComment(outsiderId, String(comment.id), 'Unauthorized edit')).rejects.toThrow('Comment not found.');
+    await expect(social.updateComment(followerId, String(comment.id), 'Edited comment')).resolves.toMatchObject({ id: comment.id, body: 'Edited comment' });
+    await expect(social.reactToComment(authorId, String(comment.id), 'like')).resolves.toMatchObject({ target_id: comment.id, reaction_type: 'like' });
+    await expect(social.reactToComment(authorId, String(comment.id), 'love')).resolves.toMatchObject({ target_id: comment.id, reaction_type: 'love' });
+    const reactions = await pool.query("SELECT reaction_type FROM content_reactions WHERE target_type='comment' AND target_id=$1 AND user_id=$2", [comment.id, authorId]);
+    expect(reactions.rows).toEqual([{ reaction_type: 'love' }]);
+    await expect(social.removeCommentReaction(authorId, String(comment.id))).resolves.toMatchObject({ removed: true });
+    await expect(social.deleteComment(followerId, String(comment.id))).resolves.toMatchObject({ removed: true, commentId: comment.id });
+    await expect(social.reactToComment(authorId, String(comment.id), 'love')).rejects.toThrow('Comment not found.');
+  });
+
+  it('paginates the feed deterministically without repeating posts', async () => {
+    const first = await social.create(authorId, { body: 'Feed page one', audience: 'public' });
+    const second = await social.create(authorId, { body: 'Feed page two', audience: 'public' });
+    const firstPage = await social.feed(outsiderId, undefined, 1);
+    expect(firstPage).toHaveLength(1);
+    const cursor = `${new Date(firstPage[0].published_at).toISOString()}|${firstPage[0].id}`;
+    const secondPage = await social.feed(outsiderId, cursor, 1);
+    expect(secondPage).toHaveLength(1);
+    expect(secondPage[0].id).not.toBe(firstPage[0].id);
+    expect([String(first.id), String(second.id)]).toContain(String(firstPage[0].id));
+    expect([String(first.id), String(second.id)]).toContain(String(secondPage[0].id));
+  });
 });
