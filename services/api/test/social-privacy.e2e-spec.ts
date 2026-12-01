@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { SocialService } from '../src/social/social.service';
+import { ProfileService } from '../src/profile/profile.service';
 
 describe('Social privacy and relationships (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -10,6 +11,7 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 5 });
   const db = new DatabaseService(pool);
   const social = new SocialService(db);
+  const profiles = new ProfileService(db);
 
   let authorId: string;
   let followerId: string;
@@ -54,6 +56,19 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it('enforces public, followers-only and private profile visibility without leaking blocked profiles', async () => {
+    await pool.query("UPDATE user_profiles SET visibility='followers' WHERE user_id=$1", [authorId]);
+    await expect(profiles.getPublicProfile(outsiderId, authorId)).rejects.toThrow('Profile not found.');
+    await social.follow(followerId, authorId);
+    await expect(profiles.getPublicProfile(followerId, authorId)).resolves.toMatchObject({ id: authorId, displayName: 'Social author' });
+    await social.block(authorId, followerId);
+    await expect(profiles.getPublicProfile(followerId, authorId)).rejects.toThrow('Profile not found.');
+    await expect(profiles.getPublicProfile(authorId, authorId)).resolves.toMatchObject({ id: authorId });
+    await pool.query("UPDATE user_profiles SET visibility='private' WHERE user_id=$1", [authorId]);
+    await expect(profiles.getPublicProfile(outsiderId, authorId)).rejects.toThrow('Profile not found.');
+    await expect(profiles.getPublicProfile(authorId, authorId)).resolves.toMatchObject({ id: authorId });
   });
 
   it('shares followers-only posts only after an accepted follow and authorizes comments and reactions', async () => {
