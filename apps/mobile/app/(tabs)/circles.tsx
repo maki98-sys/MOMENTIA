@@ -1,12 +1,13 @@
-import { ExperienceScreen } from '../../src/components/experience-screen';
+import { CachedSpacesScreen } from '../../src/components/cached-spaces-screen';
 
 export default function CirclesScreen() {
-  return <ExperienceScreen
+  return <CachedSpacesScreen
+    type="CIRCLE"
     eyebrow="MOMENTIA / CÍRCULOS"
     title="Tu gente, en privado"
     description="Crea espacios para familia y amistades con álbumes y permisos por miembro."
     icon="◎"
-    emptyTitle="Tus círculos estarán aquí"
-    emptyDescription="La creación de círculos, administración de miembros, roles, invitaciones y álbumes privados aún no están conectados a la interfaz."
+    emptyTitle="Todavía no tienes círculos"
+    emptyDescription="Los círculos en los que tengas membresía activa aparecerán aquí, incluso cuando no haya conexión."
   />;
 }
