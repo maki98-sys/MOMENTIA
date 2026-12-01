@@ -17,12 +17,15 @@ describe('Direct event invitations (PostgreSQL)', () => {
   let spaceId: string;
 
   beforeEach(async () => {
+    const client = await pool.connect();
+    await client.query('BEGIN');
+    try {
     ownerId = randomUUID();
     adminId = randomUUID();
     inviteeId = randomUUID();
     outsiderId = randomUUID();
     spaceId = randomUUID();
-    await pool.query(
+    await client.query(
       `INSERT INTO users(id,email_normalized,status)
        VALUES($1,$2,'active'),($3,$4,'active'),($5,$6,'active'),($7,$8,'active')`,
       [
@@ -32,20 +35,27 @@ describe('Direct event invitations (PostgreSQL)', () => {
         outsiderId, `event-outsider-${outsiderId}@momentia.test`,
       ],
     );
-    await pool.query(
+    await client.query(
       `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
        VALUES($1,'EVENT',$2,'Direct invitation E2E','private','active')`,
       [spaceId, ownerId],
     );
-    await pool.query(
+    await client.query(
       "INSERT INTO event_details(space_id,starts_at,ends_at,timezone) VALUES($1,now()+interval '1 day',now()+interval '2 days','UTC')",
       [spaceId],
     );
-    await pool.query(
+    await client.query(
       `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
        VALUES($1,$2,'owner','active',now()),($1,$3,'admin','active',now())`,
       [spaceId, ownerId, adminId],
     );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   });
 
   afterEach(async () => {
