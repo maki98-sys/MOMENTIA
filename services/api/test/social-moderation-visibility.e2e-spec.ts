@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { ModerationService } from '../src/moderation/moderation.service';
 import { SocialService } from '../src/social/social.service';
+import { ProfileService } from '../src/profile/profile.service';
 
 describe('Social visibility after moderation (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -11,6 +12,7 @@ describe('Social visibility after moderation (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 5 });
   const db = new DatabaseService(pool);
   const social = new SocialService(db);
+  const profiles = new ProfileService(db);
   const moderation = new ModerationService(db);
   const previousModerators = process.env.MOMENTIA_MODERATOR_USER_IDS;
 
@@ -96,6 +98,42 @@ describe('Social visibility after moderation (PostgreSQL)', () => {
       decision: 'resolve', action: 'restore', note: 'Restore after review',
     });
     await expect(social.getPost(reporterId, postId)).resolves.toMatchObject({ id: postId, status: 'published' });
+    expect(await social.feed(reporterId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: postId })]),
+    );
+  });
+
+
+  it('removes a suspended account from profiles and social content, then restores visibility on unsuspension', async () => {
+    await expect(social.getPost(reporterId, postId))
+      .resolves.toMatchObject({ id: postId, status: 'published' });
+    await expect(profiles.getPublicProfile(reporterId, authorId))
+      .resolves.toMatchObject({ id: authorId, displayName: 'Moderated author' });
+
+    const report = await moderation.submit(reporterId, {
+      targetType: 'user', targetId: authorId, reason: 'impersonation',
+    });
+    await moderation.review(moderatorId, String(report.id), {
+      decision: 'resolve', action: 'suspend_user', note: 'Suspend account for policy review',
+    });
+
+    expect(await social.feed(reporterId)).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: postId })]),
+    );
+    await expect(social.getPost(reporterId, postId)).rejects.toThrow('Post not found.');
+    await expect(profiles.getPublicProfile(reporterId, authorId)).rejects.toThrow('Profile not found.');
+
+    const appeal = await moderation.submit(reporterId, {
+      targetType: 'user', targetId: authorId, reason: 'other', details: 'Account reinstatement review',
+    });
+    await moderation.review(moderatorId, String(appeal.id), {
+      decision: 'resolve', action: 'unsuspend_user', note: 'Restore account after review',
+    });
+
+    await expect(social.getPost(reporterId, postId))
+      .resolves.toMatchObject({ id: postId, status: 'published' });
+    await expect(profiles.getPublicProfile(reporterId, authorId))
+      .resolves.toMatchObject({ id: authorId, displayName: 'Moderated author' });
     expect(await social.feed(reporterId)).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: postId })]),
     );
