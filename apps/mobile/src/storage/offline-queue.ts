@@ -5,6 +5,7 @@ import { getLocalDatabase } from './database';
 
 export const SYNC_OPERATION_TYPES = [
   'post.create',
+  'space.create',
   'timeline.add',
   'comment.create',
   'comment.update',
