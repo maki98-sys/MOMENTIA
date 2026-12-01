@@ -57,6 +57,7 @@ describe('Couple invitation consent flow (PostgreSQL)', () => {
       .rejects.toThrow('Invitation not found.');
 
     const accepted = await invitations.respond(inviteeId, String(invite.id), 'accept');
+    if (!('id' in accepted)) throw new Error('Expected accepted invitation to return the created couple space.');
     expect(accepted).toMatchObject({
       id: expect.any(String),
       type: 'COUPLE',
