@@ -9,14 +9,12 @@ type OrchestratorOptions = {
   onError?: (error: unknown) => void;
 };
 
-let startCount = 0;
 
 export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}): () => void {
-  startCount += 1;
   let stopped = false;
   let passInFlight: Promise<void> | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  let networkSubscription: Network.Subscription | null = null;
+  let networkSubscription: ReturnType<typeof Network.addNetworkStateListener> | null = null;
   let appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
 
   const report = (error: unknown) => options.onError?.(error);
@@ -68,7 +66,10 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
         if (!token) return;
 
         try {
-          await syncPendingOperations();
+          for (let batch = 0; batch < 10; batch += 1) {
+            const results = await syncPendingOperations();
+            if (results.length < 50) break;
+          }
         } catch (error) {
           report(error);
         }
@@ -103,7 +104,6 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
   return () => {
     if (stopped) return;
     stopped = true;
-    startCount = Math.max(0,startCount-1);
     clearRetryTimer();
     networkSubscription?.remove();
     appStateSubscription?.remove();
