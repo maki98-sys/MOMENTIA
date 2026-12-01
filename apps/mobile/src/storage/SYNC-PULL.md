@@ -22,39 +22,35 @@ user exceeds that cap, the refresh fails closed and the previous cache and curso
 intact. Section-by-section UI consumption and large-account partitioning remain follow-up work. No local cache entry bypasses server authorization:
 the snapshot is rebuilt by the API using current permissions.
 
+## Offline space, event, and circle operations
 
-## Offline space and membership operations
+The SQLite operation queue and API support these event/circle workflows:
 
-The SQLite operation queue can create an owner's EVENT or CIRCLE space with
-`space.create`. It can also create and cancel the signed-in user's own circle join
-request with `circle.join_request.create` and `circle.join_request.cancel`.
+| Operation | Offline queue type | Authorization enforced on replay |
+|---|---|---|
+| Create an EVENT or CIRCLE space | `space.create` | Active owner account; plan feature flags and owner quota; owner membership and type-specific details created transactionally |
+| Create a circle join request | `circle.join_request.create` | Active user; active visible circle with approval policy; no active membership, ban, or blocking conflict; request does not grant membership |
+| Cancel own pending circle join request | `circle.join_request.cancel` | Request must belong to the syncing user, target the same active circle, and still be pending |
+| Approve or reject a circle join request | `circle.join_request.respond` | Active circle owner/admin/moderator; pending request; approval rechecks requester status, blocks, bans, and membership |
+| Create direct event invitation | `event.invitation.create` | Active event owner/admin; active recipient; no block, active membership, ban, or duplicate unexpired pending invitation |
+| Accept or reject direct event invitation | `event.invitation.respond` | Invited account only; pending and unexpired invitation; event, inviter, account, membership, and block state revalidated |
+| Cancel direct event invitation | `event.invitation.cancel` | Active event owner/admin; invitation must still be pending |
+| Set or remove event RSVP | `event.rsvp.set`, `event.rsvp.remove` | Existing event membership and the same authorization rules as the online RSVP service |
 
-Join-request creation is accepted only for an active, visible circle whose join policy
-is `approval`. The server checks account status, existing membership, bans, and block
-relationships when the queued operation is replayed. A request does not grant access;
-an authorized circle owner, admin, or moderator can approve or reject it online or through an offline sync operation when connectivity returns. Replays use the
-same operation UUID and server receipt, so a retry does not create a second request.
+The server applies every queued operation through the normal sync transaction and
+operation receipt. The same operation UUID is used for retries; replays cannot create
+duplicate effects. Membership is granted only after the server accepts an invitation
+or an authorized circle approval. Rejection and cancellation do not grant access.
 
-Cross-user invitations, invitation responses, and moderator review are not currently
-implemented as offline queue operations.
+Media binary uploads remain a separate queue from JSON sync operations. Couple-space
+creation remains a separate consent flow and is not covered by `space.create`.
 
+## Boundaries and remaining validation
 
-## Offline direct event invitations
-
-The mobile queue supports `event.invitation.create`, `event.invitation.respond`,
-and `event.invitation.cancel`. Creation requires an active event owner or admin;
-response is restricted to the invited account and revalidates the event, inviter,
-account, expiry, membership, and block state at replay time. Acceptance creates or
-restores only the invitee's member membership inside the same transaction. Rejection
-never grants membership. Cancellation requires an active event owner or admin.
-
-All three operations use the normal sync receipt and idempotency key. The API writes
-the same audit events as the online invitation service. Offline replay does not bypass
-server authorization or make event membership available before the server accepts it.
-
-
-The circle review operation `circle.join_request.respond` accepts `spaceId`,
-`requestId`, and a `decision` of `approve` or `reject`. Only an active circle
-owner, admin, or moderator can review a pending request. Approval rechecks requester
-account status, blocks, bans, and membership before granting membership; rejection
-never creates membership. Both outcomes record the reviewer and an audit event.
+- The queue is replayed when connectivity returns; offline acceptance is not treated as
+  server confirmation until the operation result is received.
+- The app does not grant access based only on locally queued invitations or join requests.
+- Online-only invitation-link creation/revocation and their deep-link flows are not
+  represented by the operation types listed above.
+- Physical Android/iOS airplane-mode, reconnect, duplicate replay, and multi-user
+  event/circle tests remain part of device validation.
