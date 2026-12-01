@@ -67,12 +67,12 @@ test('rejects modified transfer bytes when SHA-256 no longer matches', async () 
   await sendLanScopedBundle(connection, SCOPE, { payload: 'integrity-check' }, async () => TRANSFER_ID);
   const manifest = JSON.parse(new TextDecoder().decode(sent[0].payload));
   const chunk = JSON.parse(new TextDecoder().decode(sent[1].payload));
-  chunk.data = 'eA';
+  chunk.data = chunk.data.replace(/^./, chunk.data[0] === 'A' ? 'B' : 'A');
   const receiver = createLanTransferReceiver({ scope: SCOPE, onComplete: () => undefined });
   await receiver.receive(frame(sent[0].payload));
   await assert.rejects(
     receiver.receive(frame(new TextEncoder().encode(JSON.stringify(chunk)))),
-    /longitud del fragmento/,
+    /integridad SHA-256/,
   );
   assert.equal(manifest.transferId, TRANSFER_ID);
 });
@@ -87,4 +87,12 @@ test('rejects bundles larger than the transfer limit and invalid scope identifie
     sendLanScopedBundle(connection, { type: 'EVENT', id: 'not-a-uuid' }, {}),
     /alcance/,
   );
+});
+
+
+test('keeps encoded sync frames below the secure channel payload ceiling', async () => {
+  const { connection, sent } = mockConnection();
+  await sendLanScopedBundle(connection, SCOPE, { body: 'z'.repeat(200 * 1024) }, async () => TRANSFER_ID);
+  assert.equal(sent.length, 3);
+  assert.equal(sent.every(item => item.payload.length <= 256 * 1024), true);
 });
