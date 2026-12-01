@@ -50,6 +50,17 @@ export function getLocalDatabase() {
           PRIMARY KEY(entity_type, entity_id)
         );
       `);
+      const operationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sync_operations)');
+      const existingOperationColumns = new Set(operationColumns.map(column => column.name));
+      const operationAdditions: Array<[string, string]> = [
+        ['last_error', 'TEXT'],
+        ['server_result_json', 'TEXT'],
+      ];
+      for (const [name, type] of operationAdditions) {
+        if (!existingOperationColumns.has(name)) {
+          await db.execAsync(`ALTER TABLE sync_operations ADD COLUMN ${name} ${type}`);
+        }
+      }
       const draftColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(media_drafts)');
       const existingColumns = new Set(draftColumns.map(column => column.name));
       const additions: Array<[string, string]> = [
