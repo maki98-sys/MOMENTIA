@@ -42,3 +42,5 @@ jobs:
         run: npm run test:lan-transport
       - name: LAN socket handshake tests
         run: npm run test:lan-handshake
+      - name: LAN authenticated connection tests
+        run: npm run test:lan-authenticated-connection
