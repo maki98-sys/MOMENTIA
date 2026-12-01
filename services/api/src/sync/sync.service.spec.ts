@@ -139,9 +139,35 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[3][0]).toContain("SET state='succeeded'");
   });
 
+  it.each([
+    ['EVENT',{type:'EVENT',name:'Offline birthday',visibility:'private',startsAt:'2026-12-20T18:00:00.000Z',endsAt:'2026-12-20T22:00:00.000Z'}],
+    ['CIRCLE',{type:'CIRCLE',name:'Family circle',visibility:'unlisted',description:'Private family updates',joinPolicy:'approval'}],
+  ])('creates an offline %s space under the normal plan and membership rules', async (_type,payload) => {
+    const space={id:'space-1',type:payload.type,name:payload.name,visibility:payload.visibility,status:'active',owner_id:'user-1',created_at:new Date(0)};
+    clientQuery
+      .mockResolvedValueOnce({rows:[]}) // authorization lock
+      .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-1'}]}) // idempotency receipt
+      .mockResolvedValueOnce({rowCount:1,rows:[{max_spaces:5,features:{events:true,circles:true}}]}) // plan
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:0}]}) // quota
+      .mockResolvedValueOnce({rowCount:1,rows:[space]}) // space
+      .mockResolvedValueOnce({rowCount:1,rows:[]}) // owner membership
+      .mockResolvedValueOnce({rowCount:1,rows:[]}) // event/circle details
+      .mockResolvedValueOnce({rowCount:1,rows:[]}); // successful receipt
+    await expect(service.push('user-1',{operations:[{
+      operationId,type:'space.create',payload,
+    }]})).resolves.toMatchObject({
+      accepted:1,rejected:0,
+      results:[{operationId,state:'succeeded',result:{entityType:'space',id:'space-1',memberCount:1}}],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(8);
+    expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO spaces');
+    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO space_memberships');
+    expect(clientQuery.mock.calls[6][0]).toContain(payload.type==='EVENT'?'INSERT INTO event_details':'INSERT INTO circle_details');
+  });
+
   it('dispatches every supported operation and persists invalid domain payloads as rejected receipts', async () => {
     const types = [
-      'post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove',
+      'post.create', 'space.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove',
       'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove',
       'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create',
       'couple.journal.update', 'couple.journal.remove',
