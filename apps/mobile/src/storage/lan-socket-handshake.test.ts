@@ -17,6 +17,7 @@ class FakeSocket extends EventEmitter {
     if (this.destroyed) return;
     this.destroyed = true;
     this.emit('close');
+    if (!this.peer.destroyed) this.peer.emit('close');
   }
 }
 function socketPair(): [FakeSocket, FakeSocket] {
