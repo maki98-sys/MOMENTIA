@@ -54,7 +54,7 @@ test('rejects a manifest for a different event scope', async () => {
 
 test('rejects a duplicate fragment and closes the receiver', async () => {
   const { connection, sent } = mockConnection();
-  await sendLanScopedBundle(connection, SCOPE, { payload: 'small' }, async () => TRANSFER_ID);
+  await sendLanScopedBundle(connection, SCOPE, { payload: 'x'.repeat(200 * 1024) }, async () => TRANSFER_ID);
   const receiver = createLanTransferReceiver({ scope: SCOPE, onComplete: () => undefined });
   await receiver.receive(frame(sent[0].payload));
   await receiver.receive(frame(sent[1].payload));
