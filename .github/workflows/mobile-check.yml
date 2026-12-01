@@ -38,3 +38,5 @@ jobs:
         run: npm run test:lan-crypto
       - name: LAN stream framing tests
         run: npm run test:lan-framing
+      - name: LAN TCP transport tests
+        run: npm run test:lan-transport
