@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import { test } from 'node:test';
 import type * as SQLite from 'expo-sqlite';
-import { createLanTransferInboxReceiver, persistLanReceivedBundle } from './lan-bundle-inbox';
+import { createLanTransferInboxReceiver, discardStagedLanBundle, getStagedLanBundle, persistLanReceivedBundle } from './lan-bundle-inbox';
 import { sendLanScopedBundle } from './lan-transfer';
 import type { LanSecureFrame } from './lan-secure-channel';
 import type { LanTcpSecureConnection } from './lan-tcp-transport';
@@ -30,10 +30,16 @@ class MemoryDatabase {
     await task();
   }
 
-  async runAsync(_sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+  async runAsync(sql: string, params: unknown[] = []): Promise<{ changes: number }> {
     const [transferId, scopeType, scopeId, hash, byteLength, payloadJson, receivedAt] = params as [
       string, string, string, string, number, string, string,
     ];
+    if (sql.includes('DELETE FROM lan_received_bundles')) {
+      const existing = this.rows.get(String(transferId));
+      if (!existing || existing.scope_type !== scopeType || existing.scope_id !== scopeId || existing.state !== 'STAGED') return { changes: 0 };
+      this.rows.delete(String(transferId));
+      return { changes: 1 };
+    }
     if (this.rows.has(transferId)) return { changes: 0 };
     this.rows.set(transferId, {
       transfer_id: transferId,
@@ -193,4 +199,32 @@ test('does not accept an album bundle containing unrelated section data', async 
     }),
     /fuera del alcance autorizado/,
   );
+});
+
+
+test('staged bundle lookup is constrained to the exact resource scope', async () => {
+  const db = new MemoryDatabase();
+  const bundle = portableBundle();
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, {
+    transferId: TRANSFER_ID, byteLength: bytes.length, sha256: hash(bytes),
+  });
+  const provider = async () => db as unknown as SQLite.SQLiteDatabase;
+  assert.ok(await getStagedLanBundle(TRANSFER_ID, SCOPE, provider));
+  assert.equal(await getStagedLanBundle(TRANSFER_ID, OTHER_SCOPE, provider), null);
+});
+
+test('discard removes only the staged package in its exact scope', async () => {
+  const db = new MemoryDatabase();
+  const bundle = portableBundle();
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, {
+    transferId: TRANSFER_ID, byteLength: bytes.length, sha256: hash(bytes),
+  });
+  const provider = async () => db as unknown as SQLite.SQLiteDatabase;
+  assert.equal(await discardStagedLanBundle(TRANSFER_ID, OTHER_SCOPE, provider), false);
+  assert.equal(db.rows.size, 1);
+  assert.equal(await discardStagedLanBundle(TRANSFER_ID, SCOPE, provider), true);
+  assert.equal(db.rows.size, 0);
+  assert.equal(await discardStagedLanBundle(TRANSFER_ID, SCOPE, provider), false);
 });
