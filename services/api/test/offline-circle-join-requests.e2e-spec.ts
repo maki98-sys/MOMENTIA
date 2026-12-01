@@ -15,28 +15,38 @@ describe('Offline circle join requests (PostgreSQL)', () => {
   let spaceId: string;
 
   beforeEach(async () => {
+    const client = await pool.connect();
+    await client.query('BEGIN');
+    try {
     ownerId = randomUUID();
     requesterId = randomUUID();
     spaceId = randomUUID();
-    await pool.query(
+    await client.query(
       `INSERT INTO users(id,email_normalized,status)
        VALUES($1,$2,'active'),($3,$4,'active')`,
       [ownerId,`offline-circle-owner-${ownerId}@momentia.test`,
        requesterId,`offline-circle-requester-${requesterId}@momentia.test`],
     );
-    await pool.query(
+    await client.query(
       `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
        VALUES($1,'CIRCLE',$2,'Offline join request E2E','public','active')`,
       [spaceId,ownerId],
     );
-    await pool.query(
+    await client.query(
       "INSERT INTO circle_details(space_id,description,join_policy) VALUES($1,'Offline requests','approval')",
       [spaceId],
     );
-    await pool.query(
+    await client.query(
       "INSERT INTO space_memberships(space_id,user_id,role,state,joined_at) VALUES($1,$2,'owner','active',now())",
       [spaceId,ownerId],
     );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   });
 
   afterEach(async () => {
