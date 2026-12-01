@@ -175,4 +175,17 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
       .rejects.toThrow('limit must be an integer between 1 and 50.');
   });
 
+
+  it('rejects malformed feed cursors and validates timestamp plus UUID cursors', async () => {
+    await expect(social.feed(outsiderId, 'not-a-date'))
+      .rejects.toThrow('Feed cursor must be an ISO date-time optionally followed by a post UUID.');
+    await expect(social.feed(outsiderId, '2026-12-01T00:00:00.000Z|not-a-uuid'))
+      .rejects.toThrow('Feed cursor post id must be a UUID.');
+
+    await social.create(authorId, { body: 'Cursor contract post', audience: 'public' });
+    const page = await social.feed(outsiderId, undefined, 1);
+    const cursor = `${String(page[0].published_at)}|${page[0].id}`;
+    const next = await social.feed(outsiderId, cursor, 1);
+    expect(next.every(row => row.id !== page[0].id)).toBe(true);
+  });
 });
