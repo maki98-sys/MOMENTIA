@@ -141,7 +141,7 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
     const second = await social.create(authorId, { body: 'Feed page two', audience: 'public' });
     const firstPage = await social.feed(outsiderId, undefined, 1);
     expect(firstPage).toHaveLength(1);
-    const cursor = `${new Date(firstPage[0].published_at).toISOString()}|${firstPage[0].id}`;
+    const cursor = `${new Date(String(firstPage[0].published_at)).toISOString()}|${firstPage[0].id}`;
     const secondPage = await social.feed(outsiderId, cursor, 1);
     expect(secondPage).toHaveLength(1);
     expect(secondPage[0].id).not.toBe(firstPage[0].id);
