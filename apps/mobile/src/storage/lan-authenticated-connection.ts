@@ -43,14 +43,16 @@ export type LanAuthenticatedConnectionOptions = {
   timeoutMs?: number;
 };
 
+const AUTHORIZATION_MARKER = 'MOMENTIA-LAN-SCOPE-AUTH-V1';
+
 /**
  * Complete LAN connection pipeline:
- * TCP -> mutual QR/HMAC handshake -> required object authorization ->
- * fresh per-socket AEAD channel -> framed application traffic.
+ * TCP -> mutual QR/HMAC handshake -> local object authorization ->
+ * fresh per-socket AEAD channel -> mutual scope-authorization acknowledgement.
  *
- * The secure channel is never attached before both device authentication and
- * object authorization succeed. The handshake session key is zeroized as soon
- * as the channel derives its directional keys.
+ * The channel is not exposed to application code until both devices have
+ * approved the exact same object scope. The handshake session key is zeroized
+ * as soon as the channel derives its directional keys.
  */
 export async function establishLanAuthenticatedConnection(
   options: LanAuthenticatedConnectionOptions,
@@ -67,6 +69,9 @@ export async function establishLanAuthenticatedConnection(
 
   let sessionKey: Uint8Array | null = null;
   let channel: ReturnType<typeof createLanSecureChannel> | null = null;
+  let connection: LanTcpSecureConnection | null = null;
+  let authorizationTimer: ReturnType<typeof setTimeout> | null = null;
+  let acknowledged = false;
   try {
     sessionKey = await performLanSocketHandshake({
       socket,
@@ -91,14 +96,71 @@ export async function establishLanAuthenticatedConnection(
     destroyLanSessionKey(sessionKey);
     sessionKey = null;
 
-    return attachLanSecureChannelToSocket(
+    let resolveAuthorization!: () => void;
+    let rejectAuthorization!: (error: Error) => void;
+    const authorizationAck = new Promise<void>((resolve, reject) => {
+      resolveAuthorization = resolve;
+      rejectAuthorization = reject;
+    });
+
+    connection = attachLanSecureChannelToSocket(
       socket,
       channel,
-      frame => options.onFrame(frame),
-      options.onClose,
+      frame => {
+        if (!acknowledged) {
+          if (frame.type !== 'control') {
+            connection?.close();
+            rejectAuthorization(new Error('Se recibió contenido LAN antes de autorizar el recurso.'));
+            return;
+          }
+          try {
+            const message = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(frame.payload)) as {
+              marker?: string;
+              type?: string;
+              id?: string;
+            };
+            if (
+              message.marker !== AUTHORIZATION_MARKER
+              || message.type !== scope.type
+              || message.id !== scope.id
+            ) {
+              throw new Error('El dispositivo remoto no autorizó el mismo recurso Momentia.');
+            }
+            acknowledged = true;
+            if (authorizationTimer) clearTimeout(authorizationTimer);
+            resolveAuthorization();
+            return;
+          } catch (error) {
+            connection?.close();
+            rejectAuthorization(error instanceof Error ? error : new Error('Falló la autorización mutua LAN.'));
+            return;
+          }
+        }
+        options.onFrame(frame);
+      },
+      () => {
+        options.onClose?.();
+        if (!acknowledged) rejectAuthorization(new Error('El socket se cerró antes de confirmar la autorización mutua.'));
+      },
     );
+
+    authorizationTimer = setTimeout(() => {
+      connection?.close();
+      rejectAuthorization(new Error('La autorización mutua del recurso LAN agotó el tiempo límite.'));
+    }, options.timeoutMs ?? 8000);
+
+    const authorizationMessage = new TextEncoder().encode(JSON.stringify({
+      marker: AUTHORIZATION_MARKER,
+      type: scope.type,
+      id: scope.id,
+    }));
+    connection.send('control', authorizationMessage);
+    await authorizationAck;
+    return connection;
   } catch (error) {
+    if (authorizationTimer) clearTimeout(authorizationTimer);
     if (sessionKey) destroyLanSessionKey(sessionKey);
+    connection?.close();
     channel?.close();
     socket.destroy();
     throw error;
