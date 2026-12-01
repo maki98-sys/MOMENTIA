@@ -109,6 +109,31 @@ describe('Moderation report lifecycle (PostgreSQL)', () => {
     })).rejects.toThrow('This report is already closed.');
   });
 
+  it('prevents concurrent duplicate reports for the same reporter and target', async () => {
+    const submissions = await Promise.allSettled([
+      moderation.submit(reporterId, {
+        targetType: 'post', targetId: postId, reason: 'spam',
+      }),
+      moderation.submit(reporterId, {
+        targetType: 'post', targetId: postId, reason: 'other',
+      }),
+    ]);
+
+    const fulfilled = submissions.filter(result => result.status === 'fulfilled');
+    const rejected = submissions.filter(result => result.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    if (rejected[0].status === 'rejected') {
+      expect(rejected[0].reason).toHaveProperty('message', 'You already have an open report for this target.');
+    }
+
+    const stored = await pool.query(
+      'SELECT id FROM user_reports WHERE reporter_id=$1 AND target_type=\'post\' AND target_id=$2 AND status IN (\'open\',\'reviewing\')',
+      [reporterId, postId],
+    );
+    expect(stored.rows).toHaveLength(1);
+  });
+
   it('restores a post only through a new resolved moderation report and records both decisions', async () => {
     const hideReport = await moderation.submit(reporterId, {
       targetType: 'post', targetId: postId, reason: 'spam',
