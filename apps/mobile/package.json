@@ -8,7 +8,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "test:lan-crypto": "tsx --test src/storage/lan-secure-channel.test.ts"
+    "test:lan-crypto": "tsx --test src/storage/lan-secure-channel.test.ts",
+    "test:lan-framing": "tsx --test src/storage/lan-stream-framing.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
