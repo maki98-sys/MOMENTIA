@@ -49,7 +49,7 @@ test('completes mutual QR-secret handshake and derives the same session key', as
       socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: B, pairingSecret: secret, randomBytes: randomSource(1),
     }),
     performLanSocketHandshake({
-      socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: secret, randomBytes: randomSource(4), randomBytes: randomSource(2),
+      socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: secret, randomBytes: randomSource(2),
     }),
   ]);
   assert.deepEqual(initiatorKey, responderKey);
@@ -59,12 +59,11 @@ test('completes mutual QR-secret handshake and derives the same session key', as
 
 test('rejects a mismatched expected peer identity and closes the socket', async () => {
   const [a, b] = socketPair();
-  const secret = SECRET_A;
   const initiator = performLanSocketHandshake({
-    socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: '33333333-3333-4333-8333-333333333333', pairingSecret: secret, randomBytes: randomSource(3),
+    socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: '33333333-3333-4333-8333-333333333333', pairingSecret: SECRET_A, randomBytes: randomSource(3),
   });
   const responder = performLanSocketHandshake({
-    socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: secret,
+    socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: SECRET_A, randomBytes: randomSource(4),
   });
   await assert.rejects(Promise.all([initiator, responder]));
   assert.equal(a.destroyed || b.destroyed, true);
@@ -72,11 +71,9 @@ test('rejects a mismatched expected peer identity and closes the socket', async 
 
 test('rejects an incorrect pairing secret', async () => {
   const [a, b] = socketPair();
-  const secretA = SECRET_A;
-  const secretB = SECRET_B;
   const results = await Promise.allSettled([
-    performLanSocketHandshake({ socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: B, pairingSecret: secretA, randomBytes: randomSource(5) }),
-    performLanSocketHandshake({ socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: secretB, randomBytes: randomSource(6) }),
+    performLanSocketHandshake({ socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: B, pairingSecret: SECRET_A, randomBytes: randomSource(5) }),
+    performLanSocketHandshake({ socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: A, pairingSecret: SECRET_B, randomBytes: randomSource(6) }),
   ]);
   assert.equal(results.every(result => result.status === 'rejected'), true);
   assert.equal(a.destroyed || b.destroyed, true);
