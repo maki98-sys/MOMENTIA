@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:lan-crypto": "tsx --test src/storage/lan-secure-channel.test.ts",
     "test:lan-framing": "tsx --test src/storage/lan-stream-framing.test.ts",
-    "test:lan-transport": "tsx --test src/storage/lan-tcp-transport.test.ts"
+    "test:lan-transport": "tsx --test src/storage/lan-tcp-transport.test.ts",
+    "test:lan-handshake": "tsx --test src/storage/lan-socket-handshake.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
