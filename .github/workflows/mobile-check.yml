@@ -34,3 +34,5 @@ jobs:
         run: npx expo install --check
       - name: Type check
         run: npm run typecheck
+      - name: LAN cryptography tests
+        run: npm run test:lan-crypto
