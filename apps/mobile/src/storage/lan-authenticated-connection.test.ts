@@ -61,7 +61,6 @@ test('authenticates, authorizes the event, then exchanges encrypted application 
       pairingSecret: SECRET, scope: SCOPE, authorize: authorizeA,
       onFrame: frame => received.push(new TextDecoder().decode(frame.payload)),
       timeoutMs: 1500,
-      randomBytes: randomSource(2),
       randomBytes: randomSource(1),
     }),
     establishLanAuthenticatedConnection({
@@ -69,6 +68,7 @@ test('authenticates, authorizes the event, then exchanges encrypted application 
       pairingSecret: SECRET, scope: SCOPE, authorize: authorizeB,
       onFrame: frame => received.push(new TextDecoder().decode(frame.payload)),
       timeoutMs: 1500,
+      randomBytes: randomSource(2),
     }),
   ]);
 
