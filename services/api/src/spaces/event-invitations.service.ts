@@ -126,9 +126,10 @@ export class EventInvitationsService {
       const result=await client.query(
         `UPDATE event_invitations i SET status='cancelled',responded_at=now()
          FROM spaces s,space_memberships sm
-         WHERE i.id=$1 AND i.space_id=$2 AND i.inviter_id=$3 AND i.status='pending'
+         WHERE i.id=$1 AND i.space_id=$2 AND i.status='pending'
            AND s.id=i.space_id AND s.type='EVENT' AND s.status='active'
            AND sm.space_id=s.id AND sm.user_id=$3 AND sm.state='active' AND sm.role IN ('owner','admin')
+           AND (i.inviter_id=$3 OR sm.role IN ('owner','admin'))
          RETURNING i.id,i.status`,[invitationId,spaceId,userId]);
       if(!result.rowCount) throw new NotFoundException('Pending invitation not found.');
       await client.query(
