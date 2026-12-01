@@ -8,11 +8,26 @@ import { establishLanAuthenticatedConnection } from './lan-authenticated-connect
 class FakeSocket extends EventEmitter {
   peer?: FakeSocket;
   destroyed = false;
+  private pendingData: Uint8Array[] = [];
+
+  override on(event: string, listener: (...args: unknown[]) => void): this {
+    super.on(event, listener);
+    if (event === 'data' && this.pendingData.length) {
+      const pending = this.pendingData.splice(0);
+      queueMicrotask(() => pending.forEach(chunk => this.emit('data', chunk)));
+    }
+    return this;
+  }
 
   write(data: Buffer): boolean {
     if (!this.peer) throw new Error('Socket peer is not connected');
     const copy = new Uint8Array(data);
-    queueMicrotask(() => this.peer?.emit('data', copy));
+    queueMicrotask(() => {
+      const peer = this.peer;
+      if (!peer || peer.destroyed) return;
+      if (peer.listenerCount('data') > 0) peer.emit('data', copy);
+      else peer.pendingData.push(copy);
+    });
     return true;
   }
 
