@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { ModerationService } from '../src/moderation/moderation.service';
 import { SocialService } from '../src/social/social.service';
+import { ProfileService } from '../src/profile/profile.service';
 
 describe('Social visibility after moderation (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -11,6 +12,7 @@ describe('Social visibility after moderation (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 5 });
   const db = new DatabaseService(pool);
   const social = new SocialService(db);
+  const profiles = new ProfileService(db);
   const moderation = new ModerationService(db);
   const previousModerators = process.env.MOMENTIA_MODERATOR_USER_IDS;
 
