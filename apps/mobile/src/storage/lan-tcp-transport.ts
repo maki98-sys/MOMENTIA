@@ -60,6 +60,7 @@ export function attachLanSecureChannelToSocket(
   channel: LanSecureChannel,
   onFrame: LanTcpFrameHandler,
   onClose?: () => void,
+  onError?: (error: unknown) => void,
 ): LanTcpSecureConnection {
   const decoder = new LanStreamFrameDecoder();
   let closed = false;
@@ -82,7 +83,8 @@ export function attachLanSecureChannelToSocket(
       for (const envelope of decoder.push(bytes)) {
         onFrame(channel.decrypt(envelope));
       }
-    } catch {
+    } catch (error) {
+      onError?.(error);
       close();
     }
   });
