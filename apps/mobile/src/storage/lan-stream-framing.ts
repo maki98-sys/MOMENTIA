@@ -56,7 +56,7 @@ export function encodeLanStreamFrame(envelope: LanSecureEnvelope): Uint8Array {
  * the decoder; callers must close the socket rather than attempt resynchronization.
  */
 export class LanStreamFrameDecoder {
-  private buffer = new Uint8Array(0);
+  private buffer: Uint8Array = new Uint8Array(0);
   private closed = false;
   private failed = false;
 
