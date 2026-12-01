@@ -104,7 +104,10 @@ export async function performLanSocketHandshake(
         }
         const waiter = waiters.shift();
         if (waiter) waiter.resolve(message);
-        else messages.push(message);
+        else {
+          if (messages.length >= 2) throw new Error('Se recibieron demasiados mensajes durante el handshake LAN.');
+          messages.push(message);
+        }
         offset = end;
       }
       if (offset) buffer = buffer.slice(offset);
