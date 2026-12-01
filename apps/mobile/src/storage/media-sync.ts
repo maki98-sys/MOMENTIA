@@ -79,6 +79,9 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (bytes.length !== info.size) throw new Error('No se pudo leer el archivo completo.');
     const checksumSha256 = bytesToHex(sha256(bytes));
 
+    const token = await tokenStore.get();
+    if (!token) throw new Error('Inicia sesión para subir tus fotografías.');
+
     await setDraftState(draft.draft_id, 'UPLOADING');
     const created = await apiRequest<CreateUploadResponse>('/media/uploads', {
       method: 'POST',
@@ -96,8 +99,6 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (!uploadId) throw new Error('El servidor no devolvió el identificador de carga.');
     await setDraftState(draft.draft_id, 'UPLOADING', { uploadId });
 
-    const token = await tokenStore.get();
-    if (!token) throw new Error('Inicia sesión para subir tus fotografías.');
     const result = await FileSystem.uploadAsync(
       `${env.apiUrl}/media/uploads/${uploadId}/content`,
       draft.local_uri,
@@ -150,13 +151,24 @@ async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
   }
 
   const now = Date.now();
-  const pending = drafts.filter(draft => {
-    if (draft.sync_state === 'SYNCED') return false;
-    if (!draft.next_retry_at) return true;
-    const retryTime = Date.parse(draft.next_retry_at);
-    return !Number.isFinite(retryTime) || retryTime <= now;
-  });
-  const results: MediaSyncResult[] = [];
+  const pending: MediaDraft[] = [];
+  const deferred: MediaSyncResult[] = [];
+  for (const draft of drafts) {
+    if (draft.sync_state === 'SYNCED') continue;
+    if (draft.next_retry_at) {
+      const retryTime = Date.parse(draft.next_retry_at);
+      if (Number.isFinite(retryTime) && retryTime > now) {
+        deferred.push({
+          draftId: draft.draft_id,
+          state: 'SKIPPED',
+          message: `Reintento programado para ${new Date(retryTime).toLocaleString()}.`,
+        });
+        continue;
+      }
+    }
+    pending.push(draft);
+  }
+  const results: MediaSyncResult[] = [...deferred];
   for (const draft of pending) results.push(await uploadOne(draft));
   return results;
 }
