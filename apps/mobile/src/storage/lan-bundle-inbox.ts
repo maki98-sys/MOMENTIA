@@ -1,0 +1,220 @@
+import { sha256 } from '@noble/hashes/sha256';
+import { fromByteArray } from 'base64-js';
+import type * as SQLite from 'expo-sqlite';
+import { getLocalDatabase } from './database';
+import {
+  createLanTransferReceiver,
+  type LanTransferReceiver,
+  type LanTransferResult,
+} from './lan-transfer';
+import type { LanAuthorizationScope } from './lan-authenticated-connection';
+import type { LanSecureFrame } from './lan-secure-channel';
+
+const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const HASH = /^[A-Za-z0-9_-]{43}$/;
+const SECTIONS = ['spaces', 'posts', 'timeline', 'albums'] as const;
+
+type PortableSection = typeof SECTIONS[number];
+type PortableBundle = {
+  protocol: 'MOMENTIA-LAN-BUNDLE';
+  version: 1;
+  scope: LanAuthorizationScope;
+  exportedAt: string;
+  sections: Partial<Record<PortableSection, Array<Record<string, unknown>>>>;
+};
+
+export type LanBundleInboxRecord = {
+  transfer_id: string;
+  scope_type: LanAuthorizationScope['type'];
+  scope_id: string;
+  sha256: string;
+  byte_length: number;
+  payload_json: string;
+  received_at: string;
+  state: 'STAGED';
+};
+
+export type LanBundlePersistResult = {
+  transferId: string;
+  state: 'STORED' | 'DUPLICATE';
+  scope: LanAuthorizationScope;
+  byteLength: number;
+};
+
+type DatabaseProvider = () => Promise<SQLite.SQLiteDatabase>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function isScope(value: unknown): value is LanAuthorizationScope {
+  return isRecord(value)
+    && ['EVENT', 'CIRCLE', 'ALBUM'].includes(String(value.type))
+    && typeof value.id === 'string'
+    && UUID.test(value.id);
+}
+
+function validateRows(
+  section: PortableSection,
+  rows: unknown,
+  scope: LanAuthorizationScope,
+): rows is Array<Record<string, unknown>> {
+  if (!Array.isArray(rows) || rows.length > 25_000 || !rows.every(isRecord)) return false;
+  if (section === 'spaces') {
+    return scope.type !== 'ALBUM'
+      && rows.length === 1
+      && rows[0].id === scope.id
+      && rows[0].type === scope.type
+      && rows[0].status === 'active';
+  }
+  if (section === 'albums') {
+    if (scope.type === 'ALBUM') {
+      return rows.length >= 1 && rows.every(row => row.album_id === scope.id);
+    }
+    return rows.every(row => row.space_id === scope.id);
+  }
+  if (scope.type === 'ALBUM') return rows.length === 0;
+  return rows.every(row => row.space_id === scope.id);
+}
+
+function validatePortableBundle(value: unknown, expectedScope: LanAuthorizationScope): PortableBundle {
+  if (!isRecord(value)
+    || value.protocol !== 'MOMENTIA-LAN-BUNDLE'
+    || value.version !== 1
+    || !isScope(value.scope)
+    || value.scope.type !== expectedScope.type
+    || value.scope.id !== expectedScope.id
+    || typeof value.exportedAt !== 'string'
+    || !Number.isFinite(Date.parse(value.exportedAt))
+    || !isRecord(value.sections)
+    || Object.keys(value).some(key => !['protocol', 'version', 'scope', 'exportedAt', 'sections'].includes(key))
+    || Object.keys(value.sections).some(key => !(SECTIONS as readonly string[]).includes(key))) {
+    throw new Error('El paquete LAN no cumple el formato portable permitido.');
+  }
+
+  const sections = value.sections as Record<string, unknown>;
+  if (expectedScope.type === 'ALBUM') {
+    if (!Object.prototype.hasOwnProperty.call(sections, 'albums')) {
+      throw new Error('El paquete LAN no contiene el álbum autorizado.');
+    }
+  } else if (!Object.prototype.hasOwnProperty.call(sections, 'spaces')
+    || !validateRows('spaces', sections.spaces, expectedScope)) {
+    throw new Error('El paquete LAN no contiene el espacio autorizado.');
+  }
+
+  for (const [section, rows] of Object.entries(sections)) {
+    if (!validateRows(section as PortableSection, rows, expectedScope)) {
+      throw new Error(`La sección ${section} contiene registros fuera del alcance autorizado.`);
+    }
+  }
+  return value as unknown as PortableBundle;
+}
+
+function digest(bytes: Uint8Array): string {
+  return fromByteArray(sha256(bytes))
+    .replace(/=/g, '')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_');
+}
+
+/**
+ * Persists a verified LAN bundle in an isolated inbox. It deliberately does not
+ * overwrite server-authorized sync snapshots: a peer's export is not a substitute
+ * for a fresh server permission check. The transfer UUID is the idempotency key.
+ */
+export async function persistLanReceivedBundle(
+  db: SQLite.SQLiteDatabase,
+  scope: LanAuthorizationScope,
+  value: unknown,
+  transfer: LanTransferResult,
+): Promise<LanBundlePersistResult> {
+  if (!isScope(scope)
+    || !UUID.test(transfer.transferId)
+    || !Number.isSafeInteger(transfer.byteLength)
+    || transfer.byteLength < 1
+    || transfer.byteLength > MAX_TRANSFER_BYTES
+    || !HASH.test(transfer.sha256)) {
+    throw new Error('Los metadatos de la transferencia LAN no son válidos.');
+  }
+
+  const bundle = validatePortableBundle(value, scope);
+  const payloadJson = JSON.stringify(bundle);
+  const bytes = new TextEncoder().encode(payloadJson);
+  try {
+    if (bytes.length !== transfer.byteLength || digest(bytes) !== transfer.sha256) {
+      throw new Error('El contenido persistido no coincide con el hash o tamaño verificado del transporte.');
+    }
+
+    const receivedAt = new Date().toISOString();
+    await db.withTransactionAsync(async () => {
+      await db.runAsync(
+        `INSERT OR IGNORE INTO lan_received_bundles(
+          transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
+        ) VALUES(?,?,?,?,?,?,?,'STAGED')`,
+        [transfer.transferId, scope.type, scope.id, transfer.sha256, transfer.byteLength, payloadJson, receivedAt],
+      );
+    });
+
+    const existing = await db.getFirstAsync<LanBundleInboxRecord>(
+      'SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state FROM lan_received_bundles WHERE transfer_id=?',
+      [transfer.transferId],
+    );
+    if (!existing
+      || existing.scope_type !== scope.type
+      || existing.scope_id !== scope.id
+      || existing.sha256 !== transfer.sha256
+      || existing.byte_length !== transfer.byteLength
+      || existing.payload_json !== payloadJson) {
+      throw new Error('El identificador de transferencia LAN ya existe con contenido diferente.');
+    }
+
+    return {
+      transferId: transfer.transferId,
+      state: 'DUPLICATE',
+      scope,
+      byteLength: transfer.byteLength,
+    };
+  } finally {
+    bytes.fill(0);
+  }
+}
+
+export async function listStagedLanBundles(
+  scope?: LanAuthorizationScope,
+): Promise<LanBundleInboxRecord[]> {
+  const db = await getLocalDatabase();
+  if (scope && !isScope(scope)) throw new Error('El alcance LAN solicitado no es válido.');
+  if (scope) {
+    return db.getAllAsync<LanBundleInboxRecord>(
+      `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
+       FROM lan_received_bundles WHERE state='STAGED' AND scope_type=? AND scope_id=?
+       ORDER BY received_at DESC`,
+      [scope.type, scope.id],
+    );
+  }
+  return db.getAllAsync<LanBundleInboxRecord>(
+    `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
+     FROM lan_received_bundles WHERE state='STAGED' ORDER BY received_at DESC`,
+  );
+}
+
+/** Connects transport verification to durable SQLite staging; no data is auto-applied. */
+export function createLanTransferInboxReceiver(options: {
+  scope: LanAuthorizationScope;
+  onStored?(result: LanBundlePersistResult): void;
+  onError?(error: Error): void;
+  getDatabase?: DatabaseProvider;
+}): LanTransferReceiver {
+  return createLanTransferReceiver({
+    scope: options.scope,
+    onError: options.onError,
+    async onComplete(value, result) {
+      const db = await (options.getDatabase ?? getLocalDatabase)();
+      const persisted = await persistLanReceivedBundle(db, options.scope, value, result);
+      options.onStored?.(persisted);
+    },
+  });
+}
+
+export type LanBundleFrame = LanSecureFrame;
