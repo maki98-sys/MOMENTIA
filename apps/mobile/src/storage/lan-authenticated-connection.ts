@@ -1,6 +1,7 @@
 import {
   destroyLanSessionKey,
   type LanHandshakeRole,
+  type LanRandomBytes,
 } from './lan-handshake';
 import { performLanSocketHandshake } from './lan-socket-handshake';
 import {
@@ -41,6 +42,7 @@ export type LanAuthenticatedConnectionOptions = {
   onFrame(frame: LanSecureFrame): void;
   onClose?: () => void;
   timeoutMs?: number;
+  randomBytes?: LanRandomBytes;
 };
 
 const AUTHORIZATION_MARKER = 'MOMENTIA-LAN-SCOPE-AUTH-V1';
@@ -80,6 +82,7 @@ export async function establishLanAuthenticatedConnection(
       expectedPeerInstanceId,
       pairingSecret,
       timeoutMs: options.timeoutMs,
+      randomBytes: options.randomBytes,
     });
 
     const authorized = await options.authorize(expectedPeerInstanceId, scope);
