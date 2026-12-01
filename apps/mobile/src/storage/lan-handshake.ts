@@ -21,7 +21,7 @@ export type LanHandshakeRole = 'initiator' | 'responder';
 export type LanSessionKey = Uint8Array;
 
 function encodeBase64Url(bytes: Uint8Array): string {
-  return fromByteArray(bytes).replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return fromByteArray(bytes).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
 }
 
 function decodeBase64Url(value: string): Uint8Array {
