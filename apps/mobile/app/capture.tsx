@@ -25,7 +25,8 @@ export default function CaptureScreen() {
       const results = await syncPendingMedia();
       const uploaded = results.filter(item => item.state === 'SYNCED').length;
       const failed = results.filter(item => item.state === 'FAILED').length;
-      setSyncMessage(`${uploaded} fotografía(s) enviada(s); ${failed} con error. Los archivos enviados quedan en cuarentena hasta su revisión.`);
+      const skipped = results.filter(item => item.state === 'SKIPPED').length;
+      setSyncMessage(`${uploaded} enviada(s); ${failed} con error; ${skipped} pendiente(s) de reintento o sin conexión. Los archivos enviados quedan en cuarentena hasta su revisión.`);
       await refresh();
     } catch (error) {
       setSyncMessage(error instanceof Error ? error.message : 'No se pudo iniciar la sincronización.');
@@ -82,7 +83,7 @@ export default function CaptureScreen() {
         {drafts.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyTitle}>Todavía no hay fotografías</Text>
-            <Text style={styles.emptyText}>Tus capturas aparecerán aquí antes de que implementemos la carga y sincronización con el servidor.</Text>
+            <Text style={styles.emptyText}>Tus fotografías se guardan primero en este dispositivo. Cuando tengas conexión, podrás sincronizar las que sigan pendientes.</Text>
           </View>
         ) : (
           <View style={styles.gallery}>
@@ -90,7 +91,10 @@ export default function CaptureScreen() {
               <View key={item.draft_id} style={styles.photoCard}>
                 <Image source={{ uri: item.local_uri }} style={styles.photo} />
                 <Text style={styles.photoName} numberOfLines={1}>{item.file_name}</Text>
-                <Text style={item.sync_state === 'SYNCED' ? styles.syncedLabel : styles.localLabel}>{item.sync_state === 'SYNCED' ? 'ENVIADA · EN CUARENTENA' : item.sync_state === 'FAILED' ? 'ERROR · PENDIENTE DE REINTENTO' : 'SOLO EN ESTE DISPOSITIVO'}</Text>
+                <Text style={item.sync_state === 'SYNCED' ? styles.syncedLabel : item.sync_state === 'FAILED' ? styles.errorLabel : item.sync_state === 'UPLOADING' ? styles.uploadingLabel : styles.localLabel}>{item.sync_state === 'SYNCED' ? 'ENVIADA · EN CUARENTENA' : item.sync_state === 'FAILED' ? 'ERROR · REINTENTO PROGRAMADO' : item.sync_state === 'UPLOADING' ? 'CARGA INTERRUMPIDA O EN CURSO' : 'SOLO EN ESTE DISPOSITIVO'}</Text>
+                {item.attempt_count > 0 ? <Text style={styles.metaText}>Intentos: {item.attempt_count}</Text> : null}
+                {item.next_retry_at ? <Text style={styles.metaText}>Próximo intento: {new Date(item.next_retry_at).toLocaleString()}</Text> : null}
+                {item.last_error ? <Text style={styles.errorText} numberOfLines={2}>{item.last_error}</Text> : null}
               </View>
             ))}
           </View>
@@ -124,4 +128,8 @@ const styles = StyleSheet.create({
   photoName: { color: '#FFFFFF', fontSize: 11, marginTop: 8 },
   localLabel: { color: '#E5C27B', fontSize: 9, fontWeight: '800', marginTop: 5, letterSpacing: 0.5 },
   syncedLabel: { color: '#9BC7A5', fontSize: 9, fontWeight: '800', marginTop: 5, letterSpacing: 0.4 },
+  errorLabel: { color: '#F0A09A', fontSize: 9, fontWeight: '800', marginTop: 5, letterSpacing: 0.4 },
+  uploadingLabel: { color: '#A9C7F5', fontSize: 9, fontWeight: '800', marginTop: 5, letterSpacing: 0.4 },
+  metaText: { color: '#AAB4C5', fontSize: 10, marginTop: 4 },
+  errorText: { color: '#F0A09A', fontSize: 10, lineHeight: 14, marginTop: 5 },
 });
