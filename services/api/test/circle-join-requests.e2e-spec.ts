@@ -104,7 +104,7 @@ describe('Circle join-request lifecycle (PostgreSQL)', () => {
       .rejects.toThrow('Pending join request not found.');
   });
 
-  it('rejects requests without creating membership and allows the requester to cancel their own pending request', async () => {
+  it('rejects requests without creating membership and allows only the requester to cancel their own pending request', async () => {
     const rejectedRequest = await requests.create(requesterId, spaceId);
     const rejected = await requests.respond(ownerId, spaceId, String(rejectedRequest.id), 'reject');
     expect(rejected).toMatchObject({ id: rejectedRequest.id, status: 'rejected' });
@@ -122,7 +122,7 @@ describe('Circle join-request lifecycle (PostgreSQL)', () => {
     expect(cancelled).toMatchObject({ id: cancellable.id, status: 'cancelled' });
   });
 
-  it('prevents blocked requesters from joining and keeps banned members ineligible', async () => {
+  it('prevents approval while a block exists and prevents banned accounts from requesting access', async () => {
     const blockedRequest = await requests.create(requesterId, spaceId);
     await pool.query(
       'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
@@ -130,15 +130,18 @@ describe('Circle join-request lifecycle (PostgreSQL)', () => {
     );
     await expect(requests.respond(ownerId, spaceId, String(blockedRequest.id), 'approve'))
       .rejects.toThrow('A block relationship prevents this membership.');
+
+    const unchanged = await pool.query(
+      'SELECT status FROM space_join_requests WHERE id=$1',
+      [blockedRequest.id],
+    );
+    expect(unchanged.rows).toEqual([{ status: 'pending' }]);
     await pool.query('DELETE FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2', [requesterId, ownerId]);
 
     await pool.query(
       "INSERT INTO space_memberships(space_id,user_id,role,state) VALUES($1,$2,'member','banned')",
       [spaceId, outsiderId],
     );
-    const bannedRequest = await requests.create(requesterId, spaceId).catch(async () => null);
-    expect(bannedRequest).toBeNull();
-    const second = await requests.create(outsiderId, spaceId).catch(async () => null);
-    expect(second).toBeNull();
+    await expect(requests.create(outsiderId, spaceId)).rejects.toThrow('Circle not found.');
   });
 });
