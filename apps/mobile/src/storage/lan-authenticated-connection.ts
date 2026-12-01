@@ -42,6 +42,12 @@ export async function establishLanAuthenticatedConnection(
   } = options;
   let sessionKey: LanSessionKey | null = null;
   let connection: LanTcpSecureConnection | null = null;
+  let pairingSecretConsumed = false;
+  const consumePairingSecret = () => {
+    if (pairingSecretConsumed) return;
+    pairingSecretConsumed = true;
+    onPairingSecretConsumed?.();
+  };
 
   try {
     sessionKey = await performLanSocketHandshake({
@@ -53,6 +59,7 @@ export async function establishLanAuthenticatedConnection(
       timeoutMs,
       randomBytes,
     });
+    consumePairingSecret();
     const authorized = await authorizePeer(expectedPeerInstanceId);
     if (!authorized) {
       throw new Error('El dispositivo está emparejado, pero no tiene autorización para este contenido.');
@@ -77,7 +84,7 @@ export async function establishLanAuthenticatedConnection(
     throw error;
   } finally {
     if (sessionKey) destroyLanSessionKey(sessionKey);
-    onPairingSecretConsumed?.();
+    consumePairingSecret();
   }
 }
 
