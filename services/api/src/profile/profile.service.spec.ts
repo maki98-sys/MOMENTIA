@@ -40,6 +40,7 @@ describe('ProfileService', () => {
   });
 
   it('returns only public profile fields for a public account', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // shared authorization lock
     query.mockResolvedValueOnce({ rows: [{
       id: 'user-2', display_name: 'Bea', bio: 'Hola', visibility: 'public',
       avatar_media_id: null, viewer_follows: false,
@@ -53,6 +54,7 @@ describe('ProfileService', () => {
   });
 
   it('hides private profiles from non-followers', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // shared authorization lock
     query.mockResolvedValueOnce({ rows: [{
       id: 'user-2', display_name: 'Bea', bio: null, visibility: 'private',
       avatar_media_id: null, viewer_follows: false,
@@ -61,6 +63,7 @@ describe('ProfileService', () => {
   });
 
   it('allows followers to view followers-only profiles', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 }); // shared authorization lock
     query.mockResolvedValueOnce({ rows: [{
       id: 'user-2', display_name: 'Bea', bio: null, visibility: 'followers',
       avatar_media_id: null, viewer_follows: true,
