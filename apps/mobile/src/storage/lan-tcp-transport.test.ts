@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { fromByteArray, toByteArray } from 'base64-js';
 import {
   attachLanSecureChannelToSocket,
 } from './lan-tcp-transport';
@@ -38,14 +39,14 @@ function secureChannel(): LanSecureChannel {
         from: '7f9d8a11-62f4-4d5b-9f41-2c5b4a8f1001',
         to: '7f9d8a11-62f4-4d5b-9f41-2c5b4a8f1002',
         sequence: '0',
-        ciphertext: Buffer.from([type === 'sync' ? 1 : 0, ...payload]).toString('base64url'),
+        ciphertext: fromByteArray(Uint8Array.from([type === 'sync' ? 1 : 0, ...payload])).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_'),
       };
     },
     decrypt(envelope: LanSecureEnvelope): LanSecureFrame {
       if (closed || envelope.version !== 1) throw new Error('invalid');
       return {
         type: 'sync',
-        payload: Uint8Array.from(Buffer.from(envelope.ciphertext, 'base64url')).slice(1),
+        payload: toByteArray(envelope.ciphertext.replaceAll('-', '+').replaceAll('_', '/') + '='.repeat((4 - (envelope.ciphertext.length % 4)) % 4)).slice(1),
         from: envelope.from,
         to: envelope.to,
         sequence: BigInt(envelope.sequence),
@@ -75,7 +76,7 @@ test('delivers decrypted frames and closes on malformed input', () => {
     from: '7f9d8a11-62f4-4d5b-9f41-2c5b4a8f1001',
     to: '7f9d8a11-62f4-4d5b-9f41-2c5b4a8f1002',
     sequence: '0',
-    ciphertext: Buffer.from([1, 8, 9]).toString('base64url'),
+    ciphertext: fromByteArray(Uint8Array.from([1, 8, 9])).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_'),
   }));
   const frame = new Uint8Array(4 + payload.length);
   new DataView(frame.buffer).setUint32(0, payload.length, false);
