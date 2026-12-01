@@ -157,54 +157,55 @@ export function createLanTransferReceiver(options: {
         fail('El mensaje de transferencia LAN no contiene JSON válido.');
       }
       if (!isRecord(parsed) || parsed.protocol !== 'MOMENTIA-LAN-TRANSFER' || parsed.version !== VERSION) {
-        fail('La versión o protocolo de transferencia LAN no es válido.');
+        return fail('La versión o protocolo de transferencia LAN no es válido.');
       }
 
       if (parsed.kind === 'manifest') {
-        if (manifest || completing) fail('Ya existe una transferencia LAN en curso.');
+        if (manifest || completing) return fail('Ya existe una transferencia LAN en curso.');
         if (!UUID.test(String(parsed.transferId)) || !validateScope(parsed.scope, options.scope)) {
-          fail('La transferencia LAN no corresponde al recurso autorizado.');
+          return fail('La transferencia LAN no corresponde al recurso autorizado.');
         }
         if (!Number.isSafeInteger(parsed.byteLength) || Number(parsed.byteLength) < 1 || Number(parsed.byteLength) > MAX_TRANSFER_BYTES
           || !Number.isSafeInteger(parsed.chunkCount) || Number(parsed.chunkCount) < 1 || Number(parsed.chunkCount) > MAX_CHUNKS
           || parsed.chunkCount !== Math.ceil(Number(parsed.byteLength) / CHUNK_BYTES)
           || typeof parsed.sha256 !== 'string' || !HASH.test(parsed.sha256)) {
-          fail('El manifiesto de transferencia LAN excede los límites o es inválido.');
+          return fail('El manifiesto de transferencia LAN excede los límites o es inválido.');
         }
         manifest = parsed as unknown as Manifest;
         chunks = new Array(manifest.chunkCount);
         return;
       }
 
-      if (parsed.kind !== 'chunk' || !manifest || completing
-        || parsed.transferId !== manifest.transferId
-        || !Number.isSafeInteger(parsed.index) || Number(parsed.index) < 0 || Number(parsed.index) >= manifest.chunkCount
+      const activeManifest = manifest;
+      if (parsed.kind !== 'chunk' || !activeManifest || completing
+        || parsed.transferId !== activeManifest.transferId
+        || !Number.isSafeInteger(parsed.index) || Number(parsed.index) < 0 || Number(parsed.index) >= activeManifest.chunkCount
         || typeof parsed.data !== 'string') {
-        fail('El fragmento LAN no corresponde al manifiesto activo.');
+        return fail('El fragmento LAN no corresponde al manifiesto activo.');
       }
       const index = Number(parsed.index);
-      if (chunks[index]) fail('La transferencia LAN contiene un fragmento duplicado.');
+      if (chunks[index]) return fail('La transferencia LAN contiene un fragmento duplicado.');
       let bytes: Uint8Array;
-      try { bytes = decodeBase64Url(parsed.data as string); }
-      catch { fail('El fragmento LAN contiene Base64URL inválido.'); }
-      const expectedLength = index === manifest.chunkCount - 1
-        ? manifest.byteLength - index * CHUNK_BYTES
+      try { bytes = decodeBase64Url(parsed.data); }
+      catch { return fail('El fragmento LAN contiene Base64URL inválido.'); }
+      const expectedLength = index === activeManifest.chunkCount - 1
+        ? activeManifest.byteLength - index * CHUNK_BYTES
         : CHUNK_BYTES;
-      if (bytes.length !== expectedLength || receivedBytes + bytes.length > manifest.byteLength) {
+      if (bytes.length !== expectedLength || receivedBytes + bytes.length > activeManifest.byteLength) {
         bytes.fill(0);
-        fail('La longitud del fragmento LAN no coincide con el manifiesto.');
+        return fail('La longitud del fragmento LAN no coincide con el manifiesto.');
       }
       chunks[index] = bytes;
       receivedBytes += bytes.length;
       if (chunks.every(Boolean)) {
         completing = true;
-        const bundle = concat(chunks as Uint8Array[], manifest.byteLength);
+        const bundle = concat(chunks as Uint8Array[], activeManifest.byteLength);
         try {
-          if (encodeHash(bundle) !== manifest.sha256) fail('La integridad SHA-256 del paquete LAN no coincide.');
+          if (encodeHash(bundle) !== activeManifest.sha256) return fail('La integridad SHA-256 del paquete LAN no coincide.');
           let value: unknown;
           try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bundle)); }
-          catch { fail('El paquete LAN no contiene JSON UTF-8 válido.'); }
-          const result = { transferId: manifest.transferId, byteLength: manifest.byteLength, sha256: manifest.sha256 };
+          catch { return fail('El paquete LAN no contiene JSON UTF-8 válido.'); }
+          const result = { transferId: activeManifest.transferId, byteLength: activeManifest.byteLength, sha256: activeManifest.sha256 };
           try {
             await options.onComplete(value, result);
           } catch (error) {
