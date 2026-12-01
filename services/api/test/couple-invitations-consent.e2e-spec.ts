@@ -29,6 +29,12 @@ describe('Couple invitation consent flow (PostgreSQL)', () => {
       'DELETE FROM user_blocks WHERE blocker_id=ANY($1::uuid[]) OR blocked_id=ANY($1::uuid[])',
       [[inviterId, inviteeId]],
     );
+    // Acceptance creates a real COUPLE space owned by the inviter.
+    // Remove it before deleting users to satisfy spaces.owner_id's FK.
+    await pool.query(
+      "DELETE FROM spaces WHERE type='COUPLE' AND owner_id=$1",
+      [inviterId],
+    );
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[inviterId, inviteeId]]);
   });
 
