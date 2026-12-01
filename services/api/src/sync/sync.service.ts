@@ -33,7 +33,7 @@ export class SyncService {
       const value = item as Record<string, unknown>;
       if (Object.keys(value).some(key => !['operationId','type','payload'].includes(key))) throw new BadRequestException('Unsupported sync operation fields.');
       if (!UUID.test(String(value.operationId ?? ''))) throw new BadRequestException('operationId must be a UUID.');
-      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove', 'space.create', 'circle.join_request.create', 'circle.join_request.cancel'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
+      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove', 'space.create', 'circle.join_request.create', 'circle.join_request.cancel', 'event.invitation.create', 'event.invitation.respond', 'event.invitation.cancel'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
       if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) throw new BadRequestException('Operation payload is required.');
       if (Buffer.byteLength(JSON.stringify(value.payload)) > 64000) throw new BadRequestException('Sync operation payload exceeds 64 KB.');
       return { operationId: String(value.operationId), type: String(value.type), payload: value.payload as Record<string, unknown> };
@@ -94,6 +94,9 @@ export class SyncService {
           else if (operation.type === 'couple.journal.remove') created = await this.removeCoupleJournalEntry(client, userId, operation.payload);
           else if (operation.type === 'circle.join_request.create') created = await this.createCircleJoinRequest(client, userId, operation.payload);
           else if (operation.type === 'circle.join_request.cancel') created = await this.cancelCircleJoinRequest(client, userId, operation.payload);
+          else if (operation.type === 'event.invitation.create') created = await this.createEventInvitation(client, userId, operation.payload);
+          else if (operation.type === 'event.invitation.respond') created = await this.respondEventInvitation(client, userId, operation.payload);
+          else if (operation.type === 'event.invitation.cancel') created = await this.cancelEventInvitation(client, userId, operation.payload);
           else created = await this.createSpace(client, userId, operation.payload);
           await client.query(
             `UPDATE sync_operation_receipts SET state='succeeded',result=$3::jsonb,completed_at=now()
@@ -192,6 +195,115 @@ export class SyncService {
     );
     if (!updated.rowCount) throw new Error('JOIN_REQUEST_NOT_FOUND');
     return { entityType:'circle_join_request', ...updated.rows[0] };
+  }
+
+
+  private async createEventInvitation(client: any, userId: string, payload: Record<string, unknown>) {
+    if (Object.keys(payload).some(key => !['spaceId','inviteeUserId'].includes(key))) throw new Error('INVALID_PAYLOAD');
+    const spaceId=payload.spaceId, inviteeId=payload.inviteeUserId;
+    if (typeof spaceId!=='string'||!UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    if (typeof inviteeId!=='string'||!UUID.test(inviteeId)||inviteeId===userId) throw new Error('INVALID_INVITEE');
+    const event=await client.query(
+      `SELECT s.id FROM spaces s JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$2
+         AND sm.state='active' AND sm.role IN ('owner','admin')
+       WHERE s.id=$1 AND s.type='EVENT' AND s.status='active' FOR UPDATE OF s,sm`,
+      [spaceId,userId]);
+    if(!event.rowCount) throw new Error('EVENT_NOT_FOUND');
+    const accounts=await client.query("SELECT id FROM users WHERE id=ANY($1::uuid[]) AND status='active'",[[userId,inviteeId]]);
+    if(accounts.rowCount!==2) throw new Error('ACCOUNT_NOT_FOUND');
+    const blocked=await client.query(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',
+      [userId,inviteeId]);
+    if(blocked.rowCount) throw new Error('INVITATION_BLOCKED');
+    const membership=await client.query('SELECT state FROM space_memberships WHERE space_id=$1 AND user_id=$2 FOR UPDATE',[spaceId,inviteeId]);
+    if(membership.rowCount&&membership.rows[0].state==='active') throw new Error('ALREADY_A_MEMBER');
+    if(membership.rowCount&&membership.rows[0].state==='banned') throw new Error('EVENT_NOT_FOUND');
+    await client.query("UPDATE event_invitations SET status='expired',responded_at=now() WHERE space_id=$1 AND invitee_id=$2 AND status='pending' AND expires_at<=now()",[spaceId,inviteeId]);
+    const pending=await client.query("SELECT id FROM event_invitations WHERE space_id=$1 AND invitee_id=$2 AND status='pending' AND expires_at>now() FOR UPDATE",[spaceId,inviteeId]);
+    if(pending.rowCount) throw new Error('INVITATION_ALREADY_PENDING');
+    const inserted=await client.query(
+      `INSERT INTO event_invitations(space_id,inviter_id,invitee_id)
+       VALUES($1,$2,$3) RETURNING id,space_id,invitee_id,status,expires_at,created_at`,
+      [spaceId,userId,inviteeId]);
+    await client.query(
+      `INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+       VALUES($1,$2,'event.invitation_created','event_invitation',$3)`,
+      [spaceId,userId,inserted.rows[0].id]);
+    return {entityType:'event_invitation',...inserted.rows[0]};
+  }
+
+  private async respondEventInvitation(client: any, userId: string, payload: Record<string, unknown>) {
+    if(Object.keys(payload).some(key=>!['invitationId','decision'].includes(key))) throw new Error('INVALID_PAYLOAD');
+    const invitationId=payload.invitationId, decision=payload.decision;
+    if(typeof invitationId!=='string'||!UUID.test(invitationId)) throw new Error('INVALID_INVITATION_ID');
+    if(decision!=='accept'&&decision!=='reject') throw new Error('INVALID_DECISION');
+    const found=await client.query(
+      `SELECT id,space_id,inviter_id,status,(expires_at<=now()) expired
+       FROM event_invitations WHERE id=$1 AND invitee_id=$2 FOR UPDATE`,[invitationId,userId]);
+    if(!found.rowCount) throw new Error('INVITATION_NOT_FOUND');
+    const invitation=found.rows[0];
+    if(invitation.status!=='pending') throw new Error('INVITATION_ALREADY_ANSWERED');
+    if(invitation.expired) {
+      await client.query("UPDATE event_invitations SET status='expired',responded_at=now() WHERE id=$1",[invitationId]);
+      return {entityType:'event_invitation',id:invitationId,status:'expired'};
+    }
+    const spaceId=String(invitation.space_id), inviterId=String(invitation.inviter_id);
+    const event=await client.query(
+      `SELECT s.id FROM spaces s JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$2
+         AND sm.state='active' AND sm.role IN ('owner','admin')
+       WHERE s.id=$1 AND s.type='EVENT' AND s.status='active' FOR UPDATE OF s,sm`,
+      [spaceId,inviterId]);
+    if(!event.rowCount) throw new Error('INVITATION_NOT_AVAILABLE');
+    const blocked=await client.query(
+      'SELECT 1 FROM user_blocks WHERE (blocker_id=$1 AND blocked_id=$2) OR (blocker_id=$2 AND blocked_id=$1)',
+      [userId,inviterId]);
+    if(blocked.rowCount) throw new Error('INVITATION_NOT_FOUND');
+    const account=await client.query("SELECT 1 FROM users WHERE id=$1 AND status='active'",[userId]);
+    if(!account.rowCount) throw new Error('INVITATION_NOT_FOUND');
+    if(decision==='reject') {
+      await client.query("UPDATE event_invitations SET status='rejected',responded_at=now() WHERE id=$1",[invitationId]);
+      await client.query(`INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+        VALUES($1,$2,'event.invitation_rejected','event_invitation',$3)`,[spaceId,userId,invitationId]);
+      return {entityType:'event_invitation',id:invitationId,spaceId,status:'rejected'};
+    }
+    const membership=await client.query('SELECT state FROM space_memberships WHERE space_id=$1 AND user_id=$2 FOR UPDATE',[spaceId,userId]);
+    if(membership.rowCount&&membership.rows[0].state==='banned') throw new Error('INVITATION_NOT_FOUND');
+    if(membership.rowCount&&membership.rows[0].state==='active') throw new Error('ALREADY_A_MEMBER');
+    if(membership.rowCount) {
+      const restored=await client.query(
+        `UPDATE space_memberships SET role='member',state='active',joined_at=now(),left_at=NULL
+         WHERE space_id=$1 AND user_id=$2 AND state IN ('invited','left','removed')`,
+        [spaceId,userId]);
+      if(!restored.rowCount) throw new Error('INVITATION_NOT_FOUND');
+    } else {
+      await client.query(`INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+        VALUES($1,$2,'member','active',now())`,[spaceId,userId]);
+    }
+    await client.query("UPDATE event_invitations SET status='accepted',responded_at=now() WHERE id=$1",[invitationId]);
+    await client.query(`INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+      VALUES($1,$2,'event.invitation_accepted','event_invitation',$3)`,[spaceId,userId,invitationId]);
+    return {entityType:'event_invitation',id:invitationId,spaceId,status:'accepted'};
+  }
+
+  private async cancelEventInvitation(client: any, userId: string, payload: Record<string, unknown>) {
+    if(Object.keys(payload).some(key=>!['spaceId','invitationId'].includes(key))) throw new Error('INVALID_PAYLOAD');
+    const spaceId=payload.spaceId, invitationId=payload.invitationId;
+    if(typeof spaceId!=='string'||!UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    if(typeof invitationId!=='string'||!UUID.test(invitationId)) throw new Error('INVALID_INVITATION_ID');
+    const event=await client.query(
+      `SELECT s.id FROM spaces s JOIN space_memberships sm ON sm.space_id=s.id AND sm.user_id=$2
+        AND sm.state='active' AND sm.role IN ('owner','admin')
+       WHERE s.id=$1 AND s.type='EVENT' AND s.status='active' FOR UPDATE OF s,sm`,
+      [spaceId,userId]);
+    if(!event.rowCount) throw new Error('EVENT_NOT_FOUND');
+    const updated=await client.query(
+      `UPDATE event_invitations SET status='cancelled',responded_at=now()
+       WHERE id=$1 AND space_id=$2 AND status='pending'
+       RETURNING id,space_id,status`,[invitationId,spaceId]);
+    if(!updated.rowCount) throw new Error('INVITATION_NOT_FOUND');
+    await client.query(`INSERT INTO space_audit_events(space_id,actor_id,action,resource_type,resource_id)
+      VALUES($1,$2,'event.invitation_cancelled','event_invitation',$3)`,[spaceId,userId,invitationId]);
+    return {entityType:'event_invitation',...updated.rows[0]};
   }
 
   private async createSpace(client: any, userId: string, payload: Record<string, unknown>) {
