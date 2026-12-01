@@ -41,7 +41,6 @@ export function getLocalDatabase() {
           next_retry_at TEXT
         );
         CREATE INDEX IF NOT EXISTS media_drafts_created_idx ON media_drafts(created_at DESC);
-        CREATE INDEX IF NOT EXISTS media_drafts_retry_idx ON media_drafts(sync_state, next_retry_at);
         CREATE TABLE IF NOT EXISTS cached_entities (
           entity_type TEXT NOT NULL,
           entity_id TEXT NOT NULL,
