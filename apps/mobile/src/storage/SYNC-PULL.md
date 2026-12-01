@@ -12,8 +12,12 @@ contains no entity payloads; any changed page therefore triggers an authorizatio
 - Snapshot sessions are explicitly released; server expiry remains the fallback.
 - The local cursor advances only after a successful pull or fully materialized snapshot.
 
+When a push-enabled device has a registered device ID, the client also posts the
+committed cursor to `POST /sync/checkpoint`. This is a best-effort retention hint: a
+checkpoint failure never invalidates the local cache or blocks synchronization. Devices
+without push registration continue syncing without a checkpoint.
+
 The server currently caps one materialized snapshot at 25,000 rows / 24 MiB. If a
 user exceeds that cap, the refresh fails closed and the previous cache and cursor remain
-intact. Section-by-section UI consumption, device checkpoint registration, and large-account
-partitioning remain follow-up work. No local cache entry bypasses server authorization:
+intact. Section-by-section UI consumption and large-account partitioning remain follow-up work. No local cache entry bypasses server authorization:
 the snapshot is rebuilt by the API using current permissions.

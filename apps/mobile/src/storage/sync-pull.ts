@@ -1,4 +1,5 @@
 import { apiRequest } from '../api/client';
+import { getRegisteredDeviceId } from '../notifications/push-registration';
 import { getLocalDatabase } from './database';
 
 export const SYNC_SNAPSHOT_SECTIONS = [
@@ -55,6 +56,19 @@ export type SyncPullResult = {
 };
 
 let pullInFlight: Promise<SyncPullResult> | null = null;
+
+async function persistDeviceCheckpoint(cursor: string): Promise<void> {
+  try {
+    const deviceId = await getRegisteredDeviceId();
+    if (!deviceId) return;
+    await apiRequest('/sync/checkpoint', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, cursor }),
+    });
+  } catch {
+    // Checkpoints are retention hints; a failed hint must not invalidate a safe local cache.
+  }
+}
 
 async function readCursor(): Promise<string> {
   const db = await getLocalDatabase();
@@ -160,6 +174,7 @@ async function runPull(): Promise<SyncPullResult> {
            ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`,
           [cursor,new Date().toISOString()],
         );
+        await persistDeviceCheckpoint(cursor);
         return { state:'CURRENT',cursor,changeCount };
       }
       break;
@@ -169,6 +184,7 @@ async function runPull(): Promise<SyncPullResult> {
   // The change log deliberately contains no entity payloads. Refresh authorized
   // sections via snapshot instead of applying stale or permission-revoked rows.
   const snapshot = await materializeSnapshot();
+  await persistDeviceCheckpoint(snapshot.cursor);
   return {
     state: shouldReset ? 'RESET' : 'UPDATED',
     cursor:snapshot.cursor,
