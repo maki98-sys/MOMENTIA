@@ -1,6 +1,7 @@
 import type { LanSecureEnvelope } from './lan-secure-channel';
 
 const MAX_FRAME_BYTES = 384 * 1024;
+const MAX_BUFFER_BYTES = 4 * (MAX_FRAME_BYTES + 4);
 const HEADER_BYTES = 4;
 
 export type LanStreamFrameErrorCode =
@@ -68,7 +69,7 @@ export class LanStreamFrameDecoder {
       throw new LanStreamFrameError('INVALID_FRAME_LENGTH', 'Los datos recibidos del canal LAN no son bytes.');
     }
     if (chunk.length === 0) return [];
-    if (this.buffer.length + chunk.length > MAX_FRAME_BYTES + HEADER_BYTES) {
+    if (this.buffer.length + chunk.length > MAX_BUFFER_BYTES) {
       this.failed = true;
       this.buffer.fill(0);
       this.buffer = new Uint8Array(0);
