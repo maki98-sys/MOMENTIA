@@ -4,6 +4,7 @@ import { tokenStore } from '../auth/token-store';
 import { getLocalDatabase } from './database';
 import { syncPendingMedia } from './media-sync';
 import { syncPendingOperations } from './offline-queue';
+import { pullServerChanges } from './sync-pull';
 
 type OrchestratorOptions = {
   onError?: (error: unknown) => void;
@@ -75,6 +76,11 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
         }
         try {
           await syncPendingMedia();
+        } catch (error) {
+          report(error);
+        }
+        try {
+          await pullServerChanges();
         } catch (error) {
           report(error);
         }
