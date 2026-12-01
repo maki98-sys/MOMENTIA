@@ -33,7 +33,7 @@ export class SyncService {
       const value = item as Record<string, unknown>;
       if (Object.keys(value).some(key => !['operationId','type','payload'].includes(key))) throw new BadRequestException('Unsupported sync operation fields.');
       if (!UUID.test(String(value.operationId ?? ''))) throw new BadRequestException('operationId must be a UUID.');
-      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove', 'space.create'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
+      if (!['post.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove', 'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove', 'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create', 'couple.journal.update', 'couple.journal.remove', 'space.create', 'circle.join_request.create', 'circle.join_request.cancel'].includes(String(value.type))) throw new BadRequestException('Unsupported sync operation type.');
       if (!value.payload || typeof value.payload !== 'object' || Array.isArray(value.payload)) throw new BadRequestException('Operation payload is required.');
       if (Buffer.byteLength(JSON.stringify(value.payload)) > 64000) throw new BadRequestException('Sync operation payload exceeds 64 KB.');
       return { operationId: String(value.operationId), type: String(value.type), payload: value.payload as Record<string, unknown> };
@@ -92,6 +92,8 @@ export class SyncService {
           else if (operation.type === 'couple.journal.create') created = await this.createCoupleJournalEntry(client, userId, operation.payload);
           else if (operation.type === 'couple.journal.update') created = await this.updateCoupleJournalEntry(client, userId, operation.payload);
           else if (operation.type === 'couple.journal.remove') created = await this.removeCoupleJournalEntry(client, userId, operation.payload);
+          else if (operation.type === 'circle.join_request.create') created = await this.createCircleJoinRequest(client, userId, operation.payload);
+          else if (operation.type === 'circle.join_request.cancel') created = await this.cancelCircleJoinRequest(client, userId, operation.payload);
           else created = await this.createSpace(client, userId, operation.payload);
           await client.query(
             `UPDATE sync_operation_receipts SET state='succeeded',result=$3::jsonb,completed_at=now()
@@ -127,6 +129,69 @@ export class SyncService {
       }
     }
     return { accepted: results.filter(r => r.state === 'succeeded').length, rejected: results.filter(r => r.state === 'rejected').length, results };
+  }
+
+  private async createCircleJoinRequest(client: any, userId: string, payload: Record<string, unknown>) {
+    if (Object.keys(payload).some(key => key !== 'spaceId')) throw new Error('INVALID_PAYLOAD');
+    const spaceId = payload.spaceId;
+    if (typeof spaceId !== 'string' || !UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    const account = await client.query("SELECT 1 FROM users WHERE id=$1 AND status='active'", [userId]);
+    if (!account.rowCount) throw new Error('CIRCLE_NOT_FOUND');
+    const circle = await client.query(
+      `SELECT s.id,c.join_policy FROM spaces s
+       JOIN circle_details c ON c.space_id=s.id
+       WHERE s.id=$1 AND s.type='CIRCLE' AND s.status='active'
+         AND s.visibility IN ('public','unlisted')`,
+      [spaceId],
+    );
+    if (!circle.rowCount) throw new Error('CIRCLE_NOT_FOUND');
+    if (circle.rows[0].join_policy !== 'approval') throw new Error('JOIN_REQUESTS_NOT_ACCEPTED');
+    const membership = await client.query(
+      'SELECT state FROM space_memberships WHERE space_id=$1 AND user_id=$2 FOR UPDATE',
+      [spaceId,userId],
+    );
+    if (membership.rowCount && membership.rows[0].state === 'active') throw new Error('ALREADY_A_MEMBER');
+    if (membership.rowCount && membership.rows[0].state === 'banned') throw new Error('CIRCLE_NOT_FOUND');
+    const blocked = await client.query(
+      `SELECT 1 FROM space_memberships sm JOIN user_blocks b ON
+         (b.blocker_id=$1 AND b.blocked_id=sm.user_id) OR
+         (b.blocker_id=sm.user_id AND b.blocked_id=$1)
+       WHERE sm.space_id=$2 AND sm.state='active' LIMIT 1`,
+      [userId,spaceId],
+    );
+    if (blocked.rowCount) throw new Error('CIRCLE_NOT_FOUND');
+    const existing = await client.query(
+      `SELECT id FROM space_join_requests
+       WHERE space_id=$1 AND requester_id=$2 AND status='pending' FOR UPDATE`,
+      [spaceId,userId],
+    );
+    if (existing.rowCount) throw new Error('JOIN_REQUEST_ALREADY_PENDING');
+    const created = await client.query(
+      `INSERT INTO space_join_requests(space_id,requester_id)
+       VALUES($1,$2) RETURNING id,space_id,requester_id,status,created_at`,
+      [spaceId,userId],
+    );
+    return { entityType:'circle_join_request', ...created.rows[0] };
+  }
+
+  private async cancelCircleJoinRequest(client: any, userId: string, payload: Record<string, unknown>) {
+    if (Object.keys(payload).some(key => !['spaceId','requestId'].includes(key))) throw new Error('INVALID_PAYLOAD');
+    const spaceId = payload.spaceId;
+    const requestId = payload.requestId;
+    if (typeof spaceId !== 'string' || !UUID.test(spaceId)) throw new Error('INVALID_SPACE_ID');
+    if (typeof requestId !== 'string' || !UUID.test(requestId)) throw new Error('INVALID_REQUEST_ID');
+    const account = await client.query("SELECT 1 FROM users WHERE id=$1 AND status='active'", [userId]);
+    if (!account.rowCount) throw new Error('JOIN_REQUEST_NOT_FOUND');
+    const updated = await client.query(
+      `UPDATE space_join_requests r SET status='cancelled',reviewed_at=now(),updated_at=now()
+       FROM spaces s
+       WHERE r.id=$1 AND r.space_id=$2 AND r.requester_id=$3 AND r.status='pending'
+         AND s.id=r.space_id AND s.type='CIRCLE' AND s.status='active'
+       RETURNING r.id,r.space_id,r.requester_id,r.status`,
+      [requestId,spaceId,userId],
+    );
+    if (!updated.rowCount) throw new Error('JOIN_REQUEST_NOT_FOUND');
+    return { entityType:'circle_join_request', ...updated.rows[0] };
   }
 
   private async createSpace(client: any, userId: string, payload: Record<string, unknown>) {
