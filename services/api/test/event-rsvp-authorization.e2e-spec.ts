@@ -118,7 +118,7 @@ describe('Event RSVP authorization (PostgreSQL)', () => {
   });
 
   it('rejects RSVP changes after the event has ended', async () => {
-    await pool.query("UPDATE event_details SET ends_at=now()-interval '1 minute' WHERE space_id=$1", [spaceId]);
+    await pool.query("UPDATE event_details SET starts_at=now()-interval '2 minutes', ends_at=now()-interval '1 minute' WHERE space_id=$1", [spaceId]);
 
     await expect(rsvps.respond(memberId, spaceId, { response: 'going' }))
       .rejects.toThrow('This event has already ended.');
