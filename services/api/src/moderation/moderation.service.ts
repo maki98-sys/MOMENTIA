@@ -34,6 +34,10 @@ export class ModerationService {
       const table:Record<Target,string>={user:'users',post:'posts',comment:'post_comments',space:'spaces',media:'media_assets'};
       const found=await client.query(`SELECT 1 FROM ${table[v.targetType]} WHERE id=$1`,[v.targetId]);
       if(!found.rowCount) throw new NotFoundException('Report target not found.');
+      // Serialize submissions for the same reporter/target so concurrent requests cannot both pass the duplicate check.
+      await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,[
+        `moderation.report:${reporterId}:${v.targetType}:${v.targetId}`,
+      ]);
       const prior=await client.query(`SELECT id FROM user_reports WHERE reporter_id=$1 AND target_type=$2 AND target_id=$3 AND status IN ('open','reviewing') LIMIT 1`,[reporterId,v.targetType,v.targetId]);
       if(prior.rowCount) throw new BadRequestException('You already have an open report for this target.');
       const created=await client.query(`INSERT INTO user_reports(reporter_id,target_type,target_id,reason,details) VALUES($1,$2,$3,$4,$5) RETURNING id,target_type,target_id,reason,status,created_at`,[reporterId,v.targetType,v.targetId,v.reason,v.details??null]);
