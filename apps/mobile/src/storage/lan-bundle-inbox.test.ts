@@ -54,8 +54,13 @@ class MemoryDatabase {
     return { changes: 1 };
   }
 
-  async getFirstAsync<T>(_sql: string, params: unknown[] = []): Promise<T | null> {
-    return (this.rows.get(String(params[0])) as T | undefined) ?? null;
+  async getFirstAsync<T>(sql: string, params: unknown[] = []): Promise<T | null> {
+    const row = this.rows.get(String(params[0]));
+    if (!row) return null;
+    if (sql.includes('scope_type=? AND scope_id=?')
+      && (row.scope_type !== params[1] || row.scope_id !== params[2])) return null;
+    if (sql.includes("state='STAGED'") && row.state !== 'STAGED') return null;
+    return row as T;
   }
 }
 
