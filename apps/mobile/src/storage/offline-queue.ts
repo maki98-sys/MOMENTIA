@@ -89,7 +89,8 @@ function isRetryable(error: unknown): boolean {
 
 function safePayload(payload: Record<string, unknown>): string {
   const serialized = JSON.stringify(payload);
-  if (new TextEncoder().encode(serialized).byteLength > 64_000) {
+  const utf8Bytes = encodeURIComponent(serialized).replace(/%[0-9A-F]{2}/gi, 'U').length;
+  if (utf8Bytes > 64_000) {
     throw new Error('La operación supera el límite de 64 KB.');
   }
   return serialized;
@@ -294,10 +295,10 @@ export async function retrySyncOperation(operationId: string): Promise<void> {
   const result = await db.runAsync(
     `UPDATE sync_operations SET state='QUEUED',attempt_count=0,next_retry_at=NULL,
      last_error=NULL,updated_at=?
-     WHERE operation_id=? AND state IN ('FAILED_RETRYABLE','FAILED_PERMANENT')`,
+     WHERE operation_id=? AND state='FAILED_RETRYABLE'`,
     [new Date().toISOString(),operationId],
   );
-  if (result.changes !== 1) throw new Error('La operación no está disponible para reintentar.');
+  if (result.changes !== 1) throw new Error('Solo se pueden reintentar fallos transitorios. Si el servidor rechazó la operación, corrige los datos y crea una operación nueva.');
 }
 
 export async function cancelSyncOperation(operationId: string): Promise<void> {
