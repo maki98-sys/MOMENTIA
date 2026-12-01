@@ -60,7 +60,13 @@ export async function establishLanAuthenticatedConnection(
   options: LanAuthenticatedConnectionOptions,
 ): Promise<LanTcpSecureConnection> {
   const { socket, role, instanceId, expectedPeerInstanceId, pairingSecret, scope } = options;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scope.id)) {
+  const timeoutMs = options.timeoutMs ?? 8000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 30_000) {
+    socket.destroy();
+    throw new Error('El tiempo límite de autorización LAN debe estar entre 500 y 30000 ms.');
+  }
+  if (!['EVENT', 'CIRCLE', 'ALBUM'].includes(scope.type)
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(scope.id)) {
     socket.destroy();
     throw new Error('El identificador del recurso LAN no es válido.');
   }
@@ -81,11 +87,25 @@ export async function establishLanAuthenticatedConnection(
       instanceId,
       expectedPeerInstanceId,
       pairingSecret,
-      timeoutMs: options.timeoutMs,
+      timeoutMs,
       randomBytes: options.randomBytes,
     });
 
-    const authorized = await options.authorize(expectedPeerInstanceId, scope);
+    const authorized = await new Promise<boolean>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        socket.destroy();
+        reject(new Error('La comprobación de permisos LAN agotó el tiempo límite.'));
+      }, timeoutMs);
+      Promise.resolve()
+        .then(() => options.authorize(expectedPeerInstanceId, scope))
+        .then(value => {
+          clearTimeout(timer);
+          resolve(value);
+        }, error => {
+          clearTimeout(timer);
+          reject(error);
+        });
+    });
     if (authorized !== true) {
       throw new Error('El dispositivo no está autorizado para acceder a este recurso Momentia.');
     }
@@ -153,7 +173,7 @@ export async function establishLanAuthenticatedConnection(
     authorizationTimer = setTimeout(() => {
       connection?.close();
       rejectAuthorization(new Error('La autorización mutua del recurso LAN agotó el tiempo límite.'));
-    }, options.timeoutMs ?? 8000);
+    }, timeoutMs);
 
     const authorizationMessage = new TextEncoder().encode(JSON.stringify({
       marker: AUTHORIZATION_MARKER,
