@@ -36,7 +36,9 @@ export function getLocalDatabase() {
           captured_at TEXT,
           created_at TEXT NOT NULL,
           sync_state TEXT NOT NULL DEFAULT 'LOCAL_ONLY'
-            CHECK (sync_state IN ('LOCAL_ONLY','QUEUED','UPLOADING','SYNCED','FAILED'))
+            CHECK (sync_state IN ('LOCAL_ONLY','QUEUED','UPLOADING','SYNCED','FAILED')),
+          attempt_count INTEGER NOT NULL DEFAULT 0,
+          next_retry_at TEXT
         );
         CREATE INDEX IF NOT EXISTS media_drafts_created_idx ON media_drafts(created_at DESC);
         CREATE TABLE IF NOT EXISTS cached_entities (
@@ -54,10 +56,13 @@ export function getLocalDatabase() {
         ['upload_id', 'TEXT'],
         ['remote_media_asset_id', 'TEXT'],
         ['last_error', 'TEXT'],
+        ['attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
+        ['next_retry_at', 'TEXT'],
       ];
       for (const [name, type] of additions) {
         if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
       }
+      await db.execAsync('CREATE INDEX IF NOT EXISTS media_drafts_retry_idx ON media_drafts(sync_state, next_retry_at)');
       return db;
     });
   }

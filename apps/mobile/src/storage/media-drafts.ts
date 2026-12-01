@@ -11,6 +11,9 @@ export type MediaDraft = {
   captured_at: string | null;
   created_at: string;
   sync_state: string;
+  attempt_count: number;
+  next_retry_at: string | null;
+  last_error?: string | null;
 };
 
 export async function saveMediaDraft(asset: ImagePickerAsset): Promise<MediaDraft> {
@@ -38,6 +41,8 @@ export async function saveMediaDraft(asset: ImagePickerAsset): Promise<MediaDraf
     captured_at: asset.exif?.DateTimeOriginal ? String(asset.exif.DateTimeOriginal) : null,
     created_at: now,
     sync_state: 'LOCAL_ONLY',
+    attempt_count: 0,
+    next_retry_at: null,
   };
 
   const db = await getLocalDatabase();

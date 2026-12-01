@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import * as Network from 'expo-network';
 import { toByteArray } from 'base64-js';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -28,6 +29,8 @@ export type MediaSyncResult = {
   message: string;
 };
 
+let syncInFlight: Promise<MediaSyncResult[]> | null = null;
+
 function mimeForDraft(draft: MediaDraft): string {
   const mime = draft.mime_type || 'image/jpeg';
   const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -35,18 +38,29 @@ function mimeForDraft(draft: MediaDraft): string {
   return mime;
 }
 
+function retryAt(attemptCount: number): string {
+  const baseDelayMs = 30_000;
+  const maximumDelayMs = 6 * 60 * 60 * 1000;
+  const exponentialDelay = Math.min(maximumDelayMs, baseDelayMs * (2 ** Math.min(attemptCount, 10)));
+  const jitteredDelay = Math.round(exponentialDelay * (0.8 + Math.random() * 0.4));
+  return new Date(Date.now() + jitteredDelay).toISOString();
+}
+
 async function setDraftState(
   draftId: string,
   state: string,
-  values: { uploadId?: string; assetId?: string; error?: string } = {},
+  values: { uploadId?: string; assetId?: string; error?: string; retryAt?: string } = {},
 ) {
   const db = await getLocalDatabase();
   await db.runAsync(
     `UPDATE media_drafts
      SET sync_state=?, upload_id=COALESCE(?,upload_id),
-         remote_media_asset_id=COALESCE(?,remote_media_asset_id), last_error=?
+         remote_media_asset_id=COALESCE(?,remote_media_asset_id), last_error=?,
+         attempt_count=CASE WHEN ?='FAILED' THEN attempt_count+1 ELSE attempt_count END,
+         next_retry_at=CASE WHEN ?='FAILED' THEN ? ELSE NULL END
      WHERE draft_id=?`,
-    [state, values.uploadId ?? null, values.assetId ?? null, values.error ?? null, draftId],
+    [state, values.uploadId ?? null, values.assetId ?? null, values.error ?? null,
+      state, state, values.retryAt ?? null, draftId],
   );
 }
 
@@ -65,6 +79,9 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (bytes.length !== info.size) throw new Error('No se pudo leer el archivo completo.');
     const checksumSha256 = bytesToHex(sha256(bytes));
 
+    const token = await tokenStore.get();
+    if (!token) throw new Error('Inicia sesión para subir tus fotografías.');
+
     await setDraftState(draft.draft_id, 'UPLOADING');
     const created = await apiRequest<CreateUploadResponse>('/media/uploads', {
       method: 'POST',
@@ -82,8 +99,6 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (!uploadId) throw new Error('El servidor no devolvió el identificador de carga.');
     await setDraftState(draft.draft_id, 'UPLOADING', { uploadId });
 
-    const token = await tokenStore.get();
-    if (!token) throw new Error('Inicia sesión para subir tus fotografías.');
     const result = await FileSystem.uploadAsync(
       `${env.apiUrl}/media/uploads/${uploadId}/content`,
       draft.local_uri,
@@ -114,15 +129,54 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error inesperado al sincronizar.';
-    await setDraftState(draft.draft_id, 'FAILED', { error: message });
+    await setDraftState(draft.draft_id, 'FAILED', {
+      error: message,
+      retryAt: retryAt(draft.attempt_count ?? 0),
+    });
     return { draftId: draft.draft_id, state: 'FAILED', message };
   }
 }
 
-export async function syncPendingMedia(): Promise<MediaSyncResult[]> {
+async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
   const drafts = await listMediaDrafts();
-  const pending = drafts.filter(draft => draft.sync_state !== 'SYNCED');
-  const results: MediaSyncResult[] = [];
+  const network = await Network.getNetworkStateAsync();
+  if (network.isConnected === false || network.isInternetReachable === false) {
+    return drafts
+      .filter(draft => draft.sync_state !== 'SYNCED')
+      .map(draft => ({
+        draftId: draft.draft_id,
+        state: 'SKIPPED' as const,
+        message: 'Sin conexión a Internet. La fotografía permanece guardada en este dispositivo.',
+      }));
+  }
+
+  const now = Date.now();
+  const pending: MediaDraft[] = [];
+  const deferred: MediaSyncResult[] = [];
+  for (const draft of drafts) {
+    if (draft.sync_state === 'SYNCED') continue;
+    if (draft.next_retry_at) {
+      const retryTime = Date.parse(draft.next_retry_at);
+      if (Number.isFinite(retryTime) && retryTime > now) {
+        deferred.push({
+          draftId: draft.draft_id,
+          state: 'SKIPPED',
+          message: `Reintento programado para ${new Date(retryTime).toLocaleString()}.`,
+        });
+        continue;
+      }
+    }
+    pending.push(draft);
+  }
+  const results: MediaSyncResult[] = [...deferred];
   for (const draft of pending) results.push(await uploadOne(draft));
   return results;
+}
+
+export function syncPendingMedia(): Promise<MediaSyncResult[]> {
+  if (syncInFlight) return syncInFlight;
+  syncInFlight = runPendingMediaSync().finally(() => {
+    syncInFlight = null;
+  });
+  return syncInFlight;
 }
