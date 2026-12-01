@@ -166,4 +166,13 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
     expect([String(first.id), String(second.id)]).toContain(String(firstPage[0].id));
     expect([String(first.id), String(second.id)]).toContain(String(secondPage[0].id));
   });
+  it('rejects invalid feed page sizes instead of silently coercing them', async () => {
+    await expect(social.feed(outsiderId, undefined, 0))
+      .rejects.toThrow('limit must be an integer between 1 and 50.');
+    await expect(social.feed(outsiderId, undefined, 51))
+      .rejects.toThrow('limit must be an integer between 1 and 50.');
+    await expect(social.feed(outsiderId, undefined, Number.NaN))
+      .rejects.toThrow('limit must be an integer between 1 and 50.');
+  });
+
 });

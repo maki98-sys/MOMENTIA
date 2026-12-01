@@ -44,7 +44,6 @@ export class SocialController {
     return this.social.unblock(req.userId!, targetId);
   }
 
-
   @Get('me/following')
   following(@Req() req: Request & AuthenticatedRequest, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
     return this.listConnections(req, 'following', cursor, limit);
@@ -60,6 +59,14 @@ export class SocialController {
     return this.listConnections(req, 'requests', cursor, limit);
   }
 
+  private parseLimit(limit?: string) {
+    const parsed = limit === undefined ? 20 : Number(limit);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 50) {
+      throw new BadRequestException('limit must be an integer between 1 and 50.');
+    }
+    return parsed;
+  }
+
   private listConnections(
     req: Request & AuthenticatedRequest,
     kind: 'following' | 'followers' | 'requests',
@@ -68,16 +75,12 @@ export class SocialController {
   ) {
     if (!req.userId) throw new UnauthorizedException('Authenticated user context is missing.');
     if (cursor !== undefined && cursor.length > 512) throw new BadRequestException('cursor is too long.');
-    const parsedLimit = limit === undefined ? 20 : Number(limit);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
-      throw new (require('@nestjs/common').BadRequestException)('limit must be an integer between 1 and 50.');
-    }
-    return this.social.listConnections(req.userId, kind, cursor, parsedLimit);
+    return this.social.listConnections(req.userId, kind, cursor, this.parseLimit(limit));
   }
 
   @Get('feed')
   feed(@Req() req: Request & AuthenticatedRequest, @Query('cursor') cursor?: string, @Query('limit') limit?: string) {
-    return this.social.feed(req.userId!, cursor, Number(limit) || 20);
+    return this.social.feed(req.userId!, cursor, this.parseLimit(limit));
   }
 
   @Post('posts')
@@ -109,6 +112,7 @@ export class SocialController {
   unreact(@Req() req: Request & AuthenticatedRequest, @Param('postId') id: string) {
     return this.social.removeReaction(req.userId!, id);
   }
+
   @Patch('comments/:commentId')
   updateComment(@Req() req: Request & AuthenticatedRequest, @Param('commentId') id: string, @Body() body: { body?: unknown }) {
     return this.social.updateComment(req.userId!, id, body?.body);
@@ -128,5 +132,4 @@ export class SocialController {
   removeCommentReaction(@Req() req: Request & AuthenticatedRequest, @Param('commentId') id: string) {
     return this.social.removeCommentReaction(req.userId!, id);
   }
-
 }

@@ -214,7 +214,10 @@ export class SocialService {
   }
 
   async feed(userId: string, cursor?: string, limit = 20) {
-    const safeLimit = Math.min(Math.max(Number(limit)||20,1),50);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new BadRequestException('limit must be an integer between 1 and 50.');
+    }
+    const safeLimit = limit;
     let cursorAt: string | null = null;
     let cursorId: string | null = null;
     if(cursor!==undefined) {
