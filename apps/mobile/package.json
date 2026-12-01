@@ -31,7 +31,8 @@
     "@noble/hashes": "^1.8.0",
     "base64-js": "^1.5.1",
     "expo-crypto": "~15.0.7",
-    "expo-notifications": "~0.32.12"
+    "expo-notifications": "~0.32.12",
+    "react-native-zeroconf": "0.17.7"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",

@@ -38,13 +38,22 @@
     ],
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.momentia.mobile"
+      "bundleIdentifier": "com.momentia.mobile",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "MOMENTIA usa la red local para descubrir otros dispositivos cercanos y sincronizar recuerdos cuando no hay Internet.",
+        "NSBonjourServices": [
+          "_momentia-sync._tcp"
+        ]
+      }
     },
     "android": {
       "package": "com.momentia.mobile",
       "permissions": [
         "CAMERA",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "CHANGE_WIFI_MULTICAST_STATE"
       ]
     },
     "experiments": {
