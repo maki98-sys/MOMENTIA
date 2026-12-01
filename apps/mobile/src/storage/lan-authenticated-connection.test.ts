@@ -61,6 +61,8 @@ test('authenticates, authorizes the event, then exchanges encrypted application 
       pairingSecret: SECRET, scope: SCOPE, authorize: authorizeA,
       onFrame: frame => received.push(new TextDecoder().decode(frame.payload)),
       timeoutMs: 1500,
+      randomBytes: randomSource(2),
+      randomBytes: randomSource(1),
     }),
     establishLanAuthenticatedConnection({
       socket: b as never, role: 'responder', instanceId: B, expectedPeerInstanceId: A,
@@ -84,12 +86,12 @@ test('refuses to attach the encrypted channel when object authorization is denie
     establishLanAuthenticatedConnection({
       socket: a as never, role: 'initiator', instanceId: A, expectedPeerInstanceId: B,
       pairingSecret: SECRET, scope: SCOPE, authorize: async () => false,
-      onFrame: () => { framesDelivered += 1; }, timeoutMs: 1500,
+      onFrame: () => { framesDelivered += 1; }, timeoutMs: 1500, randomBytes: randomSource(3),
     }),
     establishLanAuthenticatedConnection({
       socket: b as never, role: 'responder', instanceId: B, expectedPeerInstanceId: A,
       pairingSecret: SECRET, scope: SCOPE, authorize: async () => false,
-      onFrame: () => { framesDelivered += 1; }, timeoutMs: 1500,
+      onFrame: () => { framesDelivered += 1; }, timeoutMs: 1500, randomBytes: randomSource(4),
     }),
   ]);
   assert.equal(results.every(result => result.status === 'rejected'), true);
