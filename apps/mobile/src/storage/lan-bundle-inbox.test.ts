@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { sha256 } from '@noble/hashes/sha256';
+import { fromByteArray } from 'base64-js';
+import { test } from 'node:test';
+import type * as SQLite from 'expo-sqlite';
+import { createLanTransferInboxReceiver, persistLanReceivedBundle } from './lan-bundle-inbox';
+import { sendLanScopedBundle } from './lan-transfer';
+import type { LanSecureFrame } from './lan-secure-channel';
+import type { LanTcpSecureConnection } from './lan-tcp-transport';
+
+const SCOPE = { type: 'EVENT' as const, id: '33333333-3333-4333-8333-333333333333' };
+const OTHER_SCOPE = { type: 'EVENT' as const, id: '55555555-5555-4555-8555-555555555555' };
+const TRANSFER_ID = '44444444-4444-4444-8444-444444444444';
+
+type StoredRow = {
+  transfer_id: string;
+  scope_type: string;
+  scope_id: string;
+  sha256: string;
+  byte_length: number;
+  payload_json: string;
+  received_at: string;
+  state: 'STAGED';
+};
+
+class MemoryDatabase {
+  rows = new Map<string, StoredRow>();
+
+  async withTransactionAsync(task: () => Promise<void>): Promise<void> {
+    await task();
+  }
+
+  async runAsync(_sql: string, params: unknown[] = []): Promise<{ changes: number }> {
+    const [transferId, scopeType, scopeId, hash, byteLength, payloadJson, receivedAt] = params as [
+      string, string, string, string, number, string, string,
+    ];
+    if (this.rows.has(transferId)) return { changes: 0 };
+    this.rows.set(transferId, {
+      transfer_id: transferId,
+      scope_type: scopeType,
+      scope_id: scopeId,
+      sha256: hash,
+      byte_length: byteLength,
+      payload_json: payloadJson,
+      received_at: receivedAt,
+      state: 'STAGED',
+    });
+    return { changes: 1 };
+  }
+
+  async getFirstAsync<T>(_sql: string, params: unknown[] = []): Promise<T | null> {
+    return (this.rows.get(String(params[0])) as T | undefined) ?? null;
+  }
+}
+
+function portableBundle(scope = SCOPE) {
+  return {
+    protocol: 'MOMENTIA-LAN-BUNDLE',
+    version: 1,
+    scope,
+    exportedAt: '2026-12-01T12:00:00.000Z',
+    sections: {
+      spaces: [{
+        id: scope.id,
+        type: scope.type,
+        status: 'active',
+        name: 'Evento de prueba',
+      }],
+      posts: [{ id: '66666666-6666-4666-8666-666666666666', space_id: scope.id, body: 'Hola' }],
+      timeline: [],
+      albums: [],
+    },
+  };
+}
+
+function mockConnection() {
+  const sent: Array<{ type: string; payload: Uint8Array }> = [];
+  const connection = {
+    send(type: 'control' | 'sync' | 'media', payload: Uint8Array) {
+      sent.push({ type, payload: new Uint8Array(payload) });
+    },
+    close() {},
+  } as LanTcpSecureConnection;
+  return { connection, sent };
+}
+
+function asFrame(payload: Uint8Array): LanSecureFrame {
+  return {
+    type: 'sync',
+    payload,
+    from: '11111111-1111-4111-8111-111111111111',
+    to: '22222222-2222-4222-8222-222222222222',
+    sequence: 0n,
+  };
+}
+
+function hash(bytes: Uint8Array): string {
+  return fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+}
+
+test('receives a scope-bound bundle and persists it to the SQLite inbox', async () => {
+  const db = new MemoryDatabase();
+  const { connection, sent } = mockConnection();
+  const bundle = portableBundle();
+  const sentResult = await sendLanScopedBundle(connection, SCOPE, bundle, async () => TRANSFER_ID);
+  let storedState: string | undefined;
+  const receiver = createLanTransferInboxReceiver({
+    scope: SCOPE,
+    getDatabase: async () => db as unknown as SQLite.SQLiteDatabase,
+    onStored(result) { storedState = result.state; },
+  });
+
+  for (const item of sent) await receiver.receive(asFrame(item.payload));
+
+  assert.equal(storedState, 'STORED');
+  assert.equal(db.rows.size, 1);
+  const row = db.rows.get(TRANSFER_ID);
+  assert.ok(row);
+  assert.equal(row.scope_type, 'EVENT');
+  assert.equal(row.scope_id, SCOPE.id);
+  assert.equal(row.sha256, sentResult.sha256);
+  assert.equal(row.state, 'STAGED');
+  assert.deepEqual(JSON.parse(row.payload_json), bundle);
+});
+
+test('replayed transfer UUID is idempotent and reports duplicate', async () => {
+  const db = new MemoryDatabase();
+  const bundle = portableBundle();
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  const transfer = { transferId: TRANSFER_ID, byteLength: bytes.length, sha256: hash(bytes) };
+  const first = await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, transfer);
+  const second = await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, transfer);
+  assert.equal(first.state, 'STORED');
+  assert.equal(second.state, 'DUPLICATE');
+  assert.equal(db.rows.size, 1);
+});
+
+test('rejects a bundle containing rows from a different event', async () => {
+  const db = new MemoryDatabase();
+  const bundle = portableBundle();
+  bundle.sections.posts[0].space_id = OTHER_SCOPE.id;
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  await assert.rejects(
+    persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, {
+      transferId: TRANSFER_ID,
+      byteLength: bytes.length,
+      sha256: hash(bytes),
+    }),
+    /fuera del alcance autorizado/,
+  );
+  assert.equal(db.rows.size, 0);
+});
+
+test('rejects transfer UUID reuse with different content', async () => {
+  const db = new MemoryDatabase();
+  const firstBundle = portableBundle();
+  const firstBytes = new TextEncoder().encode(JSON.stringify(firstBundle));
+  const transfer = { transferId: TRANSFER_ID, byteLength: firstBytes.length, sha256: hash(firstBytes) };
+  await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, firstBundle, transfer);
+
+  const changedBundle = portableBundle();
+  changedBundle.sections.posts[0].body = 'Contenido diferente';
+  const changedBytes = new TextEncoder().encode(JSON.stringify(changedBundle));
+  await assert.rejects(
+    persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, changedBundle, {
+      transferId: TRANSFER_ID,
+      byteLength: changedBytes.length,
+      sha256: hash(changedBytes),
+    }),
+    /ya existe con contenido diferente/,
+  );
+  assert.equal(db.rows.size, 1);
+});
+
+test('does not accept an album bundle containing unrelated section data', async () => {
+  const albumScope = { type: 'ALBUM' as const, id: '77777777-7777-4777-8777-777777777777' };
+  const bundle = {
+    protocol: 'MOMENTIA-LAN-BUNDLE',
+    version: 1,
+    scope: albumScope,
+    exportedAt: '2026-12-01T12:00:00.000Z',
+    sections: {
+      albums: [{ album_id: albumScope.id, space_id: SCOPE.id }],
+      posts: [{ id: '66666666-6666-4666-8666-666666666666', space_id: SCOPE.id }],
+    },
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  await assert.rejects(
+    persistLanReceivedBundle(new MemoryDatabase() as unknown as SQLite.SQLiteDatabase, albumScope, bundle, {
+      transferId: TRANSFER_ID,
+      byteLength: bytes.length,
+      sha256: hash(bytes),
+    }),
+    /fuera del alcance autorizado/,
+  );
+});
