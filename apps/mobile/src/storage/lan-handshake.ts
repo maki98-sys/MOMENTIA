@@ -92,13 +92,18 @@ export function deriveLanSessionKey(
   responder: LanHandshakeHello,
 ): LanSessionKey {
   const secret = validatePairingSecret(pairingSecret);
-  const initiatorNonce = validateHello(initiator);
-  const responderNonce = validateHello(responder);
-  if (initiator.instanceId === responder.instanceId) throw new Error('No se puede emparejar el mismo dispositivo.');
+  try {
+    const initiatorNonce = validateHello(initiator);
+    const responderNonce = validateHello(responder);
+    if (initiator.instanceId === responder.instanceId) throw new Error('No se puede emparejar el mismo dispositivo.');
 
-  const salt = concatBytes(initiatorNonce, responderNonce);
-  const info = ascii(`MOMENTIA-LAN-HANDSHAKE-v${PROTOCOL_VERSION}`);
-  return hkdf(sha256, secret, salt, info, SESSION_KEY_BYTES);
+    const salt = concatBytes(initiatorNonce, responderNonce);
+    const info = ascii(`MOMENTIA-LAN-HANDSHAKE-v${PROTOCOL_VERSION}`);
+    return hkdf(sha256, secret, salt, info, SESSION_KEY_BYTES);
+  } finally {
+    // The decoded raw pairing key is mutable even though the QR representation is a JS string.
+    secret.fill(0);
+  }
 }
 
 /** Returns a role-bound HMAC proof for the two fresh hello messages. */
