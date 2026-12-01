@@ -231,7 +231,7 @@ export class SocialService {
       }
     }
     const result = await this.db.query(
-      `SELECT p.id,p.author_id,p.space_id,p.media_asset_id,p.body,p.audience,p.published_at,
+      `SELECT p.id,p.author_id,p.space_id,p.media_asset_id,p.body,p.audience,p.published_at::text AS published_at,
               up.display_name,up.avatar_media_id,
               (SELECT count(*)::int FROM content_reactions r
                JOIN users reaction_author ON reaction_author.id=r.user_id AND reaction_author.status='active'
