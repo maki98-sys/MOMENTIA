@@ -60,6 +60,18 @@ export function getLocalDatabase() {
           value TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS lan_received_bundles (
+          transfer_id TEXT PRIMARY KEY NOT NULL,
+          scope_type TEXT NOT NULL CHECK (scope_type IN ('EVENT','CIRCLE','ALBUM')),
+          scope_id TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 1 AND 8388608),
+          payload_json TEXT NOT NULL,
+          received_at TEXT NOT NULL,
+          state TEXT NOT NULL DEFAULT 'STAGED' CHECK (state IN ('STAGED'))
+        );
+        CREATE INDEX IF NOT EXISTS lan_received_bundles_scope_idx
+          ON lan_received_bundles(scope_type,scope_id,state,received_at DESC);
       `);
       const operationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sync_operations)');
       const existingOperationColumns = new Set(operationColumns.map(column => column.name));
