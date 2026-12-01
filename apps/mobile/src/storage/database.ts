@@ -49,6 +49,17 @@ export function getLocalDatabase() {
           cached_at TEXT NOT NULL,
           PRIMARY KEY(entity_type, entity_id)
         );
+        CREATE TABLE IF NOT EXISTS cached_sync_sections (
+          section TEXT PRIMARY KEY NOT NULL,
+          payload_json TEXT NOT NULL,
+          cursor TEXT NOT NULL,
+          generated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sync_metadata (
+          key TEXT PRIMARY KEY NOT NULL,
+          value TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
       `);
       const operationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sync_operations)');
       const existingOperationColumns = new Set(operationColumns.map(column => column.name));
