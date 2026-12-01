@@ -37,3 +37,17 @@ same operation UUID and server receipt, so a retry does not create a second requ
 
 Cross-user invitations, invitation responses, and moderator review are not currently
 implemented as offline queue operations.
+
+
+## Offline direct event invitations
+
+The mobile queue supports `event.invitation.create`, `event.invitation.respond`,
+and `event.invitation.cancel`. Creation requires an active event owner or admin;
+response is restricted to the invited account and revalidates the event, inviter,
+account, expiry, membership, and block state at replay time. Acceptance creates or
+restores only the invitee's member membership inside the same transaction. Rejection
+never grants membership. Cancellation requires an active event owner or admin.
+
+All three operations use the normal sync receipt and idempotency key. The API writes
+the same audit events as the online invitation service. Offline replay does not bypass
+server authorization or make event membership available before the server accepts it.

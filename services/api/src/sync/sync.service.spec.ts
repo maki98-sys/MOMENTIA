@@ -171,6 +171,7 @@ describe('SyncService', () => {
       'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove',
       'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create',
       'couple.journal.update', 'couple.journal.remove', 'circle.join_request.create', 'circle.join_request.cancel',
+      'event.invitation.create', 'event.invitation.respond', 'event.invitation.cancel',
     ];
 
     for (const type of types) {
