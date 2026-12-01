@@ -1,7 +1,6 @@
 import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import type * as SQLite from 'expo-sqlite';
-import { getLocalDatabase } from './database';
 import {
   createLanTransferReceiver,
   type LanTransferReceiver,
@@ -42,6 +41,11 @@ export type LanBundlePersistResult = {
 };
 
 type DatabaseProvider = () => Promise<SQLite.SQLiteDatabase>;
+
+async function defaultDatabaseProvider(): Promise<SQLite.SQLiteDatabase> {
+  const { getLocalDatabase } = await import('./database');
+  return getLocalDatabase();
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value));
@@ -184,7 +188,7 @@ export async function persistLanReceivedBundle(
 export async function listStagedLanBundles(
   scope?: LanAuthorizationScope,
 ): Promise<LanBundleInboxRecord[]> {
-  const db = await getLocalDatabase();
+  const db = await defaultDatabaseProvider();
   if (scope && !isScope(scope)) throw new Error('El alcance LAN solicitado no es válido.');
   if (scope) {
     return db.getAllAsync<LanBundleInboxRecord>(
@@ -211,7 +215,7 @@ export function createLanTransferInboxReceiver(options: {
     scope: options.scope,
     onError: options.onError,
     async onComplete(value, result) {
-      const db = await (options.getDatabase ?? getLocalDatabase)();
+      const db = await (options.getDatabase ?? defaultDatabaseProvider)();
       const persisted = await persistLanReceivedBundle(db, options.scope, value, result);
       options.onStored?.(persisted);
     },
