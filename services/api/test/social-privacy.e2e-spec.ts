@@ -59,9 +59,12 @@ describe('Social privacy and relationships (PostgreSQL)', () => {
   });
 
   it('enforces public, followers-only and private profile visibility without leaking blocked profiles', async () => {
+    await expect(profiles.getPublicProfile(outsiderId, authorId)).resolves.toMatchObject({ id: authorId, displayName: 'Social author' });
     await pool.query("UPDATE user_profiles SET visibility='followers' WHERE user_id=$1", [authorId]);
     await expect(profiles.getPublicProfile(outsiderId, authorId)).rejects.toThrow('Profile not found.');
-    await social.follow(followerId, authorId);
+    await expect(social.follow(followerId, authorId)).resolves.toMatchObject({ state: 'pending' });
+    await expect(profiles.getPublicProfile(followerId, authorId)).rejects.toThrow('Profile not found.');
+    await expect(social.respondToFollowRequest(authorId, followerId, 'accepted')).resolves.toMatchObject({ state: 'accepted' });
     await expect(profiles.getPublicProfile(followerId, authorId)).resolves.toMatchObject({ id: authorId, displayName: 'Social author' });
     await social.block(authorId, followerId);
     await expect(profiles.getPublicProfile(followerId, authorId)).rejects.toThrow('Profile not found.');
