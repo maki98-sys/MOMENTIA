@@ -66,7 +66,9 @@ export class SocialService {
   }
 
   async listFollowRequests(userId: string) {
-    const result=await this.db.query(
+    const result=await this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      return client.query(
       `SELECT r.id,r.requester_id,r.created_at,p.display_name,p.avatar_media_id
        FROM user_relationships r
        JOIN users u ON u.id=r.requester_id AND u.status='active'
@@ -77,7 +79,8 @@ export class SocialService {
               OR (b.blocker_id=r.requester_id AND b.blocked_id=$1))
        ORDER BY r.created_at ASC LIMIT 100`,
       [userId],
-    );
+      );
+    });
     return result.rows;
   }
 
