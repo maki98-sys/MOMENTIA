@@ -44,3 +44,5 @@ jobs:
         run: npm run test:lan-handshake
       - name: LAN authenticated connection tests
         run: npm run test:lan-authenticated-connection
+      - name: LAN scoped transfer tests
+        run: npm run test:lan-transfer
