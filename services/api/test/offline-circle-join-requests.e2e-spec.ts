@@ -125,4 +125,47 @@ describe('Offline circle join requests (PostgreSQL)', () => {
 
     await pool.query('DELETE FROM users WHERE id=$1',[otherId]);
   });
+
+  it('approves a pending request offline only as an authorized moderator and grants membership', async () => {
+    const created=await sync.push(requesterId,{operations:[{
+      operationId:randomUUID(),type:'circle.join_request.create',payload:{spaceId},
+    }]});
+    const requestId=String((created.results[0] as any).result.id);
+    const outsiderId=randomUUID();
+    await pool.query("INSERT INTO users(id,email_normalized,status) VALUES($1,$2,'active')",
+      [outsiderId,`offline-circle-outsider-${outsiderId}@momentia.test`]);
+    const denied=await sync.push(outsiderId,{operations:[{
+      operationId:randomUUID(),type:'circle.join_request.respond',payload:{spaceId,requestId,decision:'approve'},
+    }]});
+    expect(denied).toMatchObject({accepted:0,rejected:1});
+    const approved=await sync.push(ownerId,{operations:[{
+      operationId:randomUUID(),type:'circle.join_request.respond',payload:{spaceId,requestId,decision:'approve'},
+    }]});
+    expect(approved).toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{
+      entityType:'circle_join_request',id:requestId,status:'approved',reviewed_by:ownerId,
+    }}]});
+    const membership=await pool.query('SELECT role,state FROM space_memberships WHERE space_id=$1 AND user_id=$2',[spaceId,requesterId]);
+    expect(membership.rows).toEqual([{role:'member',state:'active'}]);
+    const audit=await pool.query('SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2',[spaceId,requestId]);
+    expect(audit.rows).toEqual([{action:'circle.join_request_approved'}]);
+    await pool.query('DELETE FROM users WHERE id=$1',[outsiderId]);
+  });
+
+  it('rejects a pending request offline without granting membership', async () => {
+    const created=await sync.push(requesterId,{operations:[{
+      operationId:randomUUID(),type:'circle.join_request.create',payload:{spaceId},
+    }]});
+    const requestId=String((created.results[0] as any).result.id);
+    const rejected=await sync.push(ownerId,{operations:[{
+      operationId:randomUUID(),type:'circle.join_request.respond',payload:{spaceId,requestId,decision:'reject'},
+    }]});
+    expect(rejected).toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{
+      entityType:'circle_join_request',id:requestId,status:'rejected',reviewed_by:ownerId,
+    }}]});
+    const membership=await pool.query('SELECT id FROM space_memberships WHERE space_id=$1 AND user_id=$2',[spaceId,requesterId]);
+    expect(membership.rows).toHaveLength(0);
+    const audit=await pool.query('SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2',[spaceId,requestId]);
+    expect(audit.rows).toEqual([{action:'circle.join_request_rejected'}]);
+  });
+
 });

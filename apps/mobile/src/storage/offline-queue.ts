@@ -21,6 +21,7 @@ export const SYNC_OPERATION_TYPES = [
   'couple.journal.remove',
   'circle.join_request.create',
   'circle.join_request.cancel',
+  'circle.join_request.respond',
   'event.invitation.create',
   'event.invitation.respond',
   'event.invitation.cancel',

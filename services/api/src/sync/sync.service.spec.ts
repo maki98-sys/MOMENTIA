@@ -170,7 +170,7 @@ describe('SyncService', () => {
       'post.create', 'space.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove',
       'reaction.set', 'reaction.remove', 'album.item.add', 'album.item.remove',
       'event.rsvp.set', 'event.rsvp.remove', 'couple.journal.create',
-      'couple.journal.update', 'couple.journal.remove', 'circle.join_request.create', 'circle.join_request.cancel',
+      'couple.journal.update', 'couple.journal.remove', 'circle.join_request.create', 'circle.join_request.cancel', 'circle.join_request.respond',
       'event.invitation.create', 'event.invitation.respond', 'event.invitation.cancel',
     ];
 
