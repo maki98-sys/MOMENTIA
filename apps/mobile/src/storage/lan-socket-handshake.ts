@@ -126,15 +126,16 @@ export async function performLanSocketHandshake(
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error('El handshake LAN agotó el tiempo límite.');
     return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve: (message: WireMessage) => { clearTimeout(timer); resolve(message); },
+        reject: (error: Error) => { clearTimeout(timer); reject(error); },
+      };
       const timer = setTimeout(() => {
-        const index = waiters.findIndex(waiter => waiter.resolve === resolve);
+        const index = waiters.indexOf(waiter);
         if (index >= 0) waiters.splice(index, 1);
         reject(new Error('El handshake LAN agotó el tiempo límite.'));
       }, remaining);
-      waiters.push({
-        resolve: message => { clearTimeout(timer); resolve(message); },
-        reject: error => { clearTimeout(timer); reject(error); },
-      });
+      waiters.push(waiter);
     });
   };
 
