@@ -201,6 +201,20 @@ export function pullServerChanges(): Promise<SyncPullResult> {
   return pullInFlight;
 }
 
+export async function hasCachedSyncSection(section: SyncSnapshotSection): Promise<boolean> {
+  const db = await getLocalDatabase();
+  const row = await db.getFirstAsync<{ section: string }>(
+    'SELECT section FROM cached_sync_sections WHERE section=?', [section],
+  );
+  return Boolean(row);
+}
+
+export async function refreshAuthorizedSnapshot(): Promise<string> {
+  const snapshot = await materializeSnapshot();
+  await persistDeviceCheckpoint(snapshot.cursor);
+  return snapshot.cursor;
+}
+
 export async function getCachedSyncSection<T = unknown>(section: SyncSnapshotSection): Promise<T[]> {
   const db = await getLocalDatabase();
   const row = await db.getFirstAsync<{ payload_json: string }>(
