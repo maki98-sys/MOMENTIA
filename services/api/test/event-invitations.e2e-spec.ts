@@ -97,7 +97,7 @@ describe('Direct event invitations (PostgreSQL)', () => {
     expect(membership.rows).toEqual([{ role: 'member', state: 'active' }]);
 
     const audit = await pool.query(
-      'SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2 ORDER BY created_at',
+      'SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2 ORDER BY occurred_at',
       [spaceId, created.id],
     );
     expect(audit.rows).toEqual([
