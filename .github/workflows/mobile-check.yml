@@ -48,3 +48,5 @@ jobs:
         run: npm run test:lan-transfer
       - name: LAN durable bundle inbox tests
         run: npm run test:lan-bundle-inbox
+      - name: LAN bundle import tests
+        run: npm run test:lan-bundle-import

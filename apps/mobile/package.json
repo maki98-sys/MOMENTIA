@@ -14,7 +14,8 @@
     "test:lan-handshake": "tsx --test src/storage/lan-socket-handshake.test.ts",
     "test:lan-authenticated-connection": "tsx --test src/storage/lan-authenticated-connection.test.ts",
     "test:lan-transfer": "tsx --test src/storage/lan-transfer.test.ts",
-    "test:lan-bundle-inbox": "tsx --test src/storage/lan-bundle-inbox.test.ts"
+    "test:lan-bundle-inbox": "tsx --test src/storage/lan-bundle-inbox.test.ts",
+    "test:lan-bundle-import": "tsx --test src/storage/lan-bundle-import.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",

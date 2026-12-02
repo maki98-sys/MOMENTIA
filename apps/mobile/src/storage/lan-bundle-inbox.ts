@@ -81,7 +81,7 @@ function validateRows(
   return rows.every(row => row.space_id === scope.id);
 }
 
-function validatePortableBundle(value: unknown, expectedScope: LanAuthorizationScope): PortableBundle {
+export function validatePortableBundle(value: unknown, expectedScope: LanAuthorizationScope): PortableBundle {
   if (!isRecord(value)
     || value.protocol !== 'MOMENTIA-LAN-BUNDLE'
     || value.version !== 1
