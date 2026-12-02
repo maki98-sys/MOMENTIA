@@ -87,7 +87,11 @@ describe('MediaController streamed uploads', () => {
 
       expect(media.openAssetContent).toHaveBeenCalledWith('viewer', assetId, 'original');
       expect(response.setHeader).toHaveBeenNthCalledWith(1, 'Cache-Control', 'private, no-store, max-age=0');
-      expect(response.setHeader).toHaveBeenNthCalledWith(2, 'X-Content-Type-Options', 'nosniff');
+      expect(response.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(response.setHeader).toHaveBeenCalledWith('Cross-Origin-Resource-Policy', 'same-origin');
+      expect(response.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'no-referrer');
+      expect(response.setHeader).toHaveBeenCalledWith('Pragma', 'no-cache');
+      expect(response.setHeader).toHaveBeenCalledWith('Expires', '0');
       expect(result).toBeInstanceOf(StreamableFile);
     });
 
@@ -111,6 +115,10 @@ describe('MediaController streamed uploads', () => {
       expect(media.openAssetContent).toHaveBeenCalledWith('circle-member', assetId, 'thumbnail');
       expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store, max-age=0');
       expect(response.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(response.setHeader).toHaveBeenCalledWith('Cross-Origin-Resource-Policy', 'same-origin');
+      expect(response.setHeader).toHaveBeenCalledWith('Referrer-Policy', 'no-referrer');
+      expect(response.setHeader).toHaveBeenCalledWith('Pragma', 'no-cache');
+      expect(response.setHeader).toHaveBeenCalledWith('Expires', '0');
       expect(result).toBeInstanceOf(StreamableFile);
     });
   });
