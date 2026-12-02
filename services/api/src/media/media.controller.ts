@@ -122,7 +122,11 @@ export class MediaController {
  async getAssetVariant(@Req() req:Request&AuthenticatedRequest,@Param('assetId') id:string,@Param('variantType') variantType:string,@Res({passthrough:true}) response:Response) {
   const file=await this.media.openAssetContent(req.userId!,id,variantType);
   response.setHeader('Cache-Control','private, no-store, max-age=0');
+  response.setHeader('Pragma','no-cache');
+  response.setHeader('Expires','0');
   response.setHeader('X-Content-Type-Options','nosniff');
+  response.setHeader('Cross-Origin-Resource-Policy','same-origin');
+  response.setHeader('Referrer-Policy','no-referrer');
   return new StreamableFile(file.stream,{
    type:file.mimeType,
    disposition:`inline; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
