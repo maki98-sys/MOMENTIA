@@ -10,4 +10,4 @@ persisted retry deadline arrives while the app remains foregrounded.
 - It clears listeners and retry timers when the root layout unmounts.
 - Timers are not a background execution guarantee. iOS and Android can suspend the app;
   native background task scheduling and physical-device behavior remain separate work.
-- It does not yet pull server changes or reconcile the local entity cache.
+- It pulls incremental server changes and reconciles the local entity cache after queued operations and media are processed.
