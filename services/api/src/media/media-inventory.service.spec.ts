@@ -77,7 +77,9 @@ describe('MediaInventoryService',()=>{
   });
 
   it('rejects unsafe prefixes before accessing storage',async()=>{
-    await expect(service.listOrphanObjects('moderator-1','../private')).rejects.toThrow('Invalid media inventory prefix.');
+    for (const prefix of ['../private','unsafe\\path',`unsafe${String.fromCharCode(0)}prefix`]) {
+      await expect(service.listOrphanObjects('moderator-1',prefix)).rejects.toThrow('Invalid media inventory prefix.');
+    }
     expect(listObjects).not.toHaveBeenCalled();
   });
 });
