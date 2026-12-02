@@ -59,30 +59,40 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     await seedPrivateReadyAsset();
     spaceId = randomUUID();
     albumId = randomUUID();
-    await pool.query(
-      `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
-       VALUES($1,'EVENT',$2,'Media authorization E2E','private','active')`,
-      [spaceId, ownerId],
-    );
-    await pool.query(
-      "INSERT INTO event_details(space_id,timezone) VALUES($1,'America/Guayaquil')",
-      [spaceId],
-    );
-    await pool.query(
-      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
-       VALUES($1,$2,'owner','active',now()),($1,$3,$4,'active',now())`,
-      [spaceId, ownerId, viewerId, viewerRole],
-    );
-    await pool.query(
-      `INSERT INTO space_albums(id,space_id,created_by,name,visibility)
-       VALUES($1,$2,$3,'Private media album',$4)`,
-      [albumId, spaceId, ownerId, visibility],
-    );
-    await pool.query(
-      `INSERT INTO space_album_items(album_id,media_asset_id,added_by)
-       VALUES($1,$2,$3)`,
-      [albumId, assetId, ownerId],
-    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
+         VALUES($1,'EVENT',$2,'Media authorization E2E','private','active')`,
+        [spaceId, ownerId],
+      );
+      await client.query(
+        "INSERT INTO event_details(space_id,timezone) VALUES($1,'America/Guayaquil')",
+        [spaceId],
+      );
+      await client.query(
+        `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+         VALUES($1,$2,'owner','active',now()),($1,$3,$4,'active',now())`,
+        [spaceId, ownerId, viewerId, viewerRole],
+      );
+      await client.query(
+        `INSERT INTO space_albums(id,space_id,created_by,name,visibility)
+         VALUES($1,$2,$3,'Private media album',$4)`,
+        [albumId, spaceId, ownerId, visibility],
+      );
+      await client.query(
+        `INSERT INTO space_album_items(album_id,media_asset_id,added_by)
+         VALUES($1,$2,$3)`,
+        [albumId, assetId, ownerId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   it('allows an active space member to retrieve media from a members-visible album', async () => {
