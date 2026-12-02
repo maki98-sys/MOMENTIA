@@ -12,8 +12,19 @@ export class MediaInventoryService {
   async listMissingObjects(moderatorId: string, cursor?:string, limit = 100) {
     const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
     if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
-    if(cursor!==undefined&&(typeof cursor!=='string'||cursor.length>2048||cursor.includes(String.fromCharCode(0)))) {
-      throw new BadRequestException('Invalid media reference cursor.');
+    let afterKey:string|null=null;
+    if(cursor!==undefined) {
+      if(typeof cursor!=='string'||cursor.length>1024||!/^[A-Za-z0-9_-]+$/.test(cursor)) {
+        throw new BadRequestException('Invalid media reference cursor.');
+      }
+      try {
+        afterKey=Buffer.from(cursor,'base64url').toString('utf8');
+        if(!afterKey||Buffer.from(afterKey,'utf8').toString('base64url')!==cursor||afterKey.includes(String.fromCharCode(0))) {
+          throw new Error('Invalid cursor encoding');
+        }
+      } catch {
+        throw new BadRequestException('Invalid media reference cursor.');
+      }
     }
     const batch=Math.min(Math.max(Number(limit)||100,1),200);
     const provider=process.env.MEDIA_STORAGE_PROVIDER==='s3'?'s3':'local';
@@ -29,7 +40,7 @@ export class MediaInventoryService {
          AND ($2::text IS NULL OR storage_key>$2)
        ORDER BY storage_key
        LIMIT $3`,
-      [provider,cursor??null,batch+1],
+      [provider,afterKey,batch+1],
     );
     const hasMore=references.rows.length>batch;
     const page=references.rows.slice(0,batch);
@@ -43,7 +54,7 @@ export class MediaInventoryService {
       checkedCount:page.length,
       missingCount:missing.length,
       missingReferences:missing,
-      nextCursor:hasMore&&page.length?page[page.length-1].storage_key:null,
+      nextCursor:hasMore&&page.length?Buffer.from(page[page.length-1].storage_key,'utf8').toString('base64url'):null,
     };
   }
 

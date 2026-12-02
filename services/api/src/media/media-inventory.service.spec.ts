@@ -106,7 +106,19 @@ describe('MediaInventoryService',()=>{
     objectExists.mockResolvedValue(true);
     const result=await service.listMissingObjects('moderator-1',undefined,2);
     expect(query).toHaveBeenCalledWith(expect.stringContaining('storage_key>$2'),['local',null,3]);
-    expect(result).toEqual({checkedCount:2,missingCount:0,missingReferences:[],nextCursor:'b/object.jpg'});
+    expect(result).toEqual({checkedCount:2,missingCount:0,missingReferences:[],nextCursor:Buffer.from('b/object.jpg','utf8').toString('base64url')});
+  });
+
+  it('decodes an opaque continuation cursor before querying the next page',async()=>{
+    query.mockResolvedValue({rows:[]});
+    const cursor=Buffer.from('b/object.jpg','utf8').toString('base64url');
+    await service.listMissingObjects('moderator-1',cursor,10);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('storage_key>$2'),['local','b/object.jpg',11]);
+  });
+
+  it('rejects malformed continuation cursors before querying storage references',async()=>{
+    await expect(service.listMissingObjects('moderator-1','not a cursor',10)).rejects.toThrow('Invalid media reference cursor.');
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('requires moderator authorization before checking database references',async()=>{
