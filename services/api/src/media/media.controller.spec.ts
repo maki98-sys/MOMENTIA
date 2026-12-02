@@ -1,6 +1,7 @@
 jest.mock('../auth/oidc-bearer.guard', () => ({ OidcBearerGuard: class OidcBearerGuard {} }));
 import { readFile, stat } from 'fs/promises';
 import { Readable } from 'stream';
+import { StreamableFile } from '@nestjs/common';
 import { MediaController } from './media.controller';
 import { MediaService } from './media.service';
 
@@ -9,6 +10,7 @@ describe('MediaController streamed uploads', () => {
     assertUploadOwner: jest.fn(),
     receiveUploadFile: jest.fn(),
     receiveUploadPartFile: jest.fn(),
+    openAssetContent: jest.fn(),
   };
   const controller = new MediaController(media as unknown as MediaService);
   const uploadId = '123e4567-e89b-42d3-a456-426614174000';
@@ -58,5 +60,58 @@ describe('MediaController streamed uploads', () => {
     expect(media.assertUploadOwner).toHaveBeenCalledWith('owner', uploadId);
     expect(media.receiveUploadPartFile).toHaveBeenCalledWith('owner', uploadId, 0, stagedPath, payload.length, checksum);
     await expect(stat(stagedPath)).rejects.toBeDefined();
+  });
+ 
+  describe('authenticated media delivery', () => {
+    const assetId = '223e4567-e89b-42d3-a456-426614174000';
+
+    function responseMock() {
+      return { setHeader: jest.fn() };
+    }
+
+    it('streams the original only through the authenticated service path with private no-store headers', async () => {
+      const stream = Readable.from([Buffer.from('private-original')]);
+      media.openAssetContent.mockResolvedValue({
+        stream,
+        mimeType: 'image/jpeg',
+        filename: 'private photo.jpg',
+        sizeBytes: 16,
+      });
+      const response = responseMock();
+
+      const result = await controller.getAssetContent(
+        { userId: 'viewer' } as never,
+        assetId,
+        response as never,
+      );
+
+      expect(media.openAssetContent).toHaveBeenCalledWith('viewer', assetId, 'original');
+      expect(response.setHeader).toHaveBeenNthCalledWith(1, 'Cache-Control', 'private, no-store, max-age=0');
+      expect(response.setHeader).toHaveBeenNthCalledWith(2, 'X-Content-Type-Options', 'nosniff');
+      expect(result).toBeInstanceOf(StreamableFile);
+    });
+
+    it('streams a requested derivative through the same authenticated path', async () => {
+      const stream = Readable.from([Buffer.from('private-thumbnail')]);
+      media.openAssetContent.mockResolvedValue({
+        stream,
+        mimeType: 'image/webp',
+        filename: 'thumbnail.webp',
+        sizeBytes: 17,
+      });
+      const response = responseMock();
+
+      const result = await controller.getAssetVariant(
+        { userId: 'circle-member' } as never,
+        assetId,
+        'thumbnail',
+        response as never,
+      );
+
+      expect(media.openAssetContent).toHaveBeenCalledWith('circle-member', assetId, 'thumbnail');
+      expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'private, no-store, max-age=0');
+      expect(response.setHeader).toHaveBeenCalledWith('X-Content-Type-Options', 'nosniff');
+      expect(result).toBeInstanceOf(StreamableFile);
+    });
   });
 });
