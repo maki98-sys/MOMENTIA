@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 import { LanBundleReview } from './lan-bundle-review';
+import { LanImportedBundles } from './lan-imported-bundles';
 
 type SpaceRecord = {
   id: string;
@@ -124,7 +125,10 @@ export function CachedSpacesScreen(props: Props) {
             {startsAt ? <Text style={styles.metadata}>Comienza: {startsAt}</Text> : null}
             {space.details?.description ? <Text style={styles.details}>{space.details.description}</Text> : null}
             {(space.type === 'EVENT' || space.type === 'CIRCLE') ? (
-              <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
+              <>
+                <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
+                <LanImportedBundles scope={{ type: space.type, id: space.id }} />
+              </>
             ) : null}
           </View>
         );
