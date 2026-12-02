@@ -295,7 +295,7 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
   });
 
 
-  async function seedTimelineAccess(viewerIsMember = true) {
+  async function seedTimelineAccess(viewerIsMember = true, entryType: 'post' | 'media' = 'post') {
     await seedPrivateReadyAsset();
     spaceId = randomUUID();
     postId = randomUUID();
@@ -328,11 +328,19 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
          VALUES($1,$2,$3,$4,'Timeline media authorization E2E','space','published',now())`,
         [postId, ownerId, spaceId, assetId],
       );
-      await client.query(
-        `INSERT INTO timeline_entries(space_id,post_id,media_asset_id,occurred_at,source)
-         VALUES($1,$2,$3,now(),'post')`,
-        [spaceId, postId, assetId],
-      );
+      if (entryType === 'post') {
+        await client.query(
+          `INSERT INTO timeline_entries(space_id,post_id,media_asset_id,occurred_at,source)
+           VALUES($1,$2,NULL,now(),'post')`,
+          [spaceId, postId],
+        );
+      } else {
+        await client.query(
+          `INSERT INTO timeline_entries(space_id,post_id,media_asset_id,occurred_at,source)
+           VALUES($1,NULL,$2,now(),'capture')`,
+          [spaceId, assetId],
+        );
+      }
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -360,6 +368,15 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
 
   it('allows an active space member to retrieve media attached to a timeline entry', async () => {
     await seedTimelineAccess();
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('allows an active space member to retrieve media from a direct capture timeline entry', async () => {
+    await seedTimelineAccess(true, 'media');
 
     await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
       storageKey: `pending/${ownerId}/${assetId}`,
