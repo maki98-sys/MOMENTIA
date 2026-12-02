@@ -177,15 +177,27 @@ export class LocalMediaStorage extends MediaStorage {
 
   async objectExists(storageKey: string, _provider?: string): Promise<boolean> {
     const target=this.pathFor(storageKey);
-    await assertNoSymlinkPath(this.root,target);
-    try {
-      const info=await lstat(target);
-      if(info.isSymbolicLink()) throw new ServiceUnavailableException('Symbolic links are not allowed in media storage.');
-      return info.isFile();
-    } catch(error) {
-      if((error as NodeJS.ErrnoException).code==='ENOENT') return false;
+    const rootInfo=await lstat(this.root).catch((error:NodeJS.ErrnoException)=>{
+      if(error.code==='ENOENT') return null;
       throw error;
+    });
+    if(!rootInfo) return false;
+    if(rootInfo.isSymbolicLink()||!rootInfo.isDirectory()) throw new ServiceUnavailableException('Media storage root must be a real directory.');
+    const relative=target.slice(this.root.length+1);
+    const segments=relative.split('/');
+    let current=this.root;
+    for(let index=0;index<segments.length;index++) {
+      current=join(current,segments[index]);
+      const info=await lstat(current).catch((error:NodeJS.ErrnoException)=>{
+        if(error.code==='ENOENT') return null;
+        throw error;
+      });
+      if(!info) return false;
+      if(info.isSymbolicLink()) throw new ServiceUnavailableException('Symbolic links are not allowed in media storage.');
+      if(index<segments.length-1&&!info.isDirectory()) return false;
+      if(index===segments.length-1) return info.isFile();
     }
+    return false;
   }
 
   async locate(storageKey: string, expectedSize?: number): Promise<string> {
