@@ -192,6 +192,37 @@ export async function importStagedLanBundle(
   return result;
 }
 
+export type ImportedLanBundleSummary = {
+  transfer_id: string;
+  scope_type: LanAuthorizationScope['type'];
+  scope_id: string;
+  imported_at: string;
+  record_count: number;
+  section_counts: Record<string, number>;
+};
+
+/** Lists only imported bundles for the exact event, circle, or album scope. */
+export async function listImportedLanBundles(
+  scope: LanAuthorizationScope,
+  getDatabase: DatabaseProvider,
+): Promise<ImportedLanBundleSummary[]> {
+  if (!isScope(scope)) throw new Error('El alcance de consulta LAN no es válido.');
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<ImportedBundleRow>(
+    `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
+     FROM lan_imported_bundles WHERE scope_type=? AND scope_id=? ORDER BY imported_at DESC`,
+    [scope.type, scope.id],
+  );
+  return rows.map(row => ({
+    transfer_id: row.transfer_id,
+    scope_type: row.scope_type,
+    scope_id: row.scope_id,
+    imported_at: row.imported_at,
+    record_count: row.record_count,
+    section_counts: parseSectionCounts(row.section_counts_json),
+  }));
+}
+
 /** Reads only imported records belonging to the exact transfer and resource scope. */
 export async function getImportedLanBundleRecords(
   transferId: string,
