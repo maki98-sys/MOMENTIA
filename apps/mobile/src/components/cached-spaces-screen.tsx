@@ -125,8 +125,10 @@ export function CachedSpacesScreen(props: Props) {
             {startsAt ? <Text style={styles.metadata}>Comienza: {startsAt}</Text> : null}
             {space.details?.description ? <Text style={styles.details}>{space.details.description}</Text> : null}
             {(space.type === 'EVENT' || space.type === 'CIRCLE') ? (
-              <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
-              <LanImportedBundles scope={{ type: space.type, id: space.id }} />
+              <>
+                <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
+                <LanImportedBundles scope={{ type: space.type, id: space.id }} />
+              </>
             ) : null}
           </View>
         );
