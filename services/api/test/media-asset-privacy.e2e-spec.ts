@@ -375,6 +375,22 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     });
   });
 
+  it('denies direct capture timeline media to an account that is not an active space member', async () => {
+    await seedTimelineAccess(false, 'media');
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('denies direct capture timeline media when the viewer blocks the asset owner', async () => {
+    await seedTimelineAccess(true, 'media');
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [viewerId, ownerId],
+    );
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
   it('allows an active space member to retrieve media from a direct capture timeline entry', async () => {
     await seedTimelineAccess(true, 'media');
 
