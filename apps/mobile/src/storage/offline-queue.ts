@@ -155,6 +155,7 @@ async function prepareReadyBatch(): Promise<QueuedSyncOperation[]> {
   // 50 rows can starve later independent operations when older rows await dependencies.
   let cursorCreatedAt = '';
   let cursorOperationId = '';
+
   while (ready.length < MAX_BATCH_SIZE) {
     const rows = await db.getAllAsync<QueuedSyncOperation>(
       `SELECT * FROM sync_operations
@@ -165,36 +166,45 @@ async function prepareReadyBatch(): Promise<QueuedSyncOperation[]> {
       [now,cursorCreatedAt,cursorCreatedAt,cursorOperationId,MAX_BATCH_SIZE],
     );
     if (!rows.length) break;
+
     for (const row of rows) {
       cursorCreatedAt = row.created_at;
       cursorOperationId = row.operation_id;
-    const dependencies = JSON.parse(row.dependency_ids_json) as string[];
-    let waiting = false;
-    let failed = false;
-    for (const dependencyId of dependencies) {
-      const dependency = await db.getFirstAsync<{ state: SyncOperationState }>(
-        'SELECT state FROM sync_operations WHERE operation_id=?',
-        [dependencyId],
-      );
-      if (!dependency || !['SYNCED'].includes(dependency.state)) {
-        if (dependency?.state === 'FAILED_PERMANENT' || dependency?.state === 'CANCELLED') failed = true;
-        else waiting = true;
+      const dependencies = JSON.parse(row.dependency_ids_json) as string[];
+      let waiting = false;
+      let failed = false;
+
+      for (const dependencyId of dependencies) {
+        const dependency = await db.getFirstAsync<{ state: SyncOperationState }>(
+          'SELECT state FROM sync_operations WHERE operation_id=?',
+          [dependencyId],
+        );
+        if (!dependency || dependency.state !== 'SYNCED') {
+          if (dependency?.state === 'FAILED_PERMANENT' || dependency?.state === 'CANCELLED') {
+            failed = true;
+          } else {
+            waiting = true;
+          }
+        }
       }
-    }
-    if (failed) {
-      await db.runAsync(
-        `UPDATE sync_operations SET state='FAILED_PERMANENT',
-         last_error='Una operación requerida no pudo sincronizarse.',updated_at=?
-         WHERE operation_id=?`,
-        [now,row.operation_id],
-      );
-      continue;
-    }
+
+      if (failed) {
+        await db.runAsync(
+          `UPDATE sync_operations SET state='FAILED_PERMANENT',
+           last_error='Una operación requerida no pudo sincronizarse.',updated_at=?
+           WHERE operation_id=?`,
+          [now,row.operation_id],
+        );
+        continue;
+      }
+
       if (!waiting) ready.push(row);
       if (ready.length >= MAX_BATCH_SIZE) break;
     }
+
     if (rows.length < MAX_BATCH_SIZE) break;
   }
+
   return ready;
 }
 
