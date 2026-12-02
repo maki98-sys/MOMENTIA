@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
+import { LanBundleReview } from './lan-bundle-review';
 
 type SpaceRecord = {
   id: string;
@@ -122,6 +123,9 @@ export function CachedSpacesScreen(props: Props) {
             <Text style={styles.metadata}>{visibilityLabel[space.visibility] ?? 'Privacidad configurada'} · {space.role}</Text>
             {startsAt ? <Text style={styles.metadata}>Comienza: {startsAt}</Text> : null}
             {space.details?.description ? <Text style={styles.details}>{space.details.description}</Text> : null}
+            {(space.type === 'EVENT' || space.type === 'CIRCLE') ? (
+              <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
+            ) : null}
           </View>
         );
       })}
