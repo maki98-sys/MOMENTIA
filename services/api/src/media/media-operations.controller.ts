@@ -18,6 +18,11 @@ export class MediaOperationsController {
     return this.processing.listDeadLetterDeletions(req.userId!,Number(limit)||50);
   }
 
+  @Get('missing-storage-objects')
+  missingStorageObjects(@Req() req:Request&AuthenticatedRequest,@Query('cursor') cursor?:string,@Query('limit') limit?:string) {
+    return this.inventory.listMissingObjects(req.userId!,cursor,Number(limit)||100);
+  }
+
   @Get('storage-orphans')
   storageOrphans(
     @Req() req:Request&AuthenticatedRequest,

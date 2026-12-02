@@ -6,8 +6,9 @@ import { MediaInventoryService } from './media-inventory.service';
 describe('MediaInventoryService',()=>{
   const query=jest.fn();
   const listObjects=jest.fn();
+  const objectExists=jest.fn();
   const db={query} as unknown as DatabaseService;
-  const storage={listObjects} as unknown as MediaStorage;
+  const storage={listObjects,objectExists} as unknown as MediaStorage;
   const service=new MediaInventoryService(db,storage);
   const previous=process.env.MOMENTIA_MODERATOR_USER_IDS;
   const previousProvider=process.env.MEDIA_STORAGE_PROVIDER;
@@ -17,6 +18,7 @@ describe('MediaInventoryService',()=>{
     delete process.env.MEDIA_STORAGE_PROVIDER;
     query.mockReset();
     listObjects.mockReset();
+    objectExists.mockReset();
   });
   afterAll(()=>{
     if(previous===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
@@ -74,6 +76,51 @@ describe('MediaInventoryService',()=>{
       scannedCount:0,orphanCount:0,orphanObjects:[],nextCursor:null,
     });
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it('checks a bounded set of database references and reports missing objects without exposing keys',async()=>{
+    query.mockResolvedValue({rows:[
+      {storage_key:'originals/missing.jpg'},
+      {storage_key:'variants/present.webp'},
+    ]});
+    objectExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    const result=await service.listMissingObjects('moderator-1',undefined,25);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('media_upload_parts'),['local',null,26]);
+    expect(objectExists).toHaveBeenNthCalledWith(1,'originals/missing.jpg','local');
+    expect(objectExists).toHaveBeenNthCalledWith(2,'variants/present.webp','local');
+    expect(result).toEqual({
+      checkedCount:2,
+      missingCount:1,
+      missingReferences:[{fingerprint:expect.stringMatching(/^[a-f0-9]{16}$/)}],
+      nextCursor:null,
+    });
+    expect(JSON.stringify(result)).not.toContain('originals/missing.jpg');
+  });
+
+  it('returns a continuation cursor when another bounded reference page exists',async()=>{
+    query.mockResolvedValue({rows:[
+      {storage_key:'a/object.jpg'},
+      {storage_key:'b/object.jpg'},
+      {storage_key:'c/object.jpg'},
+    ]});
+    objectExists.mockResolvedValue(true);
+    const result=await service.listMissingObjects('moderator-1',undefined,2);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('storage_key>$2'),['local',null,3]);
+    expect(result).toEqual({checkedCount:2,missingCount:0,missingReferences:[],nextCursor:'b/object.jpg'});
+  });
+
+  it('requires moderator authorization before checking database references',async()=>{
+    await expect(service.listMissingObjects('user-1')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+    expect(objectExists).not.toHaveBeenCalled();
+  });
+
+  it('uses the configured S3 provider for missing-object checks',async()=>{
+    process.env.MEDIA_STORAGE_PROVIDER='s3';
+    query.mockResolvedValue({rows:[{storage_key:'asset/object.jpg'}]});
+    objectExists.mockResolvedValue(true);
+    await service.listMissingObjects('moderator-1',undefined,100);
+    expect(objectExists).toHaveBeenCalledWith('asset/object.jpg','s3');
   });
 
   it('rejects unsafe prefixes before accessing storage',async()=>{

@@ -9,6 +9,44 @@ type InventoryObject = { key: string; size: number };
 export class MediaInventoryService {
   constructor(private readonly db: DatabaseService, private readonly storage: MediaStorage) {}
 
+  async listMissingObjects(moderatorId: string, cursor?:string, limit = 100) {
+    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
+    if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
+    if(cursor!==undefined&&(typeof cursor!=='string'||cursor.length>2048||cursor.includes(String.fromCharCode(0)))) {
+      throw new BadRequestException('Invalid media reference cursor.');
+    }
+    const batch=Math.min(Math.max(Number(limit)||100,1),200);
+    const provider=process.env.MEDIA_STORAGE_PROVIDER==='s3'?'s3':'local';
+    const references=await this.db.query<{storage_key:string}>(
+      `SELECT storage_key FROM (
+         SELECT storage_key_original AS storage_key,storage_provider FROM media_assets
+         UNION
+         SELECT storage_key,storage_provider FROM media_variants
+         UNION
+         SELECT storage_key,storage_provider FROM media_upload_parts
+       ) known_storage
+       WHERE storage_key IS NOT NULL AND storage_key<>'' AND storage_provider=$1
+         AND ($2::text IS NULL OR storage_key>$2)
+       ORDER BY storage_key
+       LIMIT $3`,
+      [provider,cursor??null,batch+1],
+    );
+    const hasMore=references.rows.length>batch;
+    const page=references.rows.slice(0,batch);
+    const missing:Array<{fingerprint:string}>=[];
+    for(const reference of page) {
+      if(!await this.storage.objectExists(reference.storage_key,provider)) {
+        missing.push({fingerprint:createHash('sha256').update(reference.storage_key).digest('hex').slice(0,16)});
+      }
+    }
+    return {
+      checkedCount:page.length,
+      missingCount:missing.length,
+      missingReferences:missing,
+      nextCursor:hasMore&&page.length?page[page.length-1].storage_key:null,
+    };
+  }
+
   async listOrphanObjects(moderatorId: string, prefix = '', cursor?: string, limit = 100) {
     const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
     if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');

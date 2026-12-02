@@ -60,6 +60,7 @@ export abstract class MediaStorage {
   abstract read(storageKey: string, provider?: string): Promise<Buffer>;
   abstract openReadStream(storageKey: string, expectedSize?: number, provider?: string): Promise<{ stream: Readable; sizeBytes: number }>;
   abstract listObjects(prefix?: string, continuationToken?: string, limit?: number, provider?: string): Promise<{ objects: Array<{ key: string; size: number }>; nextToken?: string }>;
+  abstract objectExists(storageKey: string, provider?: string): Promise<boolean>;
 }
 
 @Injectable()
@@ -172,6 +173,31 @@ export class LocalMediaStorage extends MediaStorage {
     const hasMore = objects.length > batch;
     const page = objects.slice(0, batch);
     return { objects: page, ...(hasMore && page.length ? { nextToken: page[page.length - 1].key } : {}) };
+  }
+
+  async objectExists(storageKey: string, _provider?: string): Promise<boolean> {
+    const target=this.pathFor(storageKey);
+    const rootInfo=await lstat(this.root).catch((error:NodeJS.ErrnoException)=>{
+      if(error.code==='ENOENT') return null;
+      throw error;
+    });
+    if(!rootInfo) return false;
+    if(rootInfo.isSymbolicLink()||!rootInfo.isDirectory()) throw new ServiceUnavailableException('Media storage root must be a real directory.');
+    const relative=target.slice(this.root.length+1);
+    const segments=relative.split('/');
+    let current=this.root;
+    for(let index=0;index<segments.length;index++) {
+      current=join(current,segments[index]);
+      const info=await lstat(current).catch((error:NodeJS.ErrnoException)=>{
+        if(error.code==='ENOENT') return null;
+        throw error;
+      });
+      if(!info) return false;
+      if(info.isSymbolicLink()) throw new ServiceUnavailableException('Symbolic links are not allowed in media storage.');
+      if(index<segments.length-1&&!info.isDirectory()) return false;
+      if(index===segments.length-1) return info.isFile();
+    }
+    return false;
   }
 
   async locate(storageKey: string, expectedSize?: number): Promise<string> {
@@ -287,6 +313,17 @@ export class S3MediaStorage extends MediaStorage {
     }
   }
 
+  async objectExists(storageKey: string, _provider?: string): Promise<boolean> {
+    try {
+      await this.client.send(new HeadObjectCommand({Bucket:this.bucket,Key:this.key(storageKey)}));
+      return true;
+    } catch(error) {
+      const candidate=error as { name?:string; $metadata?:{httpStatusCode?:number} };
+      if(candidate.name==='NotFound'||candidate.name==='NoSuchKey'||candidate.$metadata?.httpStatusCode===404) return false;
+      throw new ServiceUnavailableException('Remote media existence check is unavailable.');
+    }
+  }
+
   async locate(_storageKey: string, _expectedSize?: number, _provider?: string): Promise<string> {
     throw new ServiceUnavailableException('Remote objects do not have local filesystem paths.');
   }
@@ -309,4 +346,5 @@ export class RoutedMediaStorage extends MediaStorage {
   read(key: string, provider?: string) { return this.select(provider).read(key); }
   openReadStream(key: string, size?: number, provider?: string) { return this.select(provider).openReadStream(key,size); }
   listObjects(prefix?: string, continuationToken?: string, limit?: number, provider?: string) { return this.select(provider).listObjects(prefix,continuationToken,limit); }
+  objectExists(key: string, provider?: string) { return this.select(provider).objectExists(key); }
 }
