@@ -131,6 +131,24 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('revokes shared album media access when either account blocks the other', async () => {
+    await seedAlbumAccess('members', 'member');
+
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [ownerId, viewerId],
+    );
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+
+    await pool.query('DELETE FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2', [ownerId, viewerId]);
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [viewerId, ownerId],
+    );
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
+
   it('allows the active owner to resolve their original asset metadata', async () => {
     await seedPrivateReadyAsset();
 
