@@ -275,4 +275,15 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     ]);
   });
 
+
+  it('preserves shared album media access while its space is archived', async () => {
+    await seedAlbumAccess('members', 'member');
+    await pool.query("UPDATE spaces SET status='archived' WHERE id=$1", [spaceId]);
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
 });
