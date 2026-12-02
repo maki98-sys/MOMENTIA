@@ -72,6 +72,30 @@ export function getLocalDatabase() {
         );
         CREATE INDEX IF NOT EXISTS lan_received_bundles_scope_idx
           ON lan_received_bundles(scope_type,scope_id,state,received_at DESC);
+        CREATE TABLE IF NOT EXISTS lan_imported_bundles (
+          transfer_id TEXT PRIMARY KEY NOT NULL,
+          scope_type TEXT NOT NULL CHECK (scope_type IN ('EVENT','CIRCLE','ALBUM')),
+          scope_id TEXT NOT NULL,
+          sha256 TEXT NOT NULL,
+          byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 1 AND 8388608),
+          imported_at TEXT NOT NULL,
+          record_count INTEGER NOT NULL CHECK (record_count >= 0),
+          section_counts_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS lan_imported_bundles_scope_idx
+          ON lan_imported_bundles(scope_type,scope_id,imported_at DESC);
+        CREATE TABLE IF NOT EXISTS lan_imported_bundle_records (
+          transfer_id TEXT NOT NULL REFERENCES lan_imported_bundles(transfer_id) ON DELETE CASCADE,
+          scope_type TEXT NOT NULL CHECK (scope_type IN ('EVENT','CIRCLE','ALBUM')),
+          scope_id TEXT NOT NULL,
+          section TEXT NOT NULL CHECK (section IN ('spaces','posts','timeline','albums')),
+          row_index INTEGER NOT NULL CHECK (row_index >= 0),
+          record_id TEXT,
+          payload_json TEXT NOT NULL,
+          PRIMARY KEY(transfer_id,section,row_index)
+        );
+        CREATE INDEX IF NOT EXISTS lan_imported_records_scope_idx
+          ON lan_imported_bundle_records(scope_type,scope_id,section,transfer_id);
       `);
       const operationColumns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(sync_operations)');
       const existingOperationColumns = new Set(operationColumns.map(column => column.name));
