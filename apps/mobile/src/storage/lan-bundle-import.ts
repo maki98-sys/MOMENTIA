@@ -87,14 +87,14 @@ export async function importStagedLanBundle(
 
   await db.withTransactionAsync(async () => {
     const existingImport = await db.getFirstAsync<ImportedBundleRow>(
-      \`SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
-       FROM lan_imported_bundles WHERE transfer_id=?\`,
+      `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
+       FROM lan_imported_bundles WHERE transfer_id=?`,
       [transferId],
     );
     const staged = await db.getFirstAsync<LanBundleInboxRecord>(
-      \`SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
+      `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
        FROM lan_received_bundles
-       WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'\`,
+       WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'`,
       [transferId, scope.type, scope.id],
     );
 
@@ -105,8 +105,8 @@ export async function importStagedLanBundle(
       }
       if (staged) {
         await db.runAsync(
-          \`DELETE FROM lan_received_bundles
-           WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'\`,
+          `DELETE FROM lan_received_bundles
+           WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'`,
           [transferId, scope.type, scope.id],
         );
       }
@@ -151,9 +151,9 @@ export async function importStagedLanBundle(
 
     const importedAt = new Date().toISOString();
     await db.runAsync(
-      \`INSERT INTO lan_imported_bundles(
+      `INSERT INTO lan_imported_bundles(
         transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
-      ) VALUES(?,?,?,?,?,?,?,?)\`,
+      ) VALUES(?,?,?,?,?,?,?,?)`,
       [transferId,scope.type,scope.id,staged.sha256,staged.byte_length,importedAt,recordCount,JSON.stringify(sectionCounts)],
     );
 
@@ -163,17 +163,17 @@ export async function importStagedLanBundle(
         const row = rows[rowIndex];
         const recordId = typeof row.id === 'string' ? row.id : null;
         await db.runAsync(
-          \`INSERT INTO lan_imported_bundle_records(
+          `INSERT INTO lan_imported_bundle_records(
             transfer_id,scope_type,scope_id,section,row_index,record_id,payload_json
-          ) VALUES(?,?,?,?,?,?,?)\`,
+          ) VALUES(?,?,?,?,?,?,?)`,
           [transferId,scope.type,scope.id,section,rowIndex,recordId,JSON.stringify(row)],
         );
       }
     }
 
     const deleted = await db.runAsync(
-      \`DELETE FROM lan_received_bundles
-       WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'\`,
+      `DELETE FROM lan_received_bundles
+       WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'`,
       [transferId,scope.type,scope.id],
     );
     if (deleted.changes !== 1) throw new Error('El paquete pendiente cambió durante la importación; no se aplicaron cambios.');
@@ -203,16 +203,16 @@ export async function getImportedLanBundleRecords(
   }
   const db = await getDatabase();
   const imported = await db.getFirstAsync<ImportedBundleRow>(
-    \`SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
-     FROM lan_imported_bundles WHERE transfer_id=? AND scope_type=? AND scope_id=?\`,
+    `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
+     FROM lan_imported_bundles WHERE transfer_id=? AND scope_type=? AND scope_id=?`,
     [transferId,scope.type,scope.id],
   );
   if (!imported) return [];
   return db.getAllAsync<ImportedLanBundleRecord>(
-    \`SELECT transfer_id,scope_type,scope_id,section,row_index,record_id,payload_json
+    `SELECT transfer_id,scope_type,scope_id,section,row_index,record_id,payload_json
      FROM lan_imported_bundle_records
      WHERE transfer_id=? AND scope_type=? AND scope_id=?
-     ORDER BY section,row_index\`,
+     ORDER BY section,row_index`,
     [transferId,scope.type,scope.id],
   );
 }
