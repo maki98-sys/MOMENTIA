@@ -84,17 +84,29 @@ describe('MediaInventoryService',()=>{
       {storage_key:'variants/present.webp'},
     ]});
     objectExists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
-    const result=await service.listMissingObjects('moderator-1',25);
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('media_upload_parts'),['local',25]);
+    const result=await service.listMissingObjects('moderator-1',undefined,25);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('media_upload_parts'),['local',null,26]);
     expect(objectExists).toHaveBeenNthCalledWith(1,'originals/missing.jpg','local');
     expect(objectExists).toHaveBeenNthCalledWith(2,'variants/present.webp','local');
     expect(result).toEqual({
       checkedCount:2,
       missingCount:1,
       missingReferences:[{fingerprint:expect.stringMatching(/^[a-f0-9]{16}$/)}],
-      provider:'local',
+      nextCursor:null,
     });
     expect(JSON.stringify(result)).not.toContain('originals/missing.jpg');
+  });
+
+  it('returns a continuation cursor when another bounded reference page exists',async()=>{
+    query.mockResolvedValue({rows:[
+      {storage_key:'a/object.jpg'},
+      {storage_key:'b/object.jpg'},
+      {storage_key:'c/object.jpg'},
+    ]});
+    objectExists.mockResolvedValue(true);
+    const result=await service.listMissingObjects('moderator-1',undefined,2);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('storage_key>$2'),['local',null,3]);
+    expect(result).toEqual({checkedCount:2,missingCount:0,missingReferences:[],nextCursor:'b/object.jpg'});
   });
 
   it('requires moderator authorization before checking database references',async()=>{
@@ -107,7 +119,7 @@ describe('MediaInventoryService',()=>{
     process.env.MEDIA_STORAGE_PROVIDER='s3';
     query.mockResolvedValue({rows:[{storage_key:'asset/object.jpg'}]});
     objectExists.mockResolvedValue(true);
-    await service.listMissingObjects('moderator-1');
+    await service.listMissingObjects('moderator-1',undefined,100);
     expect(objectExists).toHaveBeenCalledWith('asset/object.jpg','s3');
   });
 
