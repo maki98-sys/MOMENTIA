@@ -31,6 +31,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   const [items, setItems] = useState<LanBundleInboxRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -44,6 +45,22 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   }, [scope.type, scope.id]);
 
   useEffect(() => { void reload(); }, [reload]);
+
+  const preview = (item: LanBundleInboxRecord) => {
+    try {
+      const bundle = JSON.parse(item.payload_json) as { exportedAt?: string; sections?: Record<string, unknown> };
+      const sections = bundle.sections ?? {};
+      const counts = ['spaces', 'posts', 'timeline', 'albums'].map(section => {
+        const rows = Array.isArray(sections[section]) ? sections[section] as unknown[] : [];
+        return { section, count: rows.length };
+      });
+      const postRows = Array.isArray(sections.posts) ? sections.posts as Array<Record<string, unknown>> : [];
+      const samples = postRows.slice(0, 3).map(row => typeof row.body === 'string' ? row.body.slice(0, 140) : '[Publicación sin texto]');
+      return { exportedAt: bundle.exportedAt, counts, samples };
+    } catch {
+      return null;
+    }
+  };
 
   const importItem = async (item: LanBundleInboxRecord) => {
     setBusyId(item.transfer_id);
@@ -119,6 +136,20 @@ export function LanBundleReview({ scope, spaceName }: Props) {
           <Text style={styles.itemTitle}>Paquete de {spaceName}</Text>
           <Text style={styles.meta}>{formatReceivedAt(item.received_at)} · {(item.byte_length / 1024).toFixed(1)} KB</Text>
           <Text style={styles.id}>ID: {item.transfer_id}</Text>
+          <Pressable accessibilityRole="button" onPress={() => setExpandedId(expandedId === item.transfer_id ? null : item.transfer_id)} style={styles.previewToggle}>
+            <Text style={styles.previewToggleText}>{expandedId === item.transfer_id ? 'Ocultar vista previa' : 'Ver contenido antes de importar'}</Text>
+          </Pressable>
+          {expandedId === item.transfer_id ? (() => {
+            const summary = preview(item);
+            return summary ? (
+              <View style={styles.preview}>
+                <Text style={styles.previewTitle}>Vista previa · contenido no confiable del dispositivo emisor</Text>
+                <Text style={styles.previewMeta}>Exportado: {summary.exportedAt ? formatReceivedAt(summary.exportedAt) : 'Fecha no disponible'}</Text>
+                {summary.counts.map(entry => <Text key={entry.section} style={styles.previewMeta}>{entry.section}: {entry.count} registros</Text>)}
+                {summary.samples.map((sample, index) => <Text key={index} style={styles.previewSample} numberOfLines={3}>{sample}</Text>)}
+              </View>
+            ) : <Text style={styles.previewError}>No se pudo leer la vista previa. El paquete permanece pendiente.</Text>;
+          })() : null}
           {busyId === item.transfer_id ? (
             <ActivityIndicator color="#FFFFFF" style={styles.loader} />
           ) : (
@@ -149,6 +180,13 @@ const styles = StyleSheet.create({
   itemTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   meta: { color: '#AAB4C5', fontSize: 10, marginTop: 5 },
   id: { color: '#8792A5', fontSize: 9, marginTop: 4 },
+  previewToggle: { marginTop: 9, alignSelf: 'flex-start' },
+  previewToggleText: { color: '#A9C7FF', fontSize: 10, fontWeight: '700' },
+  preview: { marginTop: 9, padding: 9, borderRadius: 8, backgroundColor: '#151B26' },
+  previewTitle: { color: '#E8C995', fontSize: 10, fontWeight: '800', marginBottom: 5 },
+  previewMeta: { color: '#AAB4C5', fontSize: 10, marginTop: 3 },
+  previewSample: { color: '#D2D9E5', fontSize: 10, lineHeight: 15, marginTop: 7 },
+  previewError: { color: '#E8B4A8', fontSize: 10, marginTop: 8 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   primary: { backgroundColor: '#345B91', borderRadius: 8, paddingHorizontal: 11, paddingVertical: 9 },
   primaryText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
