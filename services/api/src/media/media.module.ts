@@ -5,6 +5,7 @@ import { MediaOperationsController } from './media-operations.controller';
 import { MediaService } from './media.service';
 import { MediaProcessingController } from './media-processing.controller';
 import { MediaProcessingService } from './media-processing.service';
+import { MediaInventoryService } from './media-inventory.service';
 import { LocalMediaStorage, MediaStorage, RoutedMediaStorage, S3MediaStorage } from './media-storage.service';
 
 @Module({
@@ -13,6 +14,7 @@ import { LocalMediaStorage, MediaStorage, RoutedMediaStorage, S3MediaStorage } f
   providers:[
     MediaService,
     MediaProcessingService,
+    MediaInventoryService,
     LocalMediaStorage,
     S3MediaStorage,
     {
