@@ -216,32 +216,27 @@ async function runSync(): Promise<SyncQueueResult[]> {
 
   const db = await getLocalDatabase();
   const now = new Date().toISOString();
-  // Recover only genuinely stale claims; another app process may still be uploading.
-  const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  // A process may be killed after claiming work. Replaying the same operation ID is safe on the server.
   await db.runAsync(
     `UPDATE sync_operations SET state='FAILED_RETRYABLE',next_retry_at=NULL,
      last_error='Sincronización interrumpida; se reintentará con la misma clave idempotente.',updated_at=?
-     WHERE state='UPLOADING' AND updated_at<=?`,
-    [now,staleBefore],
+     WHERE state='UPLOADING'`,
+    [now],
   );
 
   const batch = await prepareReadyBatch();
   if (!batch.length) return [];
-  const claimed: QueuedSyncOperation[] = [];
   await db.withTransactionAsync(async () => {
-    for (const operation of claimed) {
-      const claim = await db.runAsync(
+    for (const operation of batch) {
+      await db.runAsync(
         `UPDATE sync_operations SET state='UPLOADING',attempt_count=attempt_count+1,
          updated_at=? WHERE operation_id=? AND state IN ('QUEUED','FAILED_RETRYABLE','SERVER_PROCESSING')`,
         [now,operation.operation_id],
       );
-      // A different process may have claimed this row after our candidate scan.
-      if (claim.changes === 1) claimed.push(operation);
     }
   });
-  if (!claimed.length) return [];
 
-  const operations = claimed.map(operation => ({
+  const operations = batch.map(operation => ({
     operationId: operation.operation_id,
     type: operation.operation_type,
     payload: JSON.parse(operation.payload_json) as Record<string, unknown>,
@@ -254,7 +249,7 @@ async function runSync(): Promise<SyncQueueResult[]> {
     });
     const byId = new Map(response.results.map(result => [result.operationId,result]));
     const results: SyncQueueResult[] = [];
-    for (const operation of claimed) {
+    for (const operation of batch) {
       const result = byId.get(operation.operation_id);
       const attempt = operation.attempt_count + 1;
       const timestamp = new Date().toISOString();
@@ -297,7 +292,7 @@ async function runSync(): Promise<SyncQueueResult[]> {
     const retryable = isRetryable(error);
     const timestamp = new Date().toISOString();
     const results: SyncQueueResult[] = [];
-    for (const operation of claimed) {
+    for (const operation of batch) {
       const attempt = operation.attempt_count + 1;
       const permanent = !retryable || attempt >= MAX_ATTEMPTS;
       await db.runAsync(
