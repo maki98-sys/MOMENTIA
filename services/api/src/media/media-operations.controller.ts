@@ -19,8 +19,8 @@ export class MediaOperationsController {
   }
 
   @Get('missing-storage-objects')
-  missingStorageObjects(@Req() req:Request&AuthenticatedRequest,@Query('limit') limit?:string) {
-    return this.inventory.listMissingObjects(req.userId!,Number(limit)||100);
+  missingStorageObjects(@Req() req:Request&AuthenticatedRequest,@Query('cursor') cursor?:string,@Query('limit') limit?:string) {
+    return this.inventory.listMissingObjects(req.userId!,cursor,Number(limit)||100);
   }
 
   @Get('storage-orphans')
