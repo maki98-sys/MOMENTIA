@@ -45,6 +45,10 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     await pool.query('DELETE FROM media_storage_deletions WHERE media_asset_id=$1', [assetId]);
     if (spaceId) await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
     await pool.query('DELETE FROM media_assets WHERE id=$1', [assetId]);
+    await pool.query(
+      'DELETE FROM user_blocks WHERE blocker_id=ANY($1::uuid[]) OR blocked_id=ANY($1::uuid[])',
+      [[ownerId, viewerId]],
+    );
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, viewerId]]);
     ownerId = '';
     viewerId = '';
