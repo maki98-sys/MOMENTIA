@@ -295,6 +295,53 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
   });
 
 
+  async function seedTimelineAccess(viewerIsMember = true) {
+    await seedPrivateReadyAsset();
+    spaceId = randomUUID();
+    postId = randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
+         VALUES($1,'EVENT',$2,'Timeline media authorization E2E','private','active')`,
+        [spaceId, ownerId],
+      );
+      await client.query(
+        "INSERT INTO event_details(space_id,timezone) VALUES($1,'America/Guayaquil')",
+        [spaceId],
+      );
+      await client.query(
+        `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+         VALUES($1,$2,'owner','active',now())`,
+        [spaceId, ownerId],
+      );
+      if (viewerIsMember) {
+        await client.query(
+          `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+           VALUES($1,$2,'member','active',now())`,
+          [spaceId, viewerId],
+        );
+      }
+      await client.query(
+        `INSERT INTO posts(id,author_id,space_id,media_asset_id,body,audience,status,published_at)
+         VALUES($1,$2,$3,$4,'Timeline media authorization E2E','space','published',now())`,
+        [postId, ownerId, spaceId, assetId],
+      );
+      await client.query(
+        `INSERT INTO timeline_entries(space_id,post_id,media_asset_id,occurred_at,source)
+         VALUES($1,$2,$3,now(),'post')`,
+        [spaceId, postId, assetId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async function seedPostAccess(audience: 'public' | 'followers', relationshipState?: 'pending' | 'accepted') {
     await seedPrivateReadyAsset();
     postId = randomUUID();
@@ -310,6 +357,41 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
       );
     }
   }
+
+  it('allows an active space member to retrieve media attached to a timeline entry', async () => {
+    await seedTimelineAccess();
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('denies timeline media to an account that is not an active space member', async () => {
+    await seedTimelineAccess(false);
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('preserves timeline media access for active members after a space is archived', async () => {
+    await seedTimelineAccess();
+    await pool.query("UPDATE spaces SET status='archived' WHERE id=$1", [spaceId]);
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('denies timeline media when either the viewer or post author blocks the other', async () => {
+    await seedTimelineAccess();
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [viewerId, ownerId],
+    );
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
 
   it('allows another active account to retrieve media attached to a public published post', async () => {
     await seedPostAccess('public');
