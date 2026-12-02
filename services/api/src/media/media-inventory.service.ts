@@ -12,7 +12,7 @@ export class MediaInventoryService {
   async listOrphanObjects(moderatorId: string, prefix = '', cursor?: string, limit = 100) {
     const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
     if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
-    if(typeof prefix!=='string'||prefix.length>300||prefix.startsWith('/')||prefix.includes('..')||prefix.includes('\\\\')||prefix.includes('\\0')) {
+    if(typeof prefix!=='string'||prefix.length>300||prefix.startsWith('/')||prefix.includes('..')||prefix.includes('\\')||prefix.includes('\\0')) {
       throw new BadRequestException('Invalid media inventory prefix.');
     }
     if(cursor!==undefined&&(typeof cursor!=='string'||cursor.length>2048)) throw new BadRequestException('Invalid media inventory cursor.');

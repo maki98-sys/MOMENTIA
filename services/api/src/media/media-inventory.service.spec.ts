@@ -10,15 +10,19 @@ describe('MediaInventoryService',()=>{
   const storage={listObjects} as unknown as MediaStorage;
   const service=new MediaInventoryService(db,storage);
   const previous=process.env.MOMENTIA_MODERATOR_USER_IDS;
+  const previousProvider=process.env.MEDIA_STORAGE_PROVIDER;
 
   beforeEach(()=>{
     process.env.MOMENTIA_MODERATOR_USER_IDS='moderator-1';
+    delete process.env.MEDIA_STORAGE_PROVIDER;
     query.mockReset();
     listObjects.mockReset();
   });
   afterAll(()=>{
     if(previous===undefined) delete process.env.MOMENTIA_MODERATOR_USER_IDS;
     else process.env.MOMENTIA_MODERATOR_USER_IDS=previous;
+    if(previousProvider===undefined) delete process.env.MEDIA_STORAGE_PROVIDER;
+    else process.env.MEDIA_STORAGE_PROVIDER=previousProvider;
   });
 
   it('requires a platform moderator before listing storage objects',async()=>{
@@ -44,9 +48,9 @@ describe('MediaInventoryService',()=>{
     ]});
 
     const result=await service.listOrphanObjects('moderator-1','orphan/',undefined,25);
-    expect(listObjects).toHaveBeenCalledWith('orphan/',undefined,25);
+    expect(listObjects).toHaveBeenCalledWith('orphan/',undefined,25,'local');
     expect(query).toHaveBeenCalledWith(expect.stringContaining('media_upload_parts'),[
-      ['originals/a.jpg','variants/a.webp','uploads/part-1','orphan/unknown.bin'],
+      ['originals/a.jpg','variants/a.webp','uploads/part-1','orphan/unknown.bin'],'local',
     ]);
     expect(result).toEqual({
       scannedCount:4,
@@ -55,6 +59,13 @@ describe('MediaInventoryService',()=>{
       nextCursor:'opaque-page-token',
     });
     expect(JSON.stringify(result)).not.toContain('orphan/unknown.bin');
+  });
+
+  it('selects the configured storage provider for both inventory and database comparison',async()=>{
+    process.env.MEDIA_STORAGE_PROVIDER='s3';
+    listObjects.mockResolvedValue({objects:[]});
+    await service.listOrphanObjects('moderator-1');
+    expect(listObjects).toHaveBeenCalledWith('',undefined,100,'s3');
   });
 
   it('returns an empty page without querying PostgreSQL',async()=>{
