@@ -259,3 +259,48 @@ test('S3 adapter deletes an object when post-upload checksum verification fails'
     }
   });
 });
+
+test('S3 commit confines staging reads and verifies the staged file before upload', async () => {
+  await withCleanEnv(async () => {
+    const stage = await mkdtemp(join(tmpdir(), 'momentia-s3-stage-integrity-'));
+    const outside = await mkdtemp(join(tmpdir(), 'momentia-s3-outside-'));
+    const originalSend = S3Client.prototype.send;
+    const calls = [];
+    S3Client.prototype.send = async function(command) {
+      calls.push(command);
+      if (command instanceof PutObjectCommand) {
+        for await (const _chunk of command.input.Body) { /* consume upload stream */ }
+        return {};
+      }
+      if (command instanceof HeadObjectCommand) {
+        return { ContentLength: 7, ChecksumSHA256: command.input.Key.includes('bad') ? 'bad' : command.input.ChecksumSHA256 };
+      }
+      if (command instanceof DeleteObjectCommand) return {};
+      throw new Error('Unexpected S3 command');
+    };
+    process.env.MEDIA_S3_BUCKET = 'momentia-test';
+    process.env.MEDIA_WORKER_TEMP_DIR = stage;
+    try {
+      const storage = new S3MediaWorkerStorage();
+      const outsideFile = join(outside, 'secret.bin');
+      await writeFile(outsideFile, 'payload');
+      const checksum = createHash('sha256').update('payload').digest('hex');
+      await assert.rejects(storage.commit('variants/asset/outside.webp', outsideFile, checksum), /escapes configured root/);
+      assert.equal(calls.filter(command => command instanceof PutObjectCommand).length, 0);
+
+      const staged = await storage.ensureParent('variants/asset/staged.webp');
+      await writeFile(staged, 'tampered');
+      await assert.rejects(storage.commit('variants/asset/staged.webp', staged, checksum), /failed SHA-256 verification/);
+      assert.equal(calls.filter(command => command instanceof PutObjectCommand).length, 0);
+
+      const link = join(stage, 'variants', 'asset', 'linked.webp');
+      await symlink(outsideFile, link);
+      await assert.rejects(storage.commit('variants/asset/linked.webp', link, checksum), /Symbolic links/);
+      assert.equal(calls.filter(command => command instanceof PutObjectCommand).length, 0);
+    } finally {
+      S3Client.prototype.send = originalSend;
+      await rm(stage, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+});
