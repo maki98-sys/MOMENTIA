@@ -12,6 +12,7 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
   let assetId = '';
   let spaceId = '';
   let albumId = '';
+  let postId = '';
 
   const storage = {} as MediaStorage;
 
@@ -44,6 +45,7 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     await pool.query('DELETE FROM storage_usage_events WHERE user_id=$1', [ownerId]);
     await pool.query('DELETE FROM media_storage_deletions WHERE media_asset_id=$1', [assetId]);
     if (spaceId) await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
+    if (postId) await pool.query('DELETE FROM posts WHERE id=$1', [postId]);
     await pool.query('DELETE FROM media_assets WHERE id=$1', [assetId]);
     await pool.query(
       'DELETE FROM user_blocks WHERE blocker_id=ANY($1::uuid[]) OR blocked_id=ANY($1::uuid[])',
@@ -55,6 +57,7 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     assetId = '';
     spaceId = '';
     albumId = '';
+    postId = '';
   });
 
   afterAll(async () => { await pool?.end(); });
@@ -284,6 +287,47 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
       storageKey: `pending/${ownerId}/${assetId}`,
       mimeType: 'image/jpeg',
     });
+  });
+
+
+  async function seedPostAccess(audience: 'public' | 'followers', relationshipState?: 'pending' | 'accepted') {
+    await seedPrivateReadyAsset();
+    postId = randomUUID();
+    await pool.query(
+      `INSERT INTO posts(id,author_id,media_asset_id,body,audience,status,published_at)
+       VALUES($1,$2,$3,'Shared media authorization E2E',$4,'published',now())`,
+      [postId, ownerId, assetId, audience],
+    );
+    if (relationshipState) {
+      await pool.query(
+        'INSERT INTO user_relationships(requester_id,target_id,state) VALUES($1,$2,$3)',
+        [viewerId, ownerId, relationshipState],
+      );
+    }
+  }
+
+  it('allows another active account to retrieve media attached to a public published post', async () => {
+    await seedPostAccess('public');
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('allows an accepted follower to retrieve media attached to a followers-only post', async () => {
+    await seedPostAccess('followers', 'accepted');
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('denies a pending follower access to media attached to a followers-only post', async () => {
+    await seedPostAccess('followers', 'pending');
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
   });
 
 });
