@@ -150,15 +150,24 @@ export async function listSyncOperations(limit = 100): Promise<QueuedSyncOperati
 async function prepareReadyBatch(): Promise<QueuedSyncOperation[]> {
   const db = await getLocalDatabase();
   const now = new Date().toISOString();
-  const rows = await db.getAllAsync<QueuedSyncOperation>(
-    `SELECT * FROM sync_operations
-     WHERE state IN ('QUEUED','FAILED_RETRYABLE','SERVER_PROCESSING')
-       AND (next_retry_at IS NULL OR next_retry_at<=?)
-     ORDER BY created_at ASC LIMIT ?`,
-    [now, MAX_BATCH_SIZE],
-  );
   const ready: QueuedSyncOperation[] = [];
-  for (const row of rows) {
+  // Page through all due candidates in stable key order. Filtering only the first
+  // 50 rows can starve later independent operations when older rows await dependencies.
+  let cursorCreatedAt = '';
+  let cursorOperationId = '';
+  while (ready.length < MAX_BATCH_SIZE) {
+    const rows = await db.getAllAsync<QueuedSyncOperation>(
+      `SELECT * FROM sync_operations
+       WHERE state IN ('QUEUED','FAILED_RETRYABLE','SERVER_PROCESSING')
+         AND (next_retry_at IS NULL OR next_retry_at<=?)
+         AND (created_at>? OR (created_at=? AND operation_id>?))
+       ORDER BY created_at ASC, operation_id ASC LIMIT ?`,
+      [now,cursorCreatedAt,cursorCreatedAt,cursorOperationId,MAX_BATCH_SIZE],
+    );
+    if (!rows.length) break;
+    for (const row of rows) {
+      cursorCreatedAt = row.created_at;
+      cursorOperationId = row.operation_id;
     const dependencies = JSON.parse(row.dependency_ids_json) as string[];
     let waiting = false;
     let failed = false;
@@ -181,7 +190,10 @@ async function prepareReadyBatch(): Promise<QueuedSyncOperation[]> {
       );
       continue;
     }
-    if (!waiting) ready.push(row);
+      if (!waiting) ready.push(row);
+      if (ready.length >= MAX_BATCH_SIZE) break;
+    }
+    if (rows.length < MAX_BATCH_SIZE) break;
   }
   return ready;
 }
