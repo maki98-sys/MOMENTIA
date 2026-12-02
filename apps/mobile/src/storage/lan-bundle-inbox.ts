@@ -222,3 +222,48 @@ export function createLanTransferInboxReceiver(options: {
   });
 }
 
+/**
+ * Reads one staged package only when the caller supplies its exact authorized scope.
+ * The payload remains quarantined and is never merged into the server snapshot cache.
+ */
+export async function getStagedLanBundle(
+  transferId: string,
+  scope: LanAuthorizationScope,
+  getDatabase: DatabaseProvider = defaultDatabaseProvider,
+): Promise<LanBundleInboxRecord | null> {
+  if (!UUID.test(transferId) || !isScope(scope)) {
+    throw new Error('La consulta de la bandeja LAN no es válida.');
+  }
+  const db = await getDatabase();
+  return db.getFirstAsync<LanBundleInboxRecord>(
+    `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,payload_json,received_at,state
+     FROM lan_received_bundles
+     WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'`,
+    [transferId, scope.type, scope.id],
+  );
+}
+
+/**
+ * Discards a staged package using both transfer ID and exact resource scope.
+ * It cannot delete a package belonging to another event, circle, or album.
+ */
+export async function discardStagedLanBundle(
+  transferId: string,
+  scope: LanAuthorizationScope,
+  getDatabase: DatabaseProvider = defaultDatabaseProvider,
+): Promise<boolean> {
+  if (!UUID.test(transferId) || !isScope(scope)) {
+    throw new Error('La eliminación de la bandeja LAN no es válida.');
+  }
+  const db = await getDatabase();
+  let deleted = false;
+  await db.withTransactionAsync(async () => {
+    const result = await db.runAsync(
+      `DELETE FROM lan_received_bundles
+       WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='STAGED'`,
+      [transferId, scope.type, scope.id],
+    );
+    deleted = result.changes === 1;
+  });
+  return deleted;
+}
