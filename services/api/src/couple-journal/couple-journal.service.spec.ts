@@ -1,0 +1,174 @@
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { CoupleJournalService } from './couple-journal.service';
+import { DatabaseService } from '../database/database.service';
+
+const empty={rows:[],rowCount:0};
+const enabled={rows:[{enabled:true}],rowCount:1};
+const couple={rows:[{id:'space'}],rowCount:1};
+const cipher=Buffer.alloc(16,7).toString('base64');
+const nonce=Buffer.alloc(12,9).toString('base64');
+
+function harness(results:any[]) {
+ const clientQuery=jest.fn();
+ for(const result of results) clientQuery.mockResolvedValueOnce(result);
+ const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+ return {
+  service:new CoupleJournalService({transaction} as unknown as DatabaseService),
+  clientQuery,transaction,
+ };
+}
+
+describe('CoupleJournalService',()=>{
+ const service=new CoupleJournalService({} as DatabaseService);
+
+ it('rejects non-base64 encrypted payloads',async()=>{
+  await expect(service.create('space','user',{ciphertext:'plain text',nonce})).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('rejects malformed nonce lengths',async()=>{
+  await expect(service.create('space','user',{ciphertext:cipher,nonce:Buffer.alloc(4).toString('base64')})).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it.each([
+  ['missing object',null],
+  ['array payload',[]],
+  ['unknown field',{ciphertext:cipher,nonce,extra:'no'}],
+  ['unsupported encryption version',{ciphertext:cipher,nonce,encryptionVersion:2}],
+  ['zero key version',{ciphertext:cipher,nonce,keyVersion:0}],
+  ['non-integer key version',{ciphertext:cipher,nonce,keyVersion:1.5}],
+  ['key version above maximum',{ciphertext:cipher,nonce,keyVersion:1000001}],
+  ['empty ciphertext',{ciphertext:'',nonce}],
+  ['malformed nonce encoding',{ciphertext:cipher,nonce:'%%%'}],
+ ])('rejects invalid entry payload: %s',async(_label,input)=>{
+  await expect(service.create('space','user',input)).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('rejects a couple journal when the active plan excludes the feature',async()=>{
+  const h=harness([empty,{rows:[{enabled:false}],rowCount:1}]);
+  await expect(h.service.list('space','user')).rejects.toBeInstanceOf(ConflictException);
+  expect(h.clientQuery).toHaveBeenCalledTimes(2);
+ });
+
+ it('rejects a space that is not an active two-member couple space',async()=>{
+  const h=harness([empty,enabled,empty]);
+  await expect(h.service.list('space','user')).rejects.toBeInstanceOf(NotFoundException);
+  expect(h.clientQuery.mock.calls[2][0]).toContain("s.type='COUPLE'");
+  expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
+ });
+
+ it('lists encrypted entries as base64 and clamps the requested limit',async()=>{
+  const row={id:'entry',author_id:'user',ciphertext:Buffer.from('secret'),nonce:Buffer.alloc(12),encryption_version:1,key_version:1};
+  const h=harness([empty,enabled,couple,{rows:[row],rowCount:1}]);
+  await expect(h.service.list('space','user',1000)).resolves.toEqual([{
+   ...row,ciphertext:row.ciphertext.toString('base64'),nonce:row.nonce.toString('base64'),
+  }]);
+  expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space',100]);
+ });
+
+ it('clamps a non-positive journal page size to one',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[],rowCount:0}]);
+  await expect(h.service.list('space','user',-10)).resolves.toEqual([]);
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space',1]);
+ });
+
+ it('requires both partners to have the requested key envelope before creating an entry',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{total:1}],rowCount:1}]);
+  await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_key_envelopes');
+ });
+
+ it('audits encrypted journal entry creation',async()=>{
+  const h=harness([
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},
+   {rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
+  ]);
+  await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
+   .resolves.toMatchObject({id:'entry'});
+  expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(h.clientQuery.mock.calls[2][0]).toContain("me.status='active'");
+  expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('couple.journal_entry.created');
+ });
+
+ it('updates an entry owned by the caller and writes an audit event',async()=>{
+  const h=harness([
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},
+   {rows:[{id:'entry',author_id:'user',key_version:2}],rowCount:1},empty,
+  ]);
+  await expect(h.service.update('space','entry','user',{
+   ciphertext:cipher,nonce,keyVersion:2,
+  })).resolves.toMatchObject({id:'entry',key_version:2});
+  expect(h.clientQuery.mock.calls[4][0]).toContain('author_id=$3');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('couple.journal_entry.updated');
+ });
+
+ it('rejects updating an entry when both partners have not received the key version',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{total:0}],rowCount:1}]);
+  await expect(h.service.update('space','entry','user',{ciphertext:cipher,nonce}))
+   .rejects.toBeInstanceOf(ConflictException);
+ });
+
+ it('rejects updates to entries not owned by the caller',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{total:2}],rowCount:1},empty]);
+  await expect(h.service.update('space','entry','user',{ciphertext:cipher,nonce}))
+   .rejects.toBeInstanceOf(NotFoundException);
+ });
+
+ it('audits encrypted journal entry deletion',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{id:'entry'}],rowCount:1},empty]);
+  await expect(h.service.remove('space','entry','user')).resolves.toEqual({deleted:true,id:'entry'});
+  expect(h.clientQuery.mock.calls[4][0]).toContain('couple.journal_entry.deleted');
+ });
+
+ it('does not delete an entry that is missing or belongs to another author',async()=>{
+  const h=harness([empty,enabled,couple,empty]);
+  await expect(h.service.remove('space','entry','user')).rejects.toBeInstanceOf(NotFoundException);
+  expect(h.clientQuery).toHaveBeenCalledTimes(4);
+ });
+
+ it.each([
+  ['unknown field',{keyVersion:1,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:cipher,nonce,extra:true}],
+  ['invalid key version',{keyVersion:0,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:cipher,nonce}],
+  ['unsupported algorithm',{keyVersion:1,algorithm:'RSA',encryptedKey:cipher,nonce}],
+  ['invalid encrypted key',{keyVersion:1,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:'bad key',nonce}],
+  ['invalid nonce',{keyVersion:1,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:cipher,nonce:Buffer.alloc(5).toString('base64')}],
+ ])('rejects invalid key envelope: %s',async(_label,input)=>{
+  await expect(service.putKeyEnvelope('space','user',input)).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('stores a partner key envelope and audits the operation',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{id:'envelope',space_id:'space',user_id:'user',key_version:1,algorithm:'X25519-HKDF-SHA256-AES256GCM'}],rowCount:1},empty]);
+  await expect(h.service.putKeyEnvelope('space','user',{
+   keyVersion:1,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(32,4).toString('base64'),nonce,
+  })).resolves.toMatchObject({id:'envelope',key_version:1});
+  expect(h.clientQuery.mock.calls[3][0]).toContain('ON CONFLICT(space_id,user_id,key_version)');
+  expect(h.clientQuery.mock.calls[4][0]).toContain('couple.journal_key_envelope.updated');
+ });
+
+ it('does not overwrite an existing key envelope with different key material',async()=>{
+  const h=harness([empty,enabled,couple,empty]);
+  await expect(h.service.putKeyEnvelope('space','user',{
+   keyVersion:1,algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(32,4).toString('base64'),nonce,
+  })).rejects.toBeInstanceOf(ConflictException);
+ });
+
+ it('rejects invalid key versions when retrieving an envelope',async()=>{
+  await expect(service.getKeyEnvelope('space','user','0')).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('returns null when the caller has no key envelope',async()=>{
+  const h=harness([empty,enabled,couple,empty]);
+  await expect(h.service.getKeyEnvelope('space','user')).resolves.toEqual({envelope:null});
+ });
+
+ it('returns the caller key envelope with binary fields encoded as base64',async()=>{
+  const row={key_version:2,algorithm:'P256-HKDF-SHA256-AES256GCM',encrypted_key:Buffer.alloc(32,5),nonce:Buffer.alloc(12,6)};
+  const h=harness([empty,enabled,couple,{rows:[row],rowCount:1}]);
+  await expect(h.service.getKeyEnvelope('space','user','2')).resolves.toEqual({
+   envelope:{...row,encrypted_key:row.encrypted_key.toString('base64'),nonce:row.nonce.toString('base64')},
+  });
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',2]);
+ });
+});

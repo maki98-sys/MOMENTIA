@@ -1,0 +1,76 @@
+import { Inject, Injectable, OnApplicationShutdown, Optional } from '@nestjs/common';
+import { Pool, PoolClient, QueryResult } from 'pg';
+import { MetricsService } from '../observability/metrics.service';
+import { DATABASE_POOL } from './database.constants';
+
+@Injectable()
+export class DatabaseService implements OnApplicationShutdown {
+  constructor(
+    @Inject(DATABASE_POOL) private readonly pool: Pool,
+    @Optional() private readonly metrics?: MetricsService,
+  ) {}
+
+  async query<T extends Record<string, unknown> = Record<string, unknown>>(
+    text: string,
+    values: unknown[] = [],
+  ): Promise<QueryResult<T>> {
+    const startedAt = Date.now();
+    let outcome: 'success' | 'error' = 'success';
+    try {
+      return await this.pool.query<T>(text, values);
+    } catch (error) {
+      outcome = 'error';
+      throw error;
+    } finally {
+      this.metrics?.recordDatabaseOperation('query', outcome, Date.now() - startedAt);
+    }
+  }
+
+  async transaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
+    const startedAt = Date.now();
+    let outcome: 'success' | 'error' = 'success';
+    let client: PoolClient | undefined;
+    let discardClient = false;
+    try {
+      client = await this.pool.connect();
+      await client.query('BEGIN');
+      const result = await operation(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      outcome = 'error';
+      if (client) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // A connection that cannot roll back must not be returned to the pool.
+          discardClient = true;
+        }
+      }
+      throw error;
+    } finally {
+      if (client) {
+        if (discardClient) client.release(new Error('PostgreSQL transaction rollback failed.'));
+        else client.release();
+      }
+      this.metrics?.recordDatabaseOperation('transaction', outcome, Date.now() - startedAt);
+    }
+  }
+
+  async ping(): Promise<void> {
+    const startedAt = Date.now();
+    let outcome: 'success' | 'error' = 'success';
+    try {
+      await this.pool.query('SELECT 1');
+    } catch (error) {
+      outcome = 'error';
+      throw error;
+    } finally {
+      this.metrics?.recordDatabaseOperation('ping', outcome, Date.now() - startedAt);
+    }
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.pool.end();
+  }
+}
