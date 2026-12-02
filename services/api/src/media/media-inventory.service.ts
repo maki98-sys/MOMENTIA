@@ -9,6 +9,35 @@ type InventoryObject = { key: string; size: number };
 export class MediaInventoryService {
   constructor(private readonly db: DatabaseService, private readonly storage: MediaStorage) {}
 
+  async listMissingObjects(moderatorId: string, limit = 100) {
+    const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
+    if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
+    const batch=Math.min(Math.max(Number(limit)||100,1),200);
+    const provider=process.env.MEDIA_STORAGE_PROVIDER==='s3'?'s3':'local';
+    const references=await this.db.query<{storage_key:string}>(
+      `SELECT storage_key FROM (
+         SELECT storage_key_original AS storage_key,storage_provider FROM media_assets
+         UNION
+         SELECT storage_key,storage_provider FROM media_variants
+         UNION
+         SELECT storage_key,storage_provider FROM media_upload_parts
+       ) known_storage
+       WHERE storage_key IS NOT NULL AND storage_key<>'' AND storage_provider=$1
+       ORDER BY storage_key
+       LIMIT $2`,
+      [provider,batch],
+    );
+    const missing:Array<{fingerprint:string}>=[];
+    let checkedCount=0;
+    for(const reference of references.rows) {
+      checkedCount++;
+      if(!await this.storage.objectExists(reference.storage_key,provider)) {
+        missing.push({fingerprint:createHash('sha256').update(reference.storage_key).digest('hex').slice(0,16)});
+      }
+    }
+    return {checkedCount,missingCount:missing.length,missingReferences:missing,provider};
+  }
+
   async listOrphanObjects(moderatorId: string, prefix = '', cursor?: string, limit = 100) {
     const moderators=(process.env.MOMENTIA_MODERATOR_USER_IDS||'').split(',').map(value=>value.trim()).filter(Boolean);
     if(!moderators.includes(moderatorId)) throw new ForbiddenException('Platform moderator permission is required.');
