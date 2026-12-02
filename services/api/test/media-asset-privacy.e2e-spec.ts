@@ -390,6 +390,32 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
   });
 
+  it('revokes direct capture timeline media when the viewer leaves the space', async () => {
+    await seedTimelineAccess(true, 'media');
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+
+    await pool.query(
+      "UPDATE space_memberships SET state='left',left_at=now(),joined_at=now() WHERE space_id=$1 AND user_id=$2",
+      [spaceId, viewerId],
+    );
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('denies direct capture timeline media when the asset owner blocks the viewer', async () => {
+    await seedTimelineAccess(true, 'media');
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [ownerId, viewerId],
+    );
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
+
   it('preserves timeline media access for active members after a space is archived', async () => {
     await seedTimelineAccess();
     await pool.query("UPDATE spaces SET status='archived' WHERE id=$1", [spaceId]);
