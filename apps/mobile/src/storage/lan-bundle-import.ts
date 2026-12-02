@@ -3,7 +3,6 @@ import { fromByteArray } from 'base64-js';
 import type * as SQLite from 'expo-sqlite';
 import type { LanAuthorizationScope } from './lan-authenticated-connection';
 import {
-  getStagedLanBundle,
   validatePortableBundle,
   type LanBundleInboxRecord,
 } from './lan-bundle-inbox';
