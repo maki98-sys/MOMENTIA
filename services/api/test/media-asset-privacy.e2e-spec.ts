@@ -450,6 +450,13 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     );
 
     await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+
+    await pool.query('DELETE FROM user_blocks WHERE blocker_id=$1 AND blocked_id=$2', [viewerId, ownerId]);
+    await pool.query(
+      'INSERT INTO user_blocks(blocker_id,blocked_id) VALUES($1,$2)',
+      [ownerId, viewerId],
+    );
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
   });
 
   it('allows another active account to retrieve media attached to a public published post', async () => {
