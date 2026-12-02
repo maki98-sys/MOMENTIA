@@ -610,14 +610,21 @@ export class MediaService {
                  SELECT 1 FROM timeline_entries te
                  JOIN posts timeline_post ON timeline_post.id=te.post_id
                    AND timeline_post.space_id=te.space_id
+                   AND timeline_post.media_asset_id=a.id
                    AND timeline_post.status='published' AND timeline_post.audience='space'
                  JOIN users timeline_author ON timeline_author.id=timeline_post.author_id AND timeline_author.status='active'
                  JOIN spaces timeline_space ON timeline_space.id=te.space_id AND timeline_space.status IN ('active','archived')
                  JOIN space_memberships sm ON sm.space_id=te.space_id AND sm.user_id=$2 AND sm.state='active'
-                 WHERE te.media_asset_id=a.id
+                 WHERE te.post_id IS NOT NULL AND te.media_asset_id IS NULL
                    AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
                      (b.blocker_id=$2 AND b.blocked_id=timeline_post.author_id)
                      OR (b.blocker_id=timeline_post.author_id AND b.blocked_id=$2))
+               )
+               OR EXISTS (
+                 SELECT 1 FROM timeline_entries te
+                 JOIN spaces timeline_space ON timeline_space.id=te.space_id AND timeline_space.status IN ('active','archived')
+                 JOIN space_memberships sm ON sm.space_id=te.space_id AND sm.user_id=$2 AND sm.state='active'
+                 WHERE te.media_asset_id=a.id AND te.post_id IS NULL
                )
              )
            )
