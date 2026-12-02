@@ -10,6 +10,8 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
   let ownerId = '';
   let viewerId = '';
   let assetId = '';
+  let spaceId = '';
+  let albumId = '';
 
   const storage = {} as MediaStorage;
 
@@ -41,14 +43,93 @@ describe('Media asset cross-account privacy PostgreSQL E2E', () => {
     if (!ownerId) return;
     await pool.query('DELETE FROM storage_usage_events WHERE user_id=$1', [ownerId]);
     await pool.query('DELETE FROM media_storage_deletions WHERE media_asset_id=$1', [assetId]);
+    if (spaceId) await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
     await pool.query('DELETE FROM media_assets WHERE id=$1', [assetId]);
     await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, viewerId]]);
     ownerId = '';
     viewerId = '';
     assetId = '';
+    spaceId = '';
+    albumId = '';
   });
 
   afterAll(async () => { await pool?.end(); });
+
+  async function seedAlbumAccess(visibility: 'members' | 'admins', viewerRole: 'member' | 'moderator') {
+    await seedPrivateReadyAsset();
+    spaceId = randomUUID();
+    albumId = randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
+         VALUES($1,'EVENT',$2,'Media authorization E2E','private','active')`,
+        [spaceId, ownerId],
+      );
+      await client.query(
+        "INSERT INTO event_details(space_id,timezone) VALUES($1,'America/Guayaquil')",
+        [spaceId],
+      );
+      await client.query(
+        `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+         VALUES($1,$2,'owner','active',now()),($1,$3,$4,'active',now())`,
+        [spaceId, ownerId, viewerId, viewerRole],
+      );
+      await client.query(
+        `INSERT INTO space_albums(id,space_id,created_by,name,visibility)
+         VALUES($1,$2,$3,'Private media album',$4)`,
+        [albumId, spaceId, ownerId, visibility],
+      );
+      await client.query(
+        `INSERT INTO space_album_items(album_id,media_asset_id,added_by)
+         VALUES($1,$2,$3)`,
+        [albumId, assetId, ownerId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  it('allows an active space member to retrieve media from a members-visible album', async () => {
+    await seedAlbumAccess('members', 'member');
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+      mimeType: 'image/jpeg',
+    });
+  });
+
+  it('denies a regular member access to an admins-only album but allows a moderator', async () => {
+    await seedAlbumAccess('admins', 'member');
+
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+
+    await pool.query(
+      "UPDATE space_memberships SET role='moderator' WHERE space_id=$1 AND user_id=$2",
+      [spaceId, viewerId],
+    );
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+    });
+  });
+
+  it('revokes album media access immediately when a member leaves the space', async () => {
+    await seedAlbumAccess('members', 'member');
+
+    await expect(service.getAssetContent(viewerId, assetId)).resolves.toMatchObject({
+      storageKey: `pending/${ownerId}/${assetId}`,
+    });
+    await pool.query(
+      "UPDATE space_memberships SET state='left',left_at=now(),joined_at=now() WHERE space_id=$1 AND user_id=$2",
+      [spaceId, viewerId],
+    );
+    await expect(service.getAssetContent(viewerId, assetId)).rejects.toMatchObject({ status: 404 });
+  });
 
   it('allows the active owner to resolve their original asset metadata', async () => {
     await seedPrivateReadyAsset();
