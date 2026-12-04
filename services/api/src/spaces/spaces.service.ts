@@ -43,13 +43,16 @@ export class SpacesService {
       `SELECT s.id, s.name, cir.description, cir.join_policy,
               (SELECT count(*)::int FROM space_memberships active
                WHERE active.space_id=s.id AND active.state='active') AS member_count,
-              COALESCE((
-                SELECT r.status FROM space_join_requests r
-                WHERE r.space_id=s.id AND r.requester_id=$1 AND r.status='pending'
-                ORDER BY r.created_at DESC LIMIT 1
-              ), 'none') AS request_status
+              COALESCE(pending_request.status, 'none') AS request_status,
+              pending_request.id AS request_id
        FROM spaces s
        JOIN circle_details cir ON cir.space_id=s.id
+       LEFT JOIN LATERAL (
+         SELECT r.id, r.status
+         FROM space_join_requests r
+         WHERE r.space_id=s.id AND r.requester_id=$1 AND r.status='pending'
+         ORDER BY r.created_at DESC LIMIT 1
+       ) pending_request ON TRUE
        WHERE s.type='CIRCLE' AND s.status='active'
          AND s.visibility='public' AND cir.join_policy='approval'
          AND ($2='' OR s.name ILIKE '%' || $2 || '%' OR COALESCE(cir.description,'') ILIKE '%' || $2 || '%')
