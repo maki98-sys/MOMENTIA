@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../api/client';
+import { ProtectedFeedMedia } from './protected-feed-media';
 import {
   getCachedSyncSection,
   hasCachedSyncSection,
@@ -343,9 +344,7 @@ export function CachedSocialFeed() {
             <View style={styles.postActions}><Pressable disabled={offline || busyPost === post.id} onPress={() => void toggleReaction(post)} style={styles.actionButton}><Text style={[styles.actionText, reacted[post.id] && styles.actionActive]}>{reacted[post.id] ? '♥ Me gusta' : '♡ Me gusta'} · {reactionCounts[post.id] ?? post.reaction_count ?? 0}</Text></Pressable><Pressable onPress={() => void toggleComments(post)} style={styles.actionButton}><Text style={styles.actionText}>Comentar · {commentCounts[post.id] ?? post.comment_count ?? 0}</Text></Pressable></View>
             {expandedComments[post.id] ? <View style={styles.commentPanel}>{(comments[post.id] ?? []).map(comment => <View key={comment.id} style={styles.commentRow}><Text style={styles.commentAuthor}>{comment.display_name || 'Miembro'}</Text>{editingCommentId === comment.id ? <><TextInput value={commentEditDraft} onChangeText={setCommentEditDraft} maxLength={3000} multiline style={styles.commentInput} editable={busyCommentId !== comment.id}/><View style={styles.commentManage}><Pressable onPress={() => { setEditingCommentId(null); setCommentEditDraft(''); }}><Text style={styles.commentManageText}>Cancelar</Text></Pressable><Pressable disabled={busyCommentId === comment.id || !commentEditDraft.trim()} onPress={() => void saveCommentEdit(comment)}><Text style={styles.commentManageText}>{busyCommentId === comment.id ? 'Guardando…' : 'Guardar'}</Text></Pressable></View></> : <><Text style={styles.commentBody}>{comment.body}</Text>{comment.author_id === currentUserId ? <View style={styles.commentManage}><Pressable onPress={() => { setEditingCommentId(comment.id); setCommentEditDraft(comment.body); }}><Text style={styles.commentManageText}>Editar</Text></Pressable><Pressable disabled={busyCommentId === comment.id} onPress={() => deleteComment(comment)}><Text style={styles.commentManageText}>{busyCommentId === comment.id ? 'Eliminando…' : 'Eliminar'}</Text></Pressable></View> : null}</>}</View>)}<TextInput value={commentDrafts[post.id] ?? ''} onChangeText={value => setCommentDrafts(previous => ({ ...previous, [post.id]: value }))} placeholder="Escribe un comentario…" placeholderTextColor="#8290A5" multiline maxLength={3000} style={styles.commentInput} editable={!offline && busyPost !== post.id}/><Pressable disabled={offline || busyPost === post.id || !(commentDrafts[post.id] ?? '').trim()} onPress={() => void sendComment(post)} style={styles.sendComment}><Text style={styles.sendCommentText}>{busyPost === post.id ? 'Enviando…' : 'Enviar comentario'}</Text></Pressable></View> : null}
             {post.media_asset_id ? (
-              <View style={styles.mediaPlaceholder}>
-                <Text style={styles.mediaText}>Recuerdo multimedia · contenido protegido</Text>
-              </View>
+              <ProtectedFeedMedia assetId={post.media_asset_id} />
             ) : null}
           </View>
         );
