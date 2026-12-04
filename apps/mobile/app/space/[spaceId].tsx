@@ -57,6 +57,8 @@ export default function SpaceAlbumsScreen() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<Album | null>(null);
   const [items, setItems] = useState<AlbumItem[]>([]);
+  const [nextCursor, setNextCursor] = useState<Page['nextCursor']>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [addingAssetId, setAddingAssetId] = useState<string | null>(null);
@@ -90,9 +92,27 @@ export default function SpaceAlbumsScreen() {
       `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
     );
     setItems(result.items ?? []);
+    setNextCursor(result.nextCursor ?? null);
     setSelected(album);
     await loadApprovedMedia();
   }, [spaceId, loadApprovedMedia]);
+
+  const loadMoreItems = async () => {
+    if (!selected || !nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const query = new URLSearchParams({ limit: '50', cursor: nextCursor.createdAt, cursorId: nextCursor.id });
+      const result = await apiRequest<Page>(
+        `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}/items?${query.toString()}`,
+      );
+      setItems(current => [...current, ...(result.items ?? []).filter(item => !current.some(existing => existing.id === item.id))]);
+      setNextCursor(result.nextCursor ?? null);
+    } catch (reason) {
+      Alert.alert('No se pudieron cargar más fotos', reason instanceof Error ? reason.message : 'Inténtalo de nuevo.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   const addToAlbum = async (assetId: string) => {
     if (!selected || addingAssetId) return;
@@ -229,6 +249,9 @@ export default function SpaceAlbumsScreen() {
             <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
           </View>
         ))}
+        {nextCursor ? <Pressable disabled={loadingMore} onPress={() => void loadMoreItems()} style={[styles.createToggle, loadingMore && styles.disabled]}>
+          {loadingMore ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.createToggleText}>Cargar más fotografías</Text>}
+        </Pressable> : null}
         {role !== 'guest' ? <View style={styles.pickerSection}>
           <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
           <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
