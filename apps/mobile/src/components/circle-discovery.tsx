@@ -10,6 +10,7 @@ type DiscoverableCircle = {
   join_policy: 'approval';
   member_count: number;
   request_status: 'none' | 'pending';
+  request_id: string | null;
 };
 
 export function CircleDiscovery() {
@@ -55,6 +56,26 @@ export function CircleDiscovery() {
     }
   };
 
+  const cancelRequest = async (circleId: string, requestId: string) => {
+    if (busyId) return;
+    setBusyId(circleId);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/spaces/${encodeURIComponent(circleId)}/join-requests/${encodeURIComponent(requestId)}`, { method: 'DELETE' });
+      setItems(current => current.map(item => item.id === circleId
+        ? { ...item, request_status: 'none', request_id: null }
+        : item));
+      setNotice('Solicitud cancelada.');
+      await pullServerChanges();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo cancelar la solicitud.');
+      await load(appliedQuery);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Descubrir círculos públicos</Text>
@@ -87,7 +108,14 @@ export function CircleDiscovery() {
             <Text style={styles.meta}>{item.member_count} {item.member_count === 1 ? 'miembro' : 'miembros'} · Acceso con aprobación</Text>
           </View>
           {item.request_status === 'pending' ? (
-            <View style={styles.pending}><Text style={styles.pendingText}>Pendiente</Text></View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={busyId !== null || !item.request_id}
+              onPress={() => item.request_id && void cancelRequest(item.id, item.request_id)}
+              style={[styles.cancel, busyId === item.id && styles.disabled]}
+            >
+              <Text style={styles.cancelText}>{busyId === item.id ? 'Procesando…' : 'Cancelar solicitud'}</Text>
+            </Pressable>
           ) : (
             <Pressable accessibilityRole="button" disabled={busyId !== null} onPress={() => void requestAccess(item.id)} style={[styles.join, busyId === item.id && styles.disabled]}>
               <Text style={styles.joinText}>{busyId === item.id ? 'Enviando…' : 'Solicitar acceso'}</Text>
@@ -118,7 +146,7 @@ const styles = StyleSheet.create({
   meta: { color: '#98A5BA', fontSize: 10, marginTop: 5 },
   join: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#D6E4FF' },
   joinText: { color: '#10131A', fontSize: 10, fontWeight: '800' },
-  pending: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#30394A' },
-  pendingText: { color: '#F0C987', fontSize: 10, fontWeight: '800' },
+  cancel: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, backgroundColor: '#30394A' },
+  cancelText: { color: '#F0C987', fontSize: 10, fontWeight: '800' },
   disabled: { opacity: 0.55 },
 });
