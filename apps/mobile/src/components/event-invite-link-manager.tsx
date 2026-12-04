@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { apiRequest } from '../api/client';
 
@@ -53,6 +53,17 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
     } finally {
       setCreating(false);
     }
+  };
+
+  const confirmRevoke = (link: InviteLink) => {
+    Alert.alert(
+      'Revocar enlace',
+      'Las personas que aún no lo hayan usado ya no podrán unirse con este enlace. Esta acción no se puede deshacer.',
+      [
+        { text: 'Conservar enlace', style: 'cancel' },
+        { text: 'Revocar', style: 'destructive', onPress: () => void revoke(link.id) },
+      ],
+    );
   };
 
   const revoke = async (id: string) => {
@@ -111,7 +122,7 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
             <Text style={styles.linkRole}>{link.role === 'guest' ? 'Invitado' : 'Miembro'}</Text>
             <Text style={styles.meta}>{link.uses}/{link.max_uses} usos · vence {new Date(link.expires_at).toLocaleDateString()}</Text>
           </View>
-          <Pressable accessibilityRole="button" disabled={revokingId === link.id} onPress={() => void revoke(link.id)} style={[styles.revoke, revokingId === link.id && styles.disabled]}>
+          <Pressable accessibilityRole="button" disabled={revokingId === link.id} onPress={() => confirmRevoke(link)} style={[styles.revoke, revokingId === link.id && styles.disabled]}>
             <Text style={styles.revokeText}>{revokingId === link.id ? '…' : 'Revocar'}</Text>
           </Pressable>
         </View>
