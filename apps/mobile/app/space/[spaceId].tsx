@@ -368,7 +368,7 @@ export default function SpaceAlbumsScreen() {
               </View>
             </> : <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>}
             <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
-            {role !== 'guest' ? <View style={styles.itemActions}>
+            {canManage ? <View style={styles.itemActions}>
               <Pressable disabled={savingItem || !!removingItemId} onPress={() => beginEditItem(item)} style={styles.chip}><Text style={styles.chipText}>Editar texto</Text></Pressable>
               <Pressable disabled={!!removingItemId || savingItem} onPress={() => removeItem(item)} style={[styles.chip, (removingItemId === item.id) && styles.disabled]}><Text style={styles.chipText}>{removingItemId === item.id ? 'Retirando…' : 'Quitar del álbum'}</Text></Pressable>
             </View> : null}
