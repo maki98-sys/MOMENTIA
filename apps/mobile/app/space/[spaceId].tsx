@@ -32,6 +32,21 @@ type AlbumItem = {
 type Page = { items: AlbumItem[]; nextCursor: { createdAt: string; id: string } | null };
 type UploadedMedia = { media_asset_id: string; asset_status: string; size_bytes: number; created_at: string };
 
+function AlbumPhoto({ assetId, token }: { assetId: string; token: string }) {
+  const [useOriginal, setUseOriginal] = useState(false);
+  const path = useOriginal
+    ? `/media/assets/${encodeURIComponent(assetId)}/content`
+    : `/media/assets/${encodeURIComponent(assetId)}/variants/display/content`;
+  return (
+    <Image
+      source={{ uri: `${env.apiUrl}${path}`, headers: { Authorization: `Bearer ${token}` } }}
+      style={styles.albumPhoto}
+      resizeMode="cover"
+      onError={() => { if (!useOriginal) setUseOriginal(true); }}
+    />
+  );
+}
+
 export default function SpaceAlbumsScreen() {
   const params = useLocalSearchParams<{ spaceId: string; name?: string; type?: string; role?: string }>();
   const router = useRouter();
@@ -209,7 +224,7 @@ export default function SpaceAlbumsScreen() {
         </View>
         {items.map(item => (
           <View key={item.id} style={styles.itemCard}>
-            {accessToken ? <Image source={{ uri: `${env.apiUrl}/media/assets/${encodeURIComponent(item.media_asset_id)}/content`, headers: { Authorization: `Bearer ${accessToken}` } }} style={styles.albumPhoto} resizeMode="cover" /> : null}
+            {accessToken ? <AlbumPhoto assetId={item.media_asset_id} token={accessToken} /> : null}
             <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>
             <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
           </View>
