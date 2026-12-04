@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { apiRequest } from '../api/client';
 import {
   getCachedSyncSection,
   hasCachedSyncSection,
@@ -18,6 +19,18 @@ type FeedPost = {
   published_at: string;
 };
 
+type PublicProfile = {
+  id: string;
+  displayName: string;
+  bio: string | null;
+  avatarMediaId: string | null;
+};
+
+type OwnProfile = {
+  user_id: string;
+  display_name: string | null;
+};
+
 const audienceLabel: Record<FeedPost['audience'], string> = {
   public: 'Público',
   followers: 'Seguidores',
@@ -31,15 +44,28 @@ function formatDate(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+function initials(name: string): string {
+  return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase() || 'M';
+}
+
 export function CachedSocialFeed() {
   const [posts, setPosts] = useState<FeedPost[]>([]);
+  const [profiles, setProfiles] = useState<Record<string, PublicProfile>>({});
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [ownDisplayName, setOwnDisplayName] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
 
   const loadCache = useCallback(async () => {
-    const rows = await getCachedSyncSection<FeedPost>('posts');
+    const [rows, ownProfile] = await Promise.all([
+      getCachedSyncSection<FeedPost>('posts'),
+      getCachedSyncSection<OwnProfile>('profile'),
+    ]);
     setPosts(rows.filter(post => post.status === 'published'));
+    const own = ownProfile[0];
+    setCurrentUserId(own?.user_id ?? null);
+    setOwnDisplayName(own?.display_name ?? null);
   }, []);
 
   const refresh = useCallback(async () => {
@@ -48,14 +74,12 @@ export function CachedSocialFeed() {
       if (await hasCachedSyncSection('posts')) {
         await pullServerChanges();
       } else {
-        // Bootstrap even when a new account has no change-log entries yet.
         await refreshAuthorizedSnapshot();
       }
       await loadCache();
       setOffline(false);
     } catch {
       setOffline(true);
-      // Preserve the last server-authorized snapshot for offline reading.
     } finally {
       setRefreshing(false);
       setLoading(false);
@@ -66,8 +90,16 @@ export function CachedSocialFeed() {
     let active = true;
     const initialize = async () => {
       try {
-        const rows = await getCachedSyncSection<FeedPost>('posts');
-        if (active) setPosts(rows.filter(post => post.status === 'published'));
+        const [rows, ownProfile] = await Promise.all([
+          getCachedSyncSection<FeedPost>('posts'),
+          getCachedSyncSection<OwnProfile>('profile'),
+        ]);
+        if (active) {
+          setPosts(rows.filter(post => post.status === 'published'));
+          const own = ownProfile[0];
+          setCurrentUserId(own?.user_id ?? null);
+          setOwnDisplayName(own?.display_name ?? null);
+        }
       } catch {
         if (active) setOffline(true);
       } finally {
@@ -78,6 +110,36 @@ export function CachedSocialFeed() {
     void initialize();
     return () => { active = false; };
   }, [refresh]);
+
+  useEffect(() => {
+    let active = true;
+    const authorIds = [...new Set(posts.slice(0, 20).map(post => post.author_id))]
+      .filter(id => id && id !== currentUserId)
+      .slice(0, 15);
+    if (!authorIds.length || offline) return () => { active = false; };
+
+    void Promise.all(authorIds.map(async id => {
+      try {
+        return await apiRequest<PublicProfile>(`/users/${encodeURIComponent(id)}/profile`);
+      } catch {
+        // Profile privacy and block rules are enforced by the API. A hidden
+        // profile intentionally falls back to a neutral label in the feed.
+        return null;
+      }
+    })).then(results => {
+      if (!active) return;
+      setProfiles(previous => {
+        const next = { ...previous };
+        for (const profile of results) {
+          if (profile?.id && profile.displayName) next[profile.id] = profile;
+        }
+        return next;
+      });
+    });
+    return () => { active = false; };
+  }, [posts, currentUserId, offline]);
+
+  const visiblePosts = posts.slice(0, 20);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -109,21 +171,37 @@ export function CachedSocialFeed() {
           </Text>
         </View>
       ) : null}
-      {posts.map(post => (
-        <View key={post.id} style={styles.postCard}>
-          <View style={styles.postHeader}>
-            <Text style={styles.author}>Publicación</Text>
-            <Text style={styles.audience}>{audienceLabel[post.audience] ?? 'Compartido'}</Text>
-          </View>
-          <Text style={styles.date}>{formatDate(post.published_at || post.created_at)}</Text>
-          {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
-          {post.media_asset_id ? (
-            <View style={styles.mediaPlaceholder}>
-              <Text style={styles.mediaText}>Recuerdo multimedia · disponible en la biblioteca</Text>
+      {visiblePosts.map(post => {
+        const isOwn = post.author_id === currentUserId;
+        const authorName = isOwn
+          ? ownDisplayName || 'Tú'
+          : profiles[post.author_id]?.displayName || 'Mi comunidad';
+        return (
+          <View key={post.id} style={styles.postCard}>
+            <View style={styles.postHeader}>
+              <View style={styles.authorGroup}>
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>{initials(authorName)}</Text>
+                </View>
+                <View style={styles.authorDetails}>
+                  <Text style={styles.author}>{authorName}</Text>
+                  <Text style={styles.date}>{formatDate(post.published_at || post.created_at)}</Text>
+                </View>
+              </View>
+              <Text style={styles.audience}>{audienceLabel[post.audience] ?? 'Compartido'}</Text>
             </View>
-          ) : null}
-        </View>
-      ))}
+            {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
+            {post.media_asset_id ? (
+              <View style={styles.mediaPlaceholder}>
+                <Text style={styles.mediaText}>Recuerdo multimedia · contenido protegido</Text>
+              </View>
+            ) : null}
+          </View>
+        );
+      })}
+      {posts.length > visiblePosts.length ? (
+        <Text style={styles.moreHint}>Mostrando las 20 publicaciones más recientes.</Text>
+      ) : null}
     </ScrollView>
   );
 }
@@ -146,10 +224,15 @@ const styles = StyleSheet.create({
   emptyDescription: { color: '#AAB4C5', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 8 },
   postCard: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 12 },
   postHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  author: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
+  authorGroup: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#30394A', alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#E8EDF5', fontSize: 12, fontWeight: '800' },
+  authorDetails: { flex: 1 },
+  author: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  date: { color: '#98A5BA', fontSize: 10, marginTop: 3 },
   audience: { color: '#98A5BA', fontSize: 10, fontWeight: '700' },
-  date: { color: '#98A5BA', fontSize: 11, marginTop: 7 },
-  body: { color: '#E8EDF5', fontSize: 14, lineHeight: 21, marginTop: 12 },
+  body: { color: '#E8EDF5', fontSize: 14, lineHeight: 21, marginTop: 13 },
   mediaPlaceholder: { backgroundColor: '#252E3D', borderRadius: 10, padding: 13, marginTop: 12 },
   mediaText: { color: '#B8C5D8', fontSize: 12 },
+  moreHint: { color: '#98A5BA', fontSize: 11, textAlign: 'center', marginTop: 18 },
 });
