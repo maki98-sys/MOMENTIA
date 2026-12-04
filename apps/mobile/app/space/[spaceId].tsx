@@ -71,6 +71,10 @@ export default function SpaceAlbumsScreen() {
   const [editVisibility, setEditVisibility] = useState<'members' | 'admins'>('members');
   const [editSortMode, setEditSortMode] = useState<'captured_at' | 'uploaded_at' | 'added_at'>('captured_at');
   const [updatingAlbum, setUpdatingAlbum] = useState(false);
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const [editCaption, setEditCaption] = useState('');
+  const [savingItem, setSavingItem] = useState(false);
+  const [removingItemId, setRemovingItemId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<'members' | 'admins'>('members');
@@ -185,6 +189,51 @@ export default function SpaceAlbumsScreen() {
     } finally {
       setUpdatingAlbum(false);
     }
+  };
+
+  const beginEditItem = (item: AlbumItem) => {
+    setEditingItemId(item.id);
+    setEditCaption(item.caption ?? '');
+  };
+
+  const saveItemCaption = async (item: AlbumItem) => {
+    if (!selected || savingItem || editCaption.length > 500) return;
+    setSavingItem(true);
+    try {
+      const updated = await apiRequest<AlbumItem>(`/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}/items/${encodeURIComponent(item.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ caption: editCaption.trim() || null }),
+      });
+      setItems(current => current.map(entry => entry.id === item.id ? { ...entry, ...updated } : entry));
+      setEditingItemId(null);
+      Alert.alert('Descripción actualizada', 'El texto de la fotografía se guardó.');
+    } catch (reason) {
+      Alert.alert('No se pudo guardar', reason instanceof Error ? reason.message : 'Verifica tus permisos e inténtalo de nuevo.');
+    } finally {
+      setSavingItem(false);
+    }
+  };
+
+  const removeItem = (item: AlbumItem) => {
+    if (!selected || removingItemId) return;
+    Alert.alert('Quitar fotografía del álbum', 'Se quitará de este álbum, pero el archivo original no se eliminará de tu biblioteca.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Quitar', style: 'destructive', onPress: () => {
+        void (async () => {
+          setRemovingItemId(item.id);
+          try {
+            await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}/items/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+            setItems(current => current.filter(entry => entry.id !== item.id));
+            await loadAlbums();
+            Alert.alert('Fotografía retirada', 'El archivo original permanece intacto.');
+          } catch (reason) {
+            Alert.alert('No se pudo retirar', reason instanceof Error ? reason.message : 'Verifica tus permisos e inténtalo de nuevo.');
+          } finally {
+            setRemovingItemId(null);
+          }
+        })();
+      }},
+    ]);
   };
 
   const createAlbum = async () => {
@@ -310,8 +359,19 @@ export default function SpaceAlbumsScreen() {
         {items.map(item => (
           <View key={item.id} style={styles.itemCard}>
             {accessToken ? <AlbumPhoto assetId={item.media_asset_id} token={accessToken} /> : null}
-            <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>
+            {editingItemId === item.id ? <>
+              <Text style={styles.label}>DESCRIPCIÓN DE LA FOTO</Text>
+              <TextInput value={editCaption} onChangeText={setEditCaption} maxLength={500} multiline editable={!savingItem} placeholder="Añade un texto..." placeholderTextColor={colors.textSubtle} style={[styles.input, styles.textArea]} />
+              <View style={styles.itemActions}>
+                <Pressable disabled={savingItem} onPress={() => setEditingItemId(null)} style={styles.chip}><Text style={styles.chipText}>Cancelar</Text></Pressable>
+                <Pressable disabled={savingItem} onPress={() => void saveItemCaption(item)} style={[styles.addButton, savingItem && styles.disabled]}>{savingItem ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.addButtonText}>Guardar</Text>}</Pressable>
+              </View>
+            </> : <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>}
             <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
+            {role !== 'guest' ? <View style={styles.itemActions}>
+              <Pressable disabled={savingItem || !!removingItemId} onPress={() => beginEditItem(item)} style={styles.chip}><Text style={styles.chipText}>Editar texto</Text></Pressable>
+              <Pressable disabled={!!removingItemId || savingItem} onPress={() => removeItem(item)} style={[styles.chip, (removingItemId === item.id) && styles.disabled]}><Text style={styles.chipText}>{removingItemId === item.id ? 'Retirando…' : 'Quitar del álbum'}</Text></Pressable>
+            </View> : null}
           </View>
         ))}
         {nextCursor ? <Pressable disabled={loadingMore} onPress={() => void loadMoreItems()} style={[styles.createToggle, loadingMore && styles.disabled]}>
@@ -387,6 +447,7 @@ const styles = StyleSheet.create({
   addButton: { backgroundColor: colors.accent, paddingHorizontal: 15, paddingVertical: 10, borderRadius: radius.md, minWidth: 78, alignItems: 'center' },
   addButtonText: { color: colors.accentText, fontSize: 11, fontWeight: '800' },
   itemName: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  itemActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 12 },
   assetId: { color: colors.textSubtle, fontSize: 9, marginTop: 6 },
   note: { color: colors.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 18 },
 });
