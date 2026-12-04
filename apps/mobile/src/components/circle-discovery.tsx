@@ -76,7 +76,7 @@ export function CircleDiscovery() {
         </Pressable>
       </View>
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      {!!notice ? <Text accessibilityRole="status" style={styles.notice}>{notice}</Text> : null}
+      {!!notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {loading ? <ActivityIndicator color="#D6E4FF" style={styles.loader} /> : null}
       {!loading && items.length === 0 ? <Text style={styles.empty}>No encontramos círculos públicos con solicitudes habilitadas.</Text> : null}
       {items.map(item => (
