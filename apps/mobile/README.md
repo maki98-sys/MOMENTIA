@@ -6,25 +6,33 @@ Aplicación nativa Android/iOS basada en Expo, React Native y TypeScript.
 
 1. Instalar Node.js 22 o superior y las herramientas Android/iOS correspondientes.
 2. Desde esta carpeta ejecutar `npm install`.
-3. Definir `EXPO_PUBLIC_API_URL` apuntando a la API (por ejemplo `http://10.0.2.2:3000/api/v1` para Android Emulator).
-4. Para push, configurar `EXPO_PUBLIC_EAS_PROJECT_ID` con el UUID real del proyecto EAS; no usar un valor ficticio.
-5. Ejecutar `npm run start`; para cámara, SQLite, SecureStore y notificaciones push se recomienda un Development Build.
+3. Copiar `.env.example` a `.env` y definir `EXPO_PUBLIC_API_URL`.
+4. Configurar `EXPO_PUBLIC_FIREBASE_API_KEY` con la Web API key del proyecto Firebase de MOMENTIA.
+5. Para push, configurar `EXPO_PUBLIC_EAS_PROJECT_ID` con el UUID real del proyecto EAS; no usar un valor ficticio.
+6. Ejecutar `npm run start`; para cámara, SQLite, SecureStore y notificaciones push se recomienda un Development Build.
+
+## Autenticación móvil
+
+- Firebase Authentication utiliza Identity Toolkit REST para registro, inicio de sesión y recuperación de contraseña.
+- El registro solicita verificación del correo. El backend solo provisiona cuentas con correo verificado.
+- Tras iniciar sesión, la app registra el dispositivo mediante el token Firebase y solicita una sesión propia de MOMENTIA.
+- Los tokens de acceso y renovación de MOMENTIA se guardan con Expo SecureStore.
+- El cliente API renueva la sesión una sola vez ante un 401 y reintenta la solicitud original.
+- Cerrar sesión revoca la sesión actual en el backend antes de borrar los tokens locales.
+
+La API debe tener `FIREBASE_PROJECT_ID` configurado con el mismo proyecto Firebase. No se deben guardar contraseñas, claves privadas ni credenciales administrativas en la app móvil.
 
 ## Base inicial implementada
 
 - Navegación Expo Router.
-- Cliente HTTP con Bearer token opcional y errores tipados.
-- Almacenamiento seguro de token y clave estable del dispositivo mediante Expo SecureStore.
-- Adaptador de registro push Expo para Android/iOS: permisos bajo consentimiento, canal Android, token Expo cifrado en API, sincronización de rotación, heartbeat y revocación del dispositivo.
-- Transporte Socket.IO de Social Audio con autenticación Bearer, reconexión automática, reingreso a sesión, heartbeat de presencia y eventos de snapshot/cola/participantes/reproducción; no implementa reproducción musical ni proveedor de catálogo.
-- La función `registerPushDevice()` debe invocarse después de autenticar al usuario y cuando este active las notificaciones; `subscribeToPushTokenRotation()` debe mantenerse mientras la sesión esté activa. Antes de cerrar sesión, ejecutar `revokePushDevice()` mientras el Bearer token siga disponible.
+- Tokens compartidos de diseño y navegación.
+- Pantallas de acceso, registro y recuperación de contraseña.
+- Cliente HTTP con Bearer token y errores tipados.
+- Almacenamiento seguro de tokens y clave estable del dispositivo.
 - SQLite local con tablas iniciales para operaciones pendientes y entidades cacheadas.
 - Pantalla de arranque con comprobación de API y base local.
+- Registro push Expo como módulo reutilizable; su activación requiere consentimiento y configuración EAS.
 
-## Autenticación
+## Pendiente
 
-Firebase Authentication fue seleccionado como proveedor principal. La verificación de tokens Firebase ya puede configurarse en la API mediante `FIREBASE_PROJECT_ID`, pero el cliente móvil aún no incorpora el SDK ni la pantalla de inicio de sesión. Para habilitar el flujo real será necesario crear el proyecto Firebase y registrar las aplicaciones Android/iOS; no se deben inventar ni subir credenciales de producción.
-
-## Aún pendiente
-
-Autenticación UI/Firebase completa y conexión del adaptador push al flujo real de inicio/cierre de sesión, navegación por experiencias, cámara y flujo de carga, cola de sincronización/reintentos, conflictos, presentación de notificaciones, audio nativo, pruebas móviles y builds firmadas. El registro push queda implementado como módulo reutilizable, pero no se activa automáticamente hasta que exista el flujo de autenticación UI. La tabla local no implica que la sincronización offline esté implementada todavía.
+Validación del proyecto Firebase real y sus dominios/APIs, enlace de cuentas existentes, pruebas físicas Android/iOS, cierre de sesión desde ajustes, navegación protegida en todas las rutas, feed/eventos conectados a datos reales, cámara/carga multimedia y sincronización offline completa. La presencia de una pantalla no implica que el flujo esté validado en dispositivos reales.

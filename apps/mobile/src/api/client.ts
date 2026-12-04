@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { tokenStore } from '../auth/token-store';
+import { refreshMomentiaSession } from '../auth/session-refresh';
 
 export class ApiError extends Error {
   constructor(
@@ -17,14 +18,9 @@ type RequestOptions = Omit<RequestInit, 'headers'> & {
   authenticated?: boolean;
 };
 
-export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  if (!path.startsWith('/') || path.startsWith('//')) {
-    throw new Error('API paths must be absolute paths inside the API origin.');
-  }
-
-  const { authenticated = true, headers = {}, ...request } = options;
-  const token = authenticated ? await tokenStore.get() : null;
-  const response = await fetch(`${env.apiUrl}${path}`, {
+async function send<T>(path: string, options: RequestOptions, token: string | null): Promise<Response> {
+  const { headers = {}, ...request } = options;
+  return fetch(`${env.apiUrl}${path}`, {
     ...request,
     headers: {
       Accept: 'application/json',
@@ -33,6 +29,21 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       ...headers,
     },
   });
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    throw new Error('API paths must be absolute paths inside the API origin.');
+  }
+
+  const { authenticated = true } = options;
+  let token = authenticated ? await tokenStore.get() : null;
+  let response = await send(path, options, token);
+
+  if (response.status === 401 && authenticated) {
+    token = await refreshMomentiaSession();
+    if (token) response = await send(path, options, token);
+  }
 
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { message?: string; code?: string } | null;
