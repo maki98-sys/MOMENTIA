@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { apiRequest } from '../../src/api/client';
+import { colors, radius, spacing, typography } from '../../src/theme/tokens';
+
+type Album = {
+  id: string;
+  space_id: string;
+  created_by: string;
+  name: string;
+  description: string | null;
+  visibility: 'members' | 'admins';
+  sort_mode: 'captured_at' | 'uploaded_at' | 'added_at';
+  item_count: number;
+  created_at: string;
+};
+type AlbumItem = {
+  id: string;
+  album_id: string;
+  media_asset_id: string;
+  caption: string | null;
+  occurred_at: string;
+  mime_type_detected: string;
+  width: number | null;
+  height: number | null;
+  size_bytes: number;
+  sort_at: string;
+};
+type Page = { items: AlbumItem[]; nextCursor: { createdAt: string; id: string } | null };
+
+export default function SpaceAlbumsScreen() {
+  const params = useLocalSearchParams<{ spaceId: string; name?: string; type?: string; role?: string }>();
+  const router = useRouter();
+  const spaceId = String(params.spaceId ?? '');
+  const spaceName = String(params.name ?? 'Espacio compartido');
+  const role = String(params.role ?? '');
+  const canManage = ['owner', 'admin', 'moderator'].includes(role);
+  const [albums, setAlbums] = useState<Album[]>([]);
+  const [selected, setSelected] = useState<Album | null>(null);
+  const [items, setItems] = useState<AlbumItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [visibility, setVisibility] = useState<'members' | 'admins'>('members');
+  const [sortMode, setSortMode] = useState<'captured_at' | 'uploaded_at' | 'added_at'>('captured_at');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadAlbums = useCallback(async () => {
+    if (!spaceId) return;
+    const result = await apiRequest<Album[]>(`/spaces/${encodeURIComponent(spaceId)}/albums`);
+    setAlbums(result);
+  }, [spaceId]);
+
+  const loadItems = useCallback(async (album: Album) => {
+    const result = await apiRequest<Page>(
+      `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
+    );
+    setItems(result.items ?? []);
+    setSelected(album);
+  }, [spaceId]);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadAlbums();
+      if (selected) await loadItems(selected);
+      setError('');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los álbumes.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [loadAlbums, loadItems, selected]);
+
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  const createAlbum = async () => {
+    const cleanName = name.trim();
+    if (!cleanName || cleanName.length > 120 || description.length > 500) {
+      Alert.alert('Revisa los datos', 'El nombre es obligatorio (máximo 120 caracteres) y la descripción admite hasta 500.');
+      return;
+    }
+    if (saving) return;
+    setSaving(true);
+    try {
+      await apiRequest<Album>(`/spaces/${encodeURIComponent(spaceId)}/albums`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: cleanName,
+          description: description.trim() || null,
+          visibility,
+          sortMode,
+        }),
+      });
+      setName('');
+      setDescription('');
+      setShowCreate(false);
+      await loadAlbums();
+      Alert.alert('Álbum creado', 'El álbum ya está disponible para los miembros autorizados del espacio.');
+    } catch (reason) {
+      Alert.alert('No se pudo crear el álbum', reason instanceof Error ? reason.message : 'Verifica tus permisos e inténtalo de nuevo.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView style={styles.safe} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Pressable onPress={() => { if (selected) { setSelected(null); setItems([]); } else router.back(); }} style={styles.back}>
+        <Text style={styles.backText}>‹  {selected ? 'Álbumes' : 'Volver'}</Text>
+      </Pressable>
+      <Text style={styles.eyebrow}>MOMENTIA / {String(params.type ?? 'ESPACIO')}</Text>
+      <Text style={styles.title}>{selected ? selected.name : spaceName}</Text>
+      <Text style={styles.subtitle}>{selected ? 'Contenido autorizado de este álbum compartido.' : 'Álbumes colaborativos del espacio. Solo los miembros activos pueden acceder.'}</Text>
+
+      {loading ? <ActivityIndicator color={colors.accent} style={styles.loader} /> : null}
+      {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+
+      {!selected ? <>
+        <View style={styles.toolbar}>
+          <Text style={styles.count}>{albums.length} {albums.length === 1 ? 'álbum' : 'álbumes'}</Text>
+          <Pressable onPress={() => void refresh()} style={styles.refresh}><Text style={styles.refreshText}>{refreshing ? 'Actualizando…' : 'Actualizar'}</Text></Pressable>
+        </View>
+        {albums.map(album => (
+          <Pressable key={album.id} onPress={() => void loadItems(album)} style={styles.albumCard}>
+            <View style={styles.albumHeader}>
+              <Text style={styles.albumName}>{album.name}</Text>
+              <Text style={styles.itemCount}>{album.item_count} fotos</Text>
+            </View>
+            {!!album.description ? <Text style={styles.description}>{album.description}</Text> : null}
+            <Text style={styles.meta}>{album.visibility === 'admins' ? 'Solo administradores' : 'Todos los miembros'} · Orden: {album.sort_mode === 'captured_at' ? 'captura' : album.sort_mode === 'uploaded_at' ? 'subida' : 'añadido'}</Text>
+            <Text style={styles.openText}>Abrir álbum  ›</Text>
+          </Pressable>
+        ))}
+        {!loading && albums.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Aún no hay álbumes</Text><Text style={styles.description}>Crea el primer álbum para organizar los recuerdos del grupo.</Text></View> : null}
+
+        {canManage ? (
+          <Pressable onPress={() => setShowCreate(value => !value)} style={styles.createToggle}>
+            <Text style={styles.createToggleText}>{showCreate ? 'Cancelar' : '＋ Crear álbum'}</Text>
+          </Pressable>
+        ) : null}
+
+        {showCreate ? <View style={styles.form}>
+          <Text style={styles.formTitle}>Nuevo álbum</Text>
+          <Text style={styles.label}>NOMBRE</Text>
+          <TextInput value={name} onChangeText={setName} maxLength={120} editable={!saving} placeholder="Ej. Los mejores momentos" placeholderTextColor={colors.textSubtle} style={styles.input} />
+          <Text style={[styles.label, styles.fieldGap]}>DESCRIPCIÓN (OPCIONAL)</Text>
+          <TextInput value={description} onChangeText={setDescription} maxLength={500} multiline editable={!saving} placeholder="Describe qué recuerdos van aquí..." placeholderTextColor={colors.textSubtle} style={[styles.input, styles.textArea]} />
+          <Text style={[styles.label, styles.fieldGap]}>QUIÉN PUEDE VERLO</Text>
+          <View style={styles.chips}>
+            <Pressable onPress={() => setVisibility('members')} style={[styles.chip, visibility === 'members' && styles.chipSelected]}><Text style={styles.chipText}>Miembros</Text></Pressable>
+            <Pressable onPress={() => setVisibility('admins')} style={[styles.chip, visibility === 'admins' && styles.chipSelected]}><Text style={styles.chipText}>Administradores</Text></Pressable>
+          </View>
+          <Text style={[styles.label, styles.fieldGap]}>ORDEN DE LAS FOTOS</Text>
+          <View style={styles.chips}>
+            {(['captured_at', 'uploaded_at', 'added_at'] as const).map(value => (
+              <Pressable key={value} onPress={() => setSortMode(value)} style={[styles.chip, sortMode === value && styles.chipSelected]}>
+                <Text style={styles.chipText}>{value === 'captured_at' ? 'Captura' : value === 'uploaded_at' ? 'Subida' : 'Añadido'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable disabled={saving} onPress={() => void createAlbum()} style={[styles.submit, saving && styles.disabled]}>
+            {saving ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.submitText}>Guardar álbum</Text>}
+          </Pressable>
+        </View> : null}
+      </> : <>
+        <View style={styles.toolbar}>
+          <Text style={styles.count}>{items.length} elementos</Text>
+          <Pressable onPress={() => void loadItems(selected)} style={styles.refresh}><Text style={styles.refreshText}>Actualizar</Text></Pressable>
+        </View>
+        {items.map(item => (
+          <View key={item.id} style={styles.itemCard}>
+            <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>
+            <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
+            <Text style={styles.assetId}>Archivo: {item.media_asset_id}</Text>
+          </View>
+        ))}
+        {items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Este álbum está vacío</Text><Text style={styles.description}>Las fotografías aparecerán aquí cuando hayan terminado la revisión de seguridad y estén disponibles para compartir.</Text></View> : null}
+        <Text style={styles.note}>Las imágenes en cuarentena no se pueden añadir. El servidor solo acepta archivos aprobados y listos, y vuelve a comprobar tu membresía antes de mostrar el contenido.</Text>
+      </>}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.background },
+  content: { flexGrow: 1, padding: 22, paddingTop: 28, paddingBottom: 40 },
+  back: { paddingVertical: 8, marginBottom: 26 },
+  backText: { color: colors.accent, fontSize: 13, fontWeight: '700' },
+  eyebrow: { ...typography.eyebrow, color: colors.textMuted },
+  title: { ...typography.screenTitle, color: colors.text, marginTop: 10 },
+  subtitle: { ...typography.body, color: colors.textSecondary, marginTop: 8 },
+  loader: { marginTop: 28 },
+  error: { color: colors.danger, fontSize: 12, marginTop: 18 },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
+  count: { color: colors.textMuted, fontSize: 12, fontWeight: '700' },
+  refresh: { backgroundColor: colors.surfaceElevated, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 13 },
+  refreshText: { color: colors.text, fontSize: 11, fontWeight: '700' },
+  albumCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.lg, marginTop: 10 },
+  albumHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  albumName: { color: colors.text, fontSize: 16, fontWeight: '800', flex: 1 },
+  itemCount: { color: colors.accent, fontSize: 11, fontWeight: '800' },
+  description: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 8 },
+  meta: { color: colors.textMuted, fontSize: 10, marginTop: 9 },
+  openText: { color: colors.accent, fontSize: 11, fontWeight: '800', marginTop: 13 },
+  empty: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: 22, marginTop: 12 },
+  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
+  createToggle: { minHeight: 50, backgroundColor: colors.accent, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
+  createToggleText: { color: colors.accentText, fontSize: 13, fontWeight: '800' },
+  form: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.lg, marginTop: 14 },
+  formTitle: { color: colors.text, fontSize: 16, fontWeight: '800', marginBottom: 20 },
+  label: { color: colors.textMuted, fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
+  input: { minHeight: 50, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 13, color: colors.text, backgroundColor: colors.background, fontSize: 13 },
+  textArea: { minHeight: 90, paddingTop: 12 },
+  fieldGap: { marginTop: 18 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.pill, paddingHorizontal: 13, paddingVertical: 10, backgroundColor: colors.background },
+  chipSelected: { borderColor: colors.accent, backgroundColor: colors.surfaceElevated },
+  chipText: { color: colors.text, fontSize: 11, fontWeight: '700' },
+  submit: { minHeight: 50, backgroundColor: colors.accent, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginTop: 22 },
+  submitText: { color: colors.accentText, fontSize: 13, fontWeight: '800' },
+  disabled: { opacity: 0.65 },
+  itemCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, marginTop: 9 },
+  itemName: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  assetId: { color: colors.textSubtle, fontSize: 9, marginTop: 6 },
+  note: { color: colors.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 18 },
+});

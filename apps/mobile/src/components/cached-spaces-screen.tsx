@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 import { LanBundleReview } from './lan-bundle-review';
 import { LanImportedBundles } from './lan-imported-bundles';
@@ -46,6 +47,7 @@ function formatDate(value?: string | null): string | null {
 }
 
 export function CachedSpacesScreen(props: Props) {
+  const router = useRouter();
   const [spaces, setSpaces] = useState<SpaceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -122,6 +124,13 @@ export function CachedSpacesScreen(props: Props) {
               <Text style={styles.status}>{space.status === 'archived' ? 'Archivado' : 'Activo'}</Text>
             </View>
             <Text style={styles.metadata}>{visibilityLabel[space.visibility] ?? 'Privacidad configurada'} · {space.role}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/space/[spaceId]', params: { spaceId: space.id, name: space.name, type: space.type, role: space.role } })}
+              style={styles.albumsButton}
+            >
+              <Text style={styles.albumsButtonText}>Ver álbumes colaborativos  ›</Text>
+            </Pressable>
             {startsAt ? <Text style={styles.metadata}>Comienza: {startsAt}</Text> : null}
             {space.details?.description ? <Text style={styles.details}>{space.details.description}</Text> : null}
             {(space.type === 'EVENT' || space.type === 'CIRCLE') ? (
@@ -159,4 +168,6 @@ const styles = StyleSheet.create({
   status: { color: '#B8C5D8', fontSize: 10, fontWeight: '700' },
   metadata: { color: '#98A5BA', fontSize: 11, marginTop: 8, textTransform: 'capitalize' },
   details: { color: '#D2D9E5', fontSize: 13, lineHeight: 19, marginTop: 10 },
+  albumsButton: { alignSelf: 'flex-start', marginTop: 13, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#30394A' },
+  albumsButtonText: { color: '#D6E4FF', fontSize: 11, fontWeight: '800' },
 });
