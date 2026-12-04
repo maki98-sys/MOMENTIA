@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../../src/api/client';
-import { getCachedSyncSection } from '../../src/storage/sync-pull';
+import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../../src/storage/sync-pull';
 import { AudioRealtimeClient, type AudioConnectionState } from '../../src/audio/audio-realtime';
 
 type Space = { id: string; name: string; type: 'EVENT' | 'CIRCLE' | 'COUPLE'; status: string; role: string };
@@ -31,6 +31,7 @@ export default function AudioScreen() {
   const realtime = useRef<AudioRealtimeClient | null>(null);
 
   const loadSpaces = useCallback(async () => {
+    await refreshAuthorizedSnapshot();
     const [rows, account] = await Promise.all([
       getCachedSyncSection<Space>('spaces'),
       apiRequest<Account>('/me'),
@@ -111,7 +112,6 @@ export default function AudioScreen() {
         method: 'POST', body: JSON.stringify({ sourceProvider: provider }),
       });
       await refreshSession(selectedSpace);
-      setSession(created);
     });
   };
 
