@@ -5,6 +5,7 @@ import { apiRequest } from '../../src/api/client';
 import { env } from '../../src/config/env';
 import { tokenStore } from '../../src/auth/token-store';
 import { colors, radius, spacing, typography } from '../../src/theme/tokens';
+import { EventInviteLinkManager } from '../../src/components/event-invite-link-manager';
 
 type Album = {
   id: string;
@@ -274,6 +275,8 @@ export default function SpaceAlbumsScreen() {
       <Text style={styles.eyebrow}>MOMENTIA / {String(params.type ?? 'ESPACIO')}</Text>
       <Text style={styles.title}>{selected ? selected.name : spaceName}</Text>
       <Text style={styles.subtitle}>{selected ? 'Contenido autorizado de este álbum compartido.' : 'Álbumes colaborativos del espacio. Solo los miembros activos pueden acceder.'}</Text>
+
+      {!selected && String(params.type ?? '') === 'EVENT' && canManage ? <EventInviteLinkManager spaceId={spaceId} /> : null}
 
       {loading ? <ActivityIndicator color={colors.accent} style={styles.loader} /> : null}
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
