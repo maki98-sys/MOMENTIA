@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { colors, radius, spacing, typography } from '../theme/tokens';
+import { colors, radius, typography } from '../theme/tokens';
 
 type AuthScreenProps = {
   mode: 'sign-in' | 'sign-up' | 'reset';
@@ -125,7 +125,7 @@ export function AuthScreen({ mode, onSubmit }: AuthScreenProps) {
           )}
 
           {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-          {!!notice && <Text accessibilityRole="status" style={styles.notice}>{notice}</Text>}
+          {!!notice && <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text>}
 
           <Pressable
             accessibilityRole="button"
