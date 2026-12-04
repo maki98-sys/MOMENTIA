@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +15,8 @@ import { router } from 'expo-router';
 import { colors, radius, spacing, typography } from '../src/theme/tokens';
 import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../src/storage/offline-queue';
 import { refreshAuthorizedSnapshot } from '../src/storage/sync-pull';
+import { listMediaDrafts, MediaDraft } from '../src/storage/media-drafts';
+import { apiRequest } from '../src/api/client';
 
 type Audience = 'public' | 'followers' | 'private';
 
@@ -28,10 +30,31 @@ export default function ComposePostScreen() {
   const [body, setBody] = useState('');
   const [audience, setAudience] = useState<Audience>('followers');
   const [submitting, setSubmitting] = useState(false);
+  const [readyMedia, setReadyMedia] = useState<MediaDraft[]>([]);
+  const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
+  const [loadingMedia, setLoadingMedia] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const drafts = await listMediaDrafts();
+        const candidates = drafts.filter(item => item.remote_media_asset_id && item.sync_state === 'SYNCED');
+        const checks = await Promise.all(candidates.map(async item => {
+          try {
+            const asset = await apiRequest<{ status: string }>(`/media/assets/${encodeURIComponent(item.remote_media_asset_id!)}`);
+            return asset.status === 'ready' ? item : null;
+          } catch { return null; }
+        }));
+        if (active) setReadyMedia(checks.filter((item): item is MediaDraft => item !== null));
+      } finally { if (active) setLoadingMedia(false); }
+    })();
+    return () => { active = false; };
+  }, []);
 
   const publish = async () => {
     const text = body.trim();
-    if (!text) {
+    if (!text && !selectedMediaId) {
       Alert.alert('Escribe algo primero', 'Añade un texto para compartir tu momento.');
       return;
     }
@@ -46,7 +69,7 @@ export default function ComposePostScreen() {
       const operationId = await enqueueSyncOperation({
         entityId: `local-post-${Date.now()}`,
         type: 'post.create',
-        payload: { body: text, audience },
+        payload: { body: text || null, ...(selectedMediaId ? { mediaAssetId: selectedMediaId } : {}), audience },
       });
 
       // Try to send immediately. If the device is offline, the durable queue
@@ -115,6 +138,12 @@ export default function ComposePostScreen() {
           />
           <Text style={styles.counter}>{body.length.toLocaleString()} / 5.000</Text>
         </View>
+
+        <Text style={styles.sectionTitle}>Añadir fotografía</Text>
+        {loadingMedia ? <ActivityIndicator color={colors.accent} /> : readyMedia.length ? readyMedia.map(item => {
+          const selected = selectedMediaId === item.remote_media_asset_id;
+          return <Pressable key={item.draft_id} disabled={submitting} onPress={() => setSelectedMediaId(selected ? null : item.remote_media_asset_id ?? null)} style={[styles.audienceOption, selected && styles.audienceSelected]}><View style={styles.audienceCopy}><Text style={styles.audienceLabel}>{item.file_name}</Text><Text style={styles.audienceDescription}>{selected ? 'Fotografía seleccionada' : 'Fotografía aprobada y lista para publicar'}</Text></View></Pressable>;
+        }) : <Text style={styles.privacyNote}>No hay fotografías aprobadas disponibles. Las imágenes recién sincronizadas deben superar la revisión antes de poder publicarse.</Text>}
 
         <Text style={styles.sectionTitle}>¿Quién puede verlo?</Text>
         <View style={styles.audienceList}>
