@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
+import { env } from '../../src/config/env';
+import { tokenStore } from '../../src/auth/token-store';
 import { colors, radius, spacing, typography } from '../../src/theme/tokens';
 
 type Album = {
@@ -28,6 +30,7 @@ type AlbumItem = {
   sort_at: string;
 };
 type Page = { items: AlbumItem[]; nextCursor: { createdAt: string; id: string } | null };
+type UploadedMedia = { media_asset_id: string; asset_status: string; size_bytes: number; created_at: string };
 
 export default function SpaceAlbumsScreen() {
   const params = useLocalSearchParams<{ spaceId: string; name?: string; type?: string; role?: string }>();
@@ -39,6 +42,9 @@ export default function SpaceAlbumsScreen() {
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<Album | null>(null);
   const [items, setItems] = useState<AlbumItem[]>([]);
+  const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [addingAssetId, setAddingAssetId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -55,13 +61,41 @@ export default function SpaceAlbumsScreen() {
     setAlbums(result);
   }, [spaceId]);
 
+  const loadApprovedMedia = useCallback(async () => {
+    const [uploads, token] = await Promise.all([
+      apiRequest<UploadedMedia[]>('/media/uploads?limit=100'),
+      tokenStore.get(),
+    ]);
+    setApprovedMedia((uploads ?? []).filter(item => item.asset_status === 'ready'));
+    setAccessToken(token);
+  }, []);
+
   const loadItems = useCallback(async (album: Album) => {
     const result = await apiRequest<Page>(
       `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
     );
     setItems(result.items ?? []);
     setSelected(album);
-  }, [spaceId]);
+    await loadApprovedMedia();
+  }, [spaceId, loadApprovedMedia]);
+
+  const addToAlbum = async (assetId: string) => {
+    if (!selected || addingAssetId) return;
+    setAddingAssetId(assetId);
+    try {
+      await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}/items`, {
+        method: 'POST',
+        body: JSON.stringify({ mediaAssetId: assetId }),
+      });
+      await loadItems(selected);
+      await loadAlbums();
+      Alert.alert('Fotografía añadida', 'La fotografía aprobada ya forma parte del álbum.');
+    } catch (reason) {
+      Alert.alert('No se pudo añadir', reason instanceof Error ? reason.message : 'El servidor no autorizó esta fotografía.');
+    } finally {
+      setAddingAssetId(null);
+    }
+  };
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -175,11 +209,27 @@ export default function SpaceAlbumsScreen() {
         </View>
         {items.map(item => (
           <View key={item.id} style={styles.itemCard}>
+            {accessToken ? <Image source={{ uri: `${env.apiUrl}/media/assets/${encodeURIComponent(item.media_asset_id)}/content`, headers: { Authorization: `Bearer ${accessToken}` } }} style={styles.albumPhoto} resizeMode="cover" /> : null}
             <Text style={styles.itemName}>{item.caption || 'Fotografía compartida'}</Text>
             <Text style={styles.meta}>{new Date(item.sort_at).toLocaleString()} · {item.width ?? '?'} × {item.height ?? '?'} · {Math.round(item.size_bytes / 1024)} KB</Text>
-            <Text style={styles.assetId}>Archivo: {item.media_asset_id}</Text>
           </View>
         ))}
+        {role !== 'guest' ? <View style={styles.pickerSection}>
+          <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
+          <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
+          {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).map(media => (
+            <View key={media.media_asset_id} style={styles.mediaRow}>
+              <View style={styles.mediaInfo}>
+                <Text style={styles.itemName}>Fotografía lista</Text>
+                <Text style={styles.meta}>{Math.round(media.size_bytes / 1024)} KB · {new Date(media.created_at).toLocaleDateString()}</Text>
+              </View>
+              <Pressable disabled={!!addingAssetId} onPress={() => void addToAlbum(media.media_asset_id)} style={[styles.addButton, !!addingAssetId && styles.disabled]}>
+                {addingAssetId === media.media_asset_id ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.addButtonText}>Añadir</Text>}
+              </Pressable>
+            </View>
+          ))}
+          {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).length === 0 ? <Text style={styles.meta}>No tienes fotografías aprobadas pendientes de añadir.</Text> : null}
+        </View> : null}
         {items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Este álbum está vacío</Text><Text style={styles.description}>Las fotografías aparecerán aquí cuando hayan terminado la revisión de seguridad y estén disponibles para compartir.</Text></View> : null}
         <Text style={styles.note}>Las imágenes en cuarentena no se pueden añadir. El servidor solo acepta archivos aprobados y listos, y vuelve a comprobar tu membresía antes de mostrar el contenido.</Text>
       </>}
@@ -226,6 +276,13 @@ const styles = StyleSheet.create({
   submitText: { color: colors.accentText, fontSize: 13, fontWeight: '800' },
   disabled: { opacity: 0.65 },
   itemCard: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, marginTop: 9 },
+  albumPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: radius.sm, backgroundColor: colors.surfaceElevated, marginBottom: 10 },
+  pickerSection: { marginTop: 22, padding: spacing.md, backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md },
+  pickerTitle: { color: colors.text, fontSize: 14, fontWeight: '800' },
+  mediaRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
+  mediaInfo: { flex: 1 },
+  addButton: { backgroundColor: colors.accent, paddingHorizontal: 15, paddingVertical: 10, borderRadius: radius.md, minWidth: 78, alignItems: 'center' },
+  addButtonText: { color: colors.accentText, fontSize: 11, fontWeight: '800' },
   itemName: { color: colors.text, fontSize: 13, fontWeight: '700' },
   assetId: { color: colors.textSubtle, fontSize: 9, marginTop: 6 },
   note: { color: colors.textSubtle, fontSize: 11, lineHeight: 17, marginTop: 18 },
