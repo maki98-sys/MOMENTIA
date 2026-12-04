@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { OidcBearerGuard } from '../auth/oidc-bearer.guard';
 import type { AuthenticatedRequest } from '../auth/auth.types';
@@ -28,6 +28,14 @@ export class SpacesController {
   changeLifecycle(@Req() request: Request & AuthenticatedRequest,@Param('spaceId') spaceId: string,@Body() body: unknown) {
     const action=body&&typeof body==='object'&&!Array.isArray(body)?(body as Record<string,unknown>).action:undefined;
     return this.spaces.changeLifecycle(request.userId!,spaceId,action);
+  }
+
+  @Get('discover')
+  discoverPublicCircles(
+    @Req() request: Request & AuthenticatedRequest,
+    @Query('q') query?: string,
+  ) {
+    return this.spaces.discoverPublicCircles(request.userId!, query);
   }
 
   @Get(':spaceId')

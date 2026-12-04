@@ -153,4 +153,27 @@ describe('SpacesService', () => {
     await service.create('user-1', { type: 'EVENT', name: 'Launch', visibility: 'private' });
     expect(clientQuery.mock.calls[5][0]).toContain('event_details');
   });
+
+  it('discovers only public approval circles and returns the caller pending state', async () => {
+    query.mockResolvedValueOnce({ rows: [{ id: 'circle-public', request_status: 'pending' }], rowCount: 1 });
+    await expect(service.discoverPublicCircles('user-1', '  hiking  '))
+      .resolves.toEqual([{ id: 'circle-public', request_status: 'pending' }]);
+    const [sql, params] = query.mock.calls[0];
+    expect(sql).toContain("s.visibility='public'");
+    expect(sql).toContain("cir.join_policy='approval'");
+    expect(sql).toContain("mine.state IN ('active','banned')");
+    expect(sql).toContain('user_blocks');
+    expect(sql).toContain("r.status='pending'");
+    expect(params).toEqual(['user-1', 'hiking']);
+  });
+
+  it('bounds circle discovery search terms and defaults invalid search input to empty', async () => {
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await expect(service.discoverPublicCircles('user-1', 'x'.repeat(100))).resolves.toEqual([]);
+    expect(query.mock.calls[0][1][1]).toHaveLength(80);
+    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    await service.discoverPublicCircles('user-1', { unsafe: true });
+    expect(query.mock.calls[1][1][1]).toBe('');
+  });
+
 });
