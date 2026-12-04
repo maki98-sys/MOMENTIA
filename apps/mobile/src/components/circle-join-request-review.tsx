@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import { pullServerChanges } from '../storage/sync-pull';
 
@@ -56,6 +56,17 @@ export function CircleJoinRequestReview({ spaceId }: Props) {
     }
   };
 
+  const confirmReject = (requestId: string, displayName: string | null) => {
+    Alert.alert(
+      'Rechazar solicitud',
+      `¿Quieres rechazar la solicitud de ${displayName || 'este usuario'}? Esta acción no se puede deshacer.`,
+      [
+        { text: 'Volver', style: 'cancel' },
+        { text: 'Rechazar', style: 'destructive', onPress: () => void respond(requestId, 'reject') },
+      ],
+    );
+  };
+
   return (
     <View style={styles.container}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded(value => !value)} style={styles.toggle}>
@@ -77,10 +88,10 @@ export function CircleJoinRequestReview({ spaceId }: Props) {
                 <Text style={styles.meta}>Solicitud pendiente</Text>
               </View>
               <View style={styles.actions}>
-                <Pressable accessibilityRole="button" disabled={busyId === item.id} onPress={() => void respond(item.id, 'reject')} style={[styles.reject, busyId === item.id && styles.disabled]}>
+                <Pressable accessibilityRole="button" disabled={busyId !== null} onPress={() => confirmReject(item.id, item.display_name)} style={[styles.reject, busyId !== null && styles.disabled]}>
                   <Text style={styles.rejectText}>Rechazar</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" disabled={busyId === item.id} onPress={() => void respond(item.id, 'approve')} style={[styles.approve, busyId === item.id && styles.disabled]}>
+                <Pressable accessibilityRole="button" disabled={busyId !== null} onPress={() => void respond(item.id, 'approve')} style={[styles.approve, busyId !== null && styles.disabled]}>
                   <Text style={styles.approveText}>{busyId === item.id ? '…' : 'Aprobar'}</Text>
                 </Pressable>
               </View>
