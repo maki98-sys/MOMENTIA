@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'expo-router';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import {
@@ -143,8 +144,13 @@ export function CachedSocialFeed() {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.eyebrow}>MOMENTIA / SOCIAL</Text>
-      <Text style={styles.title}>Tu mundo en imágenes</Text>
+      <View style={styles.headingRow}>
+        <View style={styles.headingCopy}>
+          <Text style={styles.eyebrow}>MOMENTIA / SOCIAL</Text>
+          <Text style={styles.title}>Tu mundo en imágenes</Text>
+        </View>
+        <Link href="/profile" style={styles.profileLink}>Mi perfil</Link>
+      </View>
       <Text style={styles.description}>
         Comparte momentos, descubre historias y mantente cerca de las personas que te importan.
       </Text>
@@ -210,6 +216,9 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#10131A' },
   content: { paddingHorizontal: 22, paddingTop: 34, paddingBottom: 40 },
   eyebrow: { color: '#98A5BA', fontSize: 10, letterSpacing: 2, fontWeight: '700' },
+  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  headingCopy: { flex: 1 },
+  profileLink: { color: '#D6E4FF', fontSize: 12, fontWeight: '800', paddingVertical: 9, paddingHorizontal: 12, backgroundColor: '#252E3D', borderRadius: 10 },
   title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', marginTop: 10 },
   description: { color: '#AAB4C5', fontSize: 14, lineHeight: 21, marginTop: 8, maxWidth: 330 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 },
