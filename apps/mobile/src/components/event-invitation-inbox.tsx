@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import { pullServerChanges } from '../storage/sync-pull';
 
@@ -54,6 +54,17 @@ export function EventInvitationInbox() {
     }
   };
 
+  const confirmReject = (invitation: Invitation) => {
+    Alert.alert(
+      'Rechazar invitación',
+      `¿Quieres rechazar la invitación a «${invitation.event_name}»? Esta acción no se puede deshacer.`,
+      [
+        { text: 'Volver', style: 'cancel' },
+        { text: 'Rechazar', style: 'destructive', onPress: () => void respond(invitation, 'reject') },
+      ],
+    );
+  };
+
   return (
     <View style={styles.container}>
       <View style={styles.heading}>
@@ -72,17 +83,17 @@ export function EventInvitationInbox() {
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              disabled={busyId === invitation.id}
-              onPress={() => void respond(invitation, 'reject')}
-              style={[styles.reject, busyId === invitation.id && styles.disabled]}
+              disabled={busyId !== null}
+              onPress={() => confirmReject(invitation)}
+              style={[styles.reject, busyId !== null && styles.disabled]}
             >
               <Text style={styles.rejectText}>Rechazar</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
-              disabled={busyId === invitation.id}
+              disabled={busyId !== null}
               onPress={() => void respond(invitation, 'accept')}
-              style={[styles.accept, busyId === invitation.id && styles.disabled]}
+              style={[styles.accept, busyId !== null && styles.disabled]}
             >
               <Text style={styles.acceptText}>{busyId === invitation.id ? 'Guardando…' : 'Aceptar'}</Text>
             </Pressable>
