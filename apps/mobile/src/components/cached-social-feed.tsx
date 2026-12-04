@@ -29,7 +29,7 @@ type PublicProfile = {
   avatarMediaId: string | null;
 };
 
-type FeedComment = { id: string; author_id: string; body: string; created_at: string; display_name?: string | null };
+type FeedComment = { id: string; post_id: string; author_id: string; body: string; created_at: string; display_name?: string | null };
 
 type OwnProfile = {
   user_id: string;
@@ -69,6 +69,9 @@ export function CachedSocialFeed() {
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [busyPost, setBusyPost] = useState<string | null>(null);
   const [following, setFollowing] = useState<Record<string, boolean>>({});
+  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
+  const [commentEditDraft, setCommentEditDraft] = useState('');
+  const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
 
   const loadCache = useCallback(async () => {
     const [rows, ownProfile] = await Promise.all([
@@ -194,6 +197,48 @@ export function CachedSocialFeed() {
     } finally { setBusyPost(null); }
   };
 
+  const saveCommentEdit = async (comment: FeedComment) => {
+    const body = commentEditDraft.trim();
+    if (!body || body.length > 3000 || busyCommentId) return;
+    setBusyCommentId(comment.id);
+    try {
+      const updated = await apiRequest<FeedComment>(`/comments/${encodeURIComponent(comment.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body }),
+      });
+      setComments(previous => ({
+        ...previous,
+        [comment.post_id]: (previous[comment.post_id] ?? []).map(item => item.id === comment.id ? { ...item, ...updated } : item),
+      }));
+      setEditingCommentId(null);
+      setCommentEditDraft('');
+    } catch {
+      // Keep the edited text in the field so the user can retry.
+    } finally {
+      setBusyCommentId(null);
+    }
+  };
+
+  const deleteComment = (comment: FeedComment) => {
+    if (busyCommentId) return;
+    // The server independently verifies ownership and visibility.
+    void (async () => {
+      setBusyCommentId(comment.id);
+      try {
+        await apiRequest(`/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
+        setComments(previous => ({
+          ...previous,
+          [comment.post_id]: (previous[comment.post_id] ?? []).filter(item => item.id !== comment.id),
+        }));
+        setCommentCounts(previous => ({ ...previous, [comment.post_id]: Math.max(0, (previous[comment.post_id] ?? 1) - 1) }));
+      } catch {
+        // Keep the comment visible if the server rejects the removal.
+      } finally {
+        setBusyCommentId(null);
+      }
+    })();
+  };
+
   const toggleFollow = async (userId: string) => {
     if (offline || busyPost) return;
     setBusyPost(userId);
@@ -279,7 +324,7 @@ export function CachedSocialFeed() {
             </View>
             {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
             <View style={styles.postActions}><Pressable disabled={offline || busyPost === post.id} onPress={() => void toggleReaction(post)} style={styles.actionButton}><Text style={[styles.actionText, reacted[post.id] && styles.actionActive]}>{reacted[post.id] ? '♥ Me gusta' : '♡ Me gusta'} · {reactionCounts[post.id] ?? post.reaction_count ?? 0}</Text></Pressable><Pressable onPress={() => void toggleComments(post)} style={styles.actionButton}><Text style={styles.actionText}>Comentar · {commentCounts[post.id] ?? post.comment_count ?? 0}</Text></Pressable></View>
-            {expandedComments[post.id] ? <View style={styles.commentPanel}>{(comments[post.id] ?? []).map(comment => <View key={comment.id} style={styles.commentRow}><Text style={styles.commentAuthor}>{comment.display_name || 'Miembro'}</Text><Text style={styles.commentBody}>{comment.body}</Text></View>)}<TextInput value={commentDrafts[post.id] ?? ''} onChangeText={value => setCommentDrafts(previous => ({ ...previous, [post.id]: value }))} placeholder="Escribe un comentario…" placeholderTextColor="#8290A5" multiline maxLength={3000} style={styles.commentInput} editable={!offline && busyPost !== post.id}/><Pressable disabled={offline || busyPost === post.id || !(commentDrafts[post.id] ?? '').trim()} onPress={() => void sendComment(post)} style={styles.sendComment}><Text style={styles.sendCommentText}>{busyPost === post.id ? 'Enviando…' : 'Enviar comentario'}</Text></Pressable></View> : null}
+            {expandedComments[post.id] ? <View style={styles.commentPanel}>{(comments[post.id] ?? []).map(comment => <View key={comment.id} style={styles.commentRow}><Text style={styles.commentAuthor}>{comment.display_name || 'Miembro'}</Text>{editingCommentId === comment.id ? <><TextInput value={commentEditDraft} onChangeText={setCommentEditDraft} maxLength={3000} multiline style={styles.commentInput} editable={busyCommentId !== comment.id}/><View style={styles.commentManage}><Pressable onPress={() => { setEditingCommentId(null); setCommentEditDraft(''); }}><Text style={styles.commentManageText}>Cancelar</Text></Pressable><Pressable disabled={busyCommentId === comment.id || !commentEditDraft.trim()} onPress={() => void saveCommentEdit(comment)}><Text style={styles.commentManageText}>{busyCommentId === comment.id ? 'Guardando…' : 'Guardar'}</Text></Pressable></View></> : <><Text style={styles.commentBody}>{comment.body}</Text>{comment.author_id === currentUserId ? <View style={styles.commentManage}><Pressable onPress={() => { setEditingCommentId(comment.id); setCommentEditDraft(comment.body); }}><Text style={styles.commentManageText}>Editar</Text></Pressable><Pressable disabled={busyCommentId === comment.id} onPress={() => deleteComment(comment)}><Text style={styles.commentManageText}>{busyCommentId === comment.id ? 'Eliminando…' : 'Eliminar'}</Text></Pressable></View> : null}</>}</View>)}<TextInput value={commentDrafts[post.id] ?? ''} onChangeText={value => setCommentDrafts(previous => ({ ...previous, [post.id]: value }))} placeholder="Escribe un comentario…" placeholderTextColor="#8290A5" multiline maxLength={3000} style={styles.commentInput} editable={!offline && busyPost !== post.id}/><Pressable disabled={offline || busyPost === post.id || !(commentDrafts[post.id] ?? '').trim()} onPress={() => void sendComment(post)} style={styles.sendComment}><Text style={styles.sendCommentText}>{busyPost === post.id ? 'Enviando…' : 'Enviar comentario'}</Text></Pressable></View> : null}
             {post.media_asset_id ? (
               <View style={styles.mediaPlaceholder}>
                 <Text style={styles.mediaText}>Recuerdo multimedia · contenido protegido</Text>
@@ -335,6 +380,8 @@ const styles = StyleSheet.create({
   commentRow: { paddingVertical: 6 },
   commentAuthor: { color: '#D6E4FF', fontSize: 10, fontWeight: '800' },
   commentBody: { color: '#E8EDF5', fontSize: 12, lineHeight: 18, marginTop: 2 },
+  commentManage: { flexDirection: 'row', gap: 16, marginTop: 7 },
+  commentManageText: { color: '#AFC7F5', fontSize: 10, fontWeight: '800' },
   commentInput: { minHeight: 42, maxHeight: 100, borderRadius: 9, borderWidth: 1, borderColor: '#394457', backgroundColor: '#252D3B', padding: 10, color: '#FFFFFF', fontSize: 12, marginTop: 8 },
   sendComment: { alignSelf: 'flex-end', backgroundColor: '#D6E4FF', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginTop: 7 },
   sendCommentText: { color: '#10131A', fontSize: 10, fontWeight: '800' },
