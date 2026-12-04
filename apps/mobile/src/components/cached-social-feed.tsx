@@ -206,6 +206,21 @@ export function CachedSocialFeed() {
     } finally { setBusyPost(null); }
   };
 
+  useEffect(() => {
+    let active = true;
+    if (offline) return () => { active = false; };
+    void apiRequest<{ users: Array<{ userId: string }> }>('/me/following?limit=50')
+      .then(result => {
+        if (!active) return;
+        const accepted = Object.fromEntries(result.users.map(user => [user.userId, true]));
+        setFollowing(accepted);
+      })
+      .catch(() => {
+        // Keep the last known follow state if the connection is temporarily unavailable.
+      });
+    return () => { active = false; };
+  }, [offline]);
+
   const visiblePosts = posts.slice(0, 20);
 
   return (
