@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import {
   getCachedSyncSection,
@@ -72,6 +72,7 @@ export function CachedSocialFeed() {
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [commentEditDraft, setCommentEditDraft] = useState('');
   const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadCache = useCallback(async () => {
     const [rows, ownProfile] = await Promise.all([
@@ -157,6 +158,7 @@ export function CachedSocialFeed() {
 
   const toggleReaction = async (post: FeedPost) => {
     if (offline || busyPost) return;
+    setActionError(null);
     setBusyPost(post.id);
     const wasReacted = !!reacted[post.id];
     setReacted(previous => ({ ...previous, [post.id]: !wasReacted }));
@@ -165,6 +167,7 @@ export function CachedSocialFeed() {
       if (wasReacted) await apiRequest(`/posts/${encodeURIComponent(post.id)}/reactions`, { method: 'DELETE' });
       else await apiRequest(`/posts/${encodeURIComponent(post.id)}/reactions`, { method: 'POST', body: JSON.stringify({ reaction: 'like' }) });
     } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudo guardar tu reacción.');
       setReacted(previous => ({ ...previous, [post.id]: wasReacted }));
       setReactionCounts(previous => ({ ...previous, [post.id]: Math.max(0, (previous[post.id] ?? 0) + (wasReacted ? 1 : -1)) }));
     } finally { setBusyPost(null); }
@@ -178,12 +181,15 @@ export function CachedSocialFeed() {
       const rows = await apiRequest<FeedComment[]>(`/posts/${encodeURIComponent(post.id)}/comments`);
       setComments(previous => ({ ...previous, [post.id]: rows }));
       setCommentCounts(previous => ({ ...previous, [post.id]: rows.length }));
-    } catch { /* the feed remains usable if comments cannot be loaded */ }
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudieron cargar los comentarios.');
+    }
   };
 
   const sendComment = async (post: FeedPost) => {
     const body = (commentDrafts[post.id] ?? '').trim();
     if (!body || body.length > 3000 || busyPost || offline) return;
+    setActionError(null);
     setBusyPost(post.id);
     try {
       const created = await apiRequest<FeedComment>(`/posts/${encodeURIComponent(post.id)}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
@@ -193,6 +199,7 @@ export function CachedSocialFeed() {
       setCommentDrafts(previous => ({ ...previous, [post.id]: '' }));
       setExpandedComments(previous => ({ ...previous, [post.id]: true }));
     } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudo enviar el comentario.');
       // Keep the draft so the user can retry without losing text.
     } finally { setBusyPost(null); }
   };
@@ -200,6 +207,7 @@ export function CachedSocialFeed() {
   const saveCommentEdit = async (comment: FeedComment) => {
     const body = commentEditDraft.trim();
     if (!body || body.length > 3000 || busyCommentId) return;
+    setActionError(null);
     setBusyCommentId(comment.id);
     try {
       const updated = await apiRequest<FeedComment>(`/comments/${encodeURIComponent(comment.id)}`, {
@@ -212,7 +220,8 @@ export function CachedSocialFeed() {
       }));
       setEditingCommentId(null);
       setCommentEditDraft('');
-    } catch {
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudo actualizar el comentario.');
       // Keep the edited text in the field so the user can retry.
     } finally {
       setBusyCommentId(null);
@@ -221,32 +230,39 @@ export function CachedSocialFeed() {
 
   const deleteComment = (comment: FeedComment) => {
     if (busyCommentId) return;
-    // The server independently verifies ownership and visibility.
-    void (async () => {
-      setBusyCommentId(comment.id);
-      try {
-        await apiRequest(`/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
-        setComments(previous => ({
-          ...previous,
-          [comment.post_id]: (previous[comment.post_id] ?? []).filter(item => item.id !== comment.id),
-        }));
-        setCommentCounts(previous => ({ ...previous, [comment.post_id]: Math.max(0, (previous[comment.post_id] ?? 1) - 1) }));
-      } catch {
-        // Keep the comment visible if the server rejects the removal.
-      } finally {
-        setBusyCommentId(null);
-      }
-    })();
+    Alert.alert('Eliminar comentario', 'Esta acción no se puede deshacer.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: () => {
+        void (async () => {
+          setActionError(null);
+          setBusyCommentId(comment.id);
+          try {
+            await apiRequest(`/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
+            setComments(previous => ({
+              ...previous,
+              [comment.post_id]: (previous[comment.post_id] ?? []).filter(item => item.id !== comment.id),
+            }));
+            setCommentCounts(previous => ({ ...previous, [comment.post_id]: Math.max(0, (previous[comment.post_id] ?? 1) - 1) }));
+          } catch (error) {
+            setActionError(error instanceof Error ? error.message : 'No se pudo eliminar el comentario.');
+          } finally {
+            setBusyCommentId(null);
+          }
+        })();
+      } },
+    ]);
   };
 
   const toggleFollow = async (userId: string) => {
     if (offline || busyPost) return;
+    setActionError(null);
     setBusyPost(userId);
     const wasFollowing = !!following[userId];
     setFollowing(previous => ({ ...previous, [userId]: !wasFollowing }));
     try {
       await apiRequest(`/users/${encodeURIComponent(userId)}/follow`, { method: wasFollowing ? 'DELETE' : 'POST' });
-    } catch {
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'No se pudo actualizar el seguimiento.');
       setFollowing(previous => ({ ...previous, [userId]: wasFollowing }));
     } finally { setBusyPost(null); }
   };
@@ -288,6 +304,7 @@ export function CachedSocialFeed() {
             : <Text style={styles.refreshText}>Actualizar</Text>}
         </Pressable>
       </View>
+      {actionError ? <Text accessibilityRole="alert" style={styles.actionError}>{actionError}</Text> : null}
       {offline ? (
         <Text style={styles.notice}>
           Sin conexión o servidor temporalmente no disponible. Mostrando la última copia guardada.
@@ -354,6 +371,7 @@ const styles = StyleSheet.create({
   refreshButton: { minWidth: 88, minHeight: 36, alignItems: 'center', justifyContent: 'center', backgroundColor: '#30394A', borderRadius: 10, paddingHorizontal: 12 },
   refreshText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   notice: { color: '#F0C987', fontSize: 12, lineHeight: 18, marginBottom: 12 },
+  actionError: { color: '#F0A09A', fontSize: 12, lineHeight: 18, marginBottom: 12 },
   loader: { marginTop: 32 },
   emptyCard: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 20, padding: 24, marginTop: 16, minHeight: 220 },
   icon: { fontSize: 34, marginBottom: 14 },
