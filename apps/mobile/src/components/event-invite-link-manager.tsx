@@ -122,7 +122,7 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
             <Text style={styles.linkRole}>{link.role === 'guest' ? 'Invitado' : 'Miembro'}</Text>
             <Text style={styles.meta}>{link.uses}/{link.max_uses} usos · vence {new Date(link.expires_at).toLocaleDateString()}</Text>
           </View>
-          <Pressable accessibilityRole="button" disabled={revokingId === link.id} onPress={() => confirmRevoke(link)} style={[styles.revoke, revokingId === link.id && styles.disabled]}>
+          <Pressable accessibilityRole="button" disabled={revokingId !== null} onPress={() => confirmRevoke(link)} style={[styles.revoke, revokingId !== null && styles.disabled]}>
             <Text style={styles.revokeText}>{revokingId === link.id ? '…' : 'Revocar'}</Text>
           </Pressable>
         </View>
