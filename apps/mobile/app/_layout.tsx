@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as Notifications from 'expo-notifications';
 import { startOfflineSyncOrchestrator } from '../src/storage/offline-sync-orchestrator';
+import { colors } from '../src/theme/tokens';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -19,8 +20,11 @@ export default function RootLayout() {
 
   return (
     <>
-      <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#10131A' } }} />
+      <StatusBar style="light" backgroundColor={colors.background} />
+      <Stack screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: colors.background },
+      }} />
     </>
   );
 }

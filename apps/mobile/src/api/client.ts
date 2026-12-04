@@ -19,7 +19,7 @@ type RequestOptions = Omit<RequestInit, 'headers'> & {
 };
 
 async function send<T>(path: string, options: RequestOptions, token: string | null): Promise<Response> {
-  const { headers = {}, ...request } = options;
+  const { headers = {}, authenticated: _authenticated, ...request } = options;
   return fetch(`${env.apiUrl}${path}`, {
     ...request,
     headers: {
