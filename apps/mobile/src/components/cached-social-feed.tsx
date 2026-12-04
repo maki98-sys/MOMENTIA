@@ -30,6 +30,8 @@ type PublicProfile = {
   avatarMediaId: string | null;
 };
 
+type CachedReaction = { target_type: 'post' | 'comment'; target_id: string; reaction_type: string };
+
 type FeedComment = { id: string; post_id: string; author_id: string; body: string; created_at: string; display_name?: string | null };
 
 type OwnProfile = {
@@ -76,11 +78,13 @@ export function CachedSocialFeed() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const loadCache = useCallback(async () => {
-    const [rows, ownProfile] = await Promise.all([
+    const [rows, ownProfile, reactions] = await Promise.all([
       getCachedSyncSection<FeedPost>('posts'),
       getCachedSyncSection<OwnProfile>('profile'),
+      getCachedSyncSection<CachedReaction>('reactions'),
     ]);
     setPosts(rows.filter(post => post.status === 'published'));
+    setReacted(Object.fromEntries(reactions.filter(reaction => reaction.target_type === 'post').map(reaction => [reaction.target_id, true])));
     const own = ownProfile[0];
     setCurrentUserId(own?.user_id ?? null);
     setOwnDisplayName(own?.display_name ?? null);
@@ -108,12 +112,14 @@ export function CachedSocialFeed() {
     let active = true;
     const initialize = async () => {
       try {
-        const [rows, ownProfile] = await Promise.all([
+        const [rows, ownProfile, reactions] = await Promise.all([
           getCachedSyncSection<FeedPost>('posts'),
           getCachedSyncSection<OwnProfile>('profile'),
+          getCachedSyncSection<CachedReaction>('reactions'),
         ]);
         if (active) {
           setPosts(rows.filter(post => post.status === 'published'));
+          setReacted(Object.fromEntries(reactions.filter(reaction => reaction.target_type === 'post').map(reaction => [reaction.target_id, true])));
           const own = ownProfile[0];
           setCurrentUserId(own?.user_id ?? null);
           setOwnDisplayName(own?.display_name ?? null);
