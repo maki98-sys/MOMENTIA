@@ -164,6 +164,8 @@ describe('SpacesService', () => {
     expect(sql).toContain("mine.state IN ('active','banned')");
     expect(sql).toContain('user_blocks');
     expect(sql).toContain("r.status='pending'");
+    expect(sql).toContain('pending_request.id AS request_id');
+    expect(sql).toContain('LEFT JOIN LATERAL');
     expect(params).toEqual(['user-1', 'hiking']);
   });
 
