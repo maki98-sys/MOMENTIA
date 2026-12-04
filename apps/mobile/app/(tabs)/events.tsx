@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CachedSpacesScreen } from '../../src/components/cached-spaces-screen';
+import { EventInvitationInbox } from '../../src/components/event-invitation-inbox';
 
 export default function EventsScreen() {
   return (
@@ -14,6 +15,7 @@ export default function EventsScreen() {
         emptyTitle="Todavía no tienes eventos"
         emptyDescription="Cuando formes parte de un evento, aparecerá aquí. La lista utiliza tu copia autorizada y se puede actualizar al recuperar conexión."
       />
+      <EventInvitationInbox />
       <Link href={{ pathname: '/space-create', params: { type: 'EVENT' } }} asChild>
         <Pressable style={styles.create}><Text style={styles.createText}>＋ Crear evento</Text></Pressable>
       </Link>
