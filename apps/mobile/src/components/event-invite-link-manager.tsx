@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 
 type InviteLink = {
@@ -85,6 +85,11 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
         <View style={styles.created}>
           <Text style={styles.createdTitle}>Enlace creado · cópialo ahora</Text>
           <Text selectable style={styles.token}>{created.token}</Text>
+          <Text style={styles.hint}>Enlace directo para compartir</Text>
+          <Text selectable style={styles.token}>momentia://event-invite/{created.token}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: `Únete a mi evento en Momentia: momentia://event-invite/${created.token}` })} style={styles.share}>
+            <Text style={styles.shareText}>Compartir invitación</Text>
+          </Pressable>
           <Text style={styles.hint}>Por seguridad, el servidor solo devuelve este código al crearlo. Si sales de esta pantalla, no podremos recuperarlo; genera otro si lo pierdes.</Text>
           <Pressable accessibilityRole="button" onPress={() => setCreated(null)} style={styles.dismiss}><Text style={styles.dismissText}>Ocultar código</Text></Pressable>
         </View>
@@ -125,6 +130,8 @@ const styles = StyleSheet.create({
   createdTitle: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
   token: { color: '#D6E4FF', fontSize: 11, lineHeight: 18 },
   hint: { color: '#AAB4C5', fontSize: 10, lineHeight: 15 },
+  share: { alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 11, borderRadius: 8, backgroundColor: '#D6E4FF' },
+  shareText: { color: '#10131A', fontSize: 10, fontWeight: '800' },
   dismiss: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 9, borderRadius: 7, backgroundColor: '#30394A' },
   dismissText: { color: '#D6E4FF', fontSize: 10, fontWeight: '700' },
   listHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 },
