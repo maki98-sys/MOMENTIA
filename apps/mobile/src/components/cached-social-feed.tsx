@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'expo-router';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import {
   getCachedSyncSection,
@@ -18,6 +18,8 @@ type FeedPost = {
   status: 'published';
   created_at: string;
   published_at: string;
+  reaction_count?: number;
+  comment_count?: number;
 };
 
 type PublicProfile = {
@@ -26,6 +28,8 @@ type PublicProfile = {
   bio: string | null;
   avatarMediaId: string | null;
 };
+
+type FeedComment = { id: string; author_id: string; body: string; created_at: string; display_name?: string | null };
 
 type OwnProfile = {
   user_id: string;
@@ -57,6 +61,14 @@ export function CachedSocialFeed() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [reactionCounts, setReactionCounts] = useState<Record<string, number>>({});
+  const [reacted, setReacted] = useState<Record<string, boolean>>({});
+  const [commentCounts, setCommentCounts] = useState<Record<string, number>>({});
+  const [expandedComments, setExpandedComments] = useState<Record<string, boolean>>({});
+  const [comments, setComments] = useState<Record<string, FeedComment[]>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [busyPost, setBusyPost] = useState<string | null>(null);
+  const [following, setFollowing] = useState<Record<string, boolean>>({});
 
   const loadCache = useCallback(async () => {
     const [rows, ownProfile] = await Promise.all([
@@ -140,6 +152,60 @@ export function CachedSocialFeed() {
     return () => { active = false; };
   }, [posts, currentUserId, offline]);
 
+  const toggleReaction = async (post: FeedPost) => {
+    if (offline || busyPost) return;
+    setBusyPost(post.id);
+    const wasReacted = !!reacted[post.id];
+    setReacted(previous => ({ ...previous, [post.id]: !wasReacted }));
+    setReactionCounts(previous => ({ ...previous, [post.id]: Math.max(0, (previous[post.id] ?? post.reaction_count ?? 0) + (wasReacted ? -1 : 1)) }));
+    try {
+      if (wasReacted) await apiRequest(`/posts/${encodeURIComponent(post.id)}/reactions`, { method: 'DELETE' });
+      else await apiRequest(`/posts/${encodeURIComponent(post.id)}/reactions`, { method: 'POST', body: JSON.stringify({ reaction: 'like' }) });
+    } catch (error) {
+      setReacted(previous => ({ ...previous, [post.id]: wasReacted }));
+      setReactionCounts(previous => ({ ...previous, [post.id]: Math.max(0, (previous[post.id] ?? 0) + (wasReacted ? 1 : -1)) }));
+    } finally { setBusyPost(null); }
+  };
+
+  const toggleComments = async (post: FeedPost) => {
+    const opening = !expandedComments[post.id];
+    setExpandedComments(previous => ({ ...previous, [post.id]: opening }));
+    if (!opening || offline || comments[post.id]) return;
+    try {
+      const rows = await apiRequest<FeedComment[]>(`/posts/${encodeURIComponent(post.id)}/comments`);
+      setComments(previous => ({ ...previous, [post.id]: rows }));
+      setCommentCounts(previous => ({ ...previous, [post.id]: rows.length }));
+    } catch { /* the feed remains usable if comments cannot be loaded */ }
+  };
+
+  const sendComment = async (post: FeedPost) => {
+    const body = (commentDrafts[post.id] ?? '').trim();
+    if (!body || body.length > 3000 || busyPost || offline) return;
+    setBusyPost(post.id);
+    try {
+      const created = await apiRequest<FeedComment>(`/posts/${encodeURIComponent(post.id)}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+      const ownName = ownDisplayName || 'Tú';
+      setComments(previous => ({ ...previous, [post.id]: [...(previous[post.id] ?? []), { ...created, display_name: ownName }] }));
+      setCommentCounts(previous => ({ ...previous, [post.id]: (previous[post.id] ?? post.comment_count ?? 0) + 1 }));
+      setCommentDrafts(previous => ({ ...previous, [post.id]: '' }));
+      setExpandedComments(previous => ({ ...previous, [post.id]: true }));
+    } catch (error) {
+      // Keep the draft so the user can retry without losing text.
+    } finally { setBusyPost(null); }
+  };
+
+  const toggleFollow = async (userId: string) => {
+    if (offline || busyPost) return;
+    setBusyPost(userId);
+    const wasFollowing = !!following[userId];
+    setFollowing(previous => ({ ...previous, [userId]: !wasFollowing }));
+    try {
+      await apiRequest(`/users/${encodeURIComponent(userId)}/follow`, { method: wasFollowing ? 'DELETE' : 'POST' });
+    } catch {
+      setFollowing(previous => ({ ...previous, [userId]: wasFollowing }));
+    } finally { setBusyPost(null); }
+  };
+
   const visiblePosts = posts.slice(0, 20);
 
   return (
@@ -194,9 +260,11 @@ export function CachedSocialFeed() {
                   <Text style={styles.date}>{formatDate(post.published_at || post.created_at)}</Text>
                 </View>
               </View>
-              <Text style={styles.audience}>{audienceLabel[post.audience] ?? 'Compartido'}</Text>
+              <View style={styles.headerActions}>{!isOwn ? <Pressable disabled={offline || busyPost === post.author_id} onPress={() => void toggleFollow(post.author_id)} style={styles.followButton}><Text style={styles.followText}>{following[post.author_id] ? 'Siguiendo' : '＋ Seguir'}</Text></Pressable> : null}<Text style={styles.audience}>{audienceLabel[post.audience] ?? 'Compartido'}</Text></View>
             </View>
             {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
+            <View style={styles.postActions}><Pressable disabled={offline || busyPost === post.id} onPress={() => void toggleReaction(post)} style={styles.actionButton}><Text style={[styles.actionText, reacted[post.id] && styles.actionActive]}>{reacted[post.id] ? '♥ Me gusta' : '♡ Me gusta'} · {reactionCounts[post.id] ?? post.reaction_count ?? 0}</Text></Pressable><Pressable onPress={() => void toggleComments(post)} style={styles.actionButton}><Text style={styles.actionText}>Comentar · {commentCounts[post.id] ?? post.comment_count ?? 0}</Text></Pressable></View>
+            {expandedComments[post.id] ? <View style={styles.commentPanel}>{(comments[post.id] ?? []).map(comment => <View key={comment.id} style={styles.commentRow}><Text style={styles.commentAuthor}>{comment.display_name || 'Miembro'}</Text><Text style={styles.commentBody}>{comment.body}</Text></View>)}<TextInput value={commentDrafts[post.id] ?? ''} onChangeText={value => setCommentDrafts(previous => ({ ...previous, [post.id]: value }))} placeholder="Escribe un comentario…" placeholderTextColor="#8290A5" multiline maxLength={3000} style={styles.commentInput} editable={!offline && busyPost !== post.id}/><Pressable disabled={offline || busyPost === post.id || !(commentDrafts[post.id] ?? '').trim()} onPress={() => void sendComment(post)} style={styles.sendComment}><Text style={styles.sendCommentText}>{busyPost === post.id ? 'Enviando…' : 'Enviar comentario'}</Text></Pressable></View> : null}
             {post.media_asset_id ? (
               <View style={styles.mediaPlaceholder}>
                 <Text style={styles.mediaText}>Recuerdo multimedia · contenido protegido</Text>
@@ -233,6 +301,9 @@ const styles = StyleSheet.create({
   emptyDescription: { color: '#AAB4C5', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 8 },
   postCard: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 12 },
   postHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  headerActions: { alignItems: 'flex-end', gap: 6 },
+  followButton: { backgroundColor: '#30394A', paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8 },
+  followText: { color: '#D6E4FF', fontSize: 10, fontWeight: '800' },
   authorGroup: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
   avatar: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#30394A', alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#E8EDF5', fontSize: 12, fontWeight: '800' },
@@ -241,6 +312,17 @@ const styles = StyleSheet.create({
   date: { color: '#98A5BA', fontSize: 10, marginTop: 3 },
   audience: { color: '#98A5BA', fontSize: 10, fontWeight: '700' },
   body: { color: '#E8EDF5', fontSize: 14, lineHeight: 21, marginTop: 13 },
+  postActions: { flexDirection: 'row', gap: 10, borderTopWidth: 1, borderTopColor: '#30394A', marginTop: 14, paddingTop: 11 },
+  actionButton: { paddingVertical: 5, paddingHorizontal: 8, borderRadius: 8, backgroundColor: '#252E3D' },
+  actionText: { color: '#B8C5D8', fontSize: 11, fontWeight: '700' },
+  actionActive: { color: '#F2A6B4' },
+  commentPanel: { marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#30394A' },
+  commentRow: { paddingVertical: 6 },
+  commentAuthor: { color: '#D6E4FF', fontSize: 10, fontWeight: '800' },
+  commentBody: { color: '#E8EDF5', fontSize: 12, lineHeight: 18, marginTop: 2 },
+  commentInput: { minHeight: 42, maxHeight: 100, borderRadius: 9, borderWidth: 1, borderColor: '#394457', backgroundColor: '#252D3B', padding: 10, color: '#FFFFFF', fontSize: 12, marginTop: 8 },
+  sendComment: { alignSelf: 'flex-end', backgroundColor: '#D6E4FF', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8, marginTop: 7 },
+  sendCommentText: { color: '#10131A', fontSize: 10, fontWeight: '800' },
   mediaPlaceholder: { backgroundColor: '#252E3D', borderRadius: 10, padding: 13, marginTop: 12 },
   mediaText: { color: '#B8C5D8', fontSize: 12 },
   moreHint: { color: '#98A5BA', fontSize: 11, textAlign: 'center', marginTop: 18 },
