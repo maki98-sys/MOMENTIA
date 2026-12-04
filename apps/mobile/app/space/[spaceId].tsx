@@ -65,6 +65,12 @@ export default function SpaceAlbumsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editVisibility, setEditVisibility] = useState<'members' | 'admins'>('members');
+  const [editSortMode, setEditSortMode] = useState<'captured_at' | 'uploaded_at' | 'added_at'>('captured_at');
+  const [updatingAlbum, setUpdatingAlbum] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [visibility, setVisibility] = useState<'members' | 'admins'>('members');
@@ -147,6 +153,39 @@ export default function SpaceAlbumsScreen() {
   }, [loadAlbums, loadItems, selected]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const beginEditAlbum = () => {
+    if (!selected) return;
+    setEditName(selected.name);
+    setEditDescription(selected.description ?? '');
+    setEditVisibility(selected.visibility);
+    setEditSortMode(selected.sort_mode);
+    setShowEdit(true);
+  };
+
+  const updateAlbum = async () => {
+    if (!selected || !canManage || updatingAlbum) return;
+    const cleanName = editName.trim();
+    if (!cleanName || cleanName.length > 120 || editDescription.length > 500) {
+      Alert.alert('Revisa los datos', 'El nombre es obligatorio (máximo 120 caracteres) y la descripción admite hasta 500.');
+      return;
+    }
+    setUpdatingAlbum(true);
+    try {
+      const updated = await apiRequest<Album>(`/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: cleanName, description: editDescription.trim() || null, visibility: editVisibility, sortMode: editSortMode }),
+      });
+      setSelected({ ...selected, ...updated });
+      setShowEdit(false);
+      await loadAlbums();
+      Alert.alert('Álbum actualizado', 'Los cambios se guardaron correctamente.');
+    } catch (reason) {
+      Alert.alert('No se pudo actualizar', reason instanceof Error ? reason.message : 'Verifica tus permisos e inténtalo de nuevo.');
+    } finally {
+      setUpdatingAlbum(false);
+    }
+  };
 
   const createAlbum = async () => {
     const cleanName = name.trim();
@@ -242,6 +281,32 @@ export default function SpaceAlbumsScreen() {
           <Text style={styles.count}>{items.length} elementos</Text>
           <Pressable onPress={() => void loadItems(selected)} style={styles.refresh}><Text style={styles.refreshText}>Actualizar</Text></Pressable>
         </View>
+        {canManage ? <Pressable onPress={showEdit ? () => setShowEdit(false) : beginEditAlbum} style={styles.createToggle}>
+          <Text style={styles.createToggleText}>{showEdit ? 'Cerrar edición' : 'Editar álbum'}</Text>
+        </Pressable> : null}
+        {showEdit ? <View style={styles.form}>
+          <Text style={styles.formTitle}>Editar álbum</Text>
+          <Text style={styles.label}>NOMBRE</Text>
+          <TextInput value={editName} onChangeText={setEditName} maxLength={120} editable={!updatingAlbum} style={styles.input} />
+          <Text style={[styles.label, styles.fieldGap]}>DESCRIPCIÓN</Text>
+          <TextInput value={editDescription} onChangeText={setEditDescription} maxLength={500} multiline editable={!updatingAlbum} style={[styles.input, styles.textArea]} />
+          <Text style={[styles.label, styles.fieldGap]}>VISIBILIDAD</Text>
+          <View style={styles.chips}>
+            <Pressable onPress={() => setEditVisibility('members')} style={[styles.chip, editVisibility === 'members' && styles.chipSelected]}><Text style={styles.chipText}>Miembros</Text></Pressable>
+            <Pressable onPress={() => setEditVisibility('admins')} style={[styles.chip, editVisibility === 'admins' && styles.chipSelected]}><Text style={styles.chipText}>Administradores</Text></Pressable>
+          </View>
+          <Text style={[styles.label, styles.fieldGap]}>ORDEN DE FOTOS</Text>
+          <View style={styles.chips}>
+            {(['captured_at', 'uploaded_at', 'added_at'] as const).map(value => (
+              <Pressable key={value} onPress={() => setEditSortMode(value)} style={[styles.chip, editSortMode === value && styles.chipSelected]}>
+                <Text style={styles.chipText}>{value === 'captured_at' ? 'Captura' : value === 'uploaded_at' ? 'Subida' : 'Añadido'}</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable disabled={updatingAlbum} onPress={() => void updateAlbum()} style={[styles.submit, updatingAlbum && styles.disabled]}>
+            {updatingAlbum ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.submitText}>Guardar cambios</Text>}
+          </Pressable>
+        </View> : null}
         {items.map(item => (
           <View key={item.id} style={styles.itemCard}>
             {accessToken ? <AlbumPhoto assetId={item.media_asset_id} token={accessToken} /> : null}
