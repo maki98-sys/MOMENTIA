@@ -5,6 +5,7 @@ import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshA
 import { LanBundleReview } from './lan-bundle-review';
 import { LanImportedBundles } from './lan-imported-bundles';
 import { CircleJoinRequestReview } from './circle-join-request-review';
+import { CircleDiscovery } from './circle-discovery';
 
 type SpaceRecord = {
   id: string;
@@ -107,6 +108,7 @@ export function CachedSpacesScreen(props: Props) {
           {refreshing ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Text style={styles.refreshText}>Actualizar</Text>}
         </Pressable>
       </View>
+      {props.type === 'CIRCLE' ? <CircleDiscovery /> : null}
       {offline ? <Text style={styles.notice}>Mostrando la última copia guardada. Se actualizará al recuperar la conexión.</Text> : null}
       {loading ? <ActivityIndicator color="#FFFFFF" style={styles.loader} /> : null}
       {!loading && spaces.length === 0 ? (
