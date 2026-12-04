@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import QRCode from 'react-native-qrcode-svg';
 import { apiRequest } from '../api/client';
 
 type InviteLink = {
@@ -68,6 +69,8 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
     }
   };
 
+  const deepLink = created ? `momentia://event-invite/${created.token}` : '';
+
   return (
     <View style={styles.container}>
       <Text style={styles.title}>Enlaces de invitación</Text>
@@ -83,14 +86,16 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {created ? (
         <View style={styles.created}>
-          <Text style={styles.createdTitle}>Enlace creado · cópialo ahora</Text>
-          <Text selectable style={styles.token}>{created.token}</Text>
-          <Text style={styles.hint}>Enlace directo para compartir</Text>
-          <Text selectable style={styles.token}>momentia://event-invite/{created.token}</Text>
-          <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: `Únete a mi evento en Momentia: momentia://event-invite/${created.token}` })} style={styles.share}>
+          <Text style={styles.createdTitle}>Invitación lista para compartir</Text>
+          <View style={styles.qrFrame} accessibilityLabel="Código QR de invitación al evento">
+            <QRCode value={deepLink} size={196} color="#10131A" backgroundColor="#FFFFFF" ecl="H" />
+          </View>
+          <Text style={styles.hint}>Escanea este código desde la cámara de Momentia o comparte el enlace directo.</Text>
+          <Text selectable style={styles.token}>{deepLink}</Text>
+          <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: `Únete a mi evento en Momentia: ${deepLink}` })} style={styles.share}>
             <Text style={styles.shareText}>Compartir invitación</Text>
           </Pressable>
-          <Text style={styles.hint}>Por seguridad, el servidor solo devuelve este código al crearlo. Si sales de esta pantalla, no podremos recuperarlo; genera otro si lo pierdes.</Text>
+          <Text style={styles.hint}>El código es de un solo uso para mostrarlo: el servidor no permite recuperarlo después de salir de esta pantalla. Genera otro si lo pierdes.</Text>
           <Pressable accessibilityRole="button" onPress={() => setCreated(null)} style={styles.dismiss}><Text style={styles.dismissText}>Ocultar código</Text></Pressable>
         </View>
       ) : null}
@@ -126,8 +131,9 @@ const styles = StyleSheet.create({
   secondaryText: { color: '#D6E4FF', fontSize: 10, fontWeight: '800' },
   disabled: { opacity: 0.55 },
   error: { color: '#F0A09A', fontSize: 11, lineHeight: 17, marginTop: 10 },
-  created: { marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: '#252E3D', gap: 7 },
+  created: { marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: '#252E3D', gap: 9, alignItems: 'flex-start' },
   createdTitle: { color: '#FFFFFF', fontSize: 11, fontWeight: '800' },
+  qrFrame: { alignSelf: 'center', padding: 12, borderRadius: 10, backgroundColor: '#FFFFFF', marginVertical: 4 },
   token: { color: '#D6E4FF', fontSize: 11, lineHeight: 18 },
   hint: { color: '#AAB4C5', fontSize: 10, lineHeight: 15 },
   share: { alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 11, borderRadius: 8, backgroundColor: '#D6E4FF' },
