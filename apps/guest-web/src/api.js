@@ -114,9 +114,17 @@ export async function listEventAlbums(spaceId) {
   return authorizedJson("/spaces/" + encodeURIComponent(spaceId) + "/albums");
 }
 
-export async function listAlbumItems(spaceId, albumId) {
+export async function listAlbumItems(spaceId, albumId, cursor = null) {
+  const params = new URLSearchParams({ limit: "30" });
+  if (cursor) {
+    if (typeof cursor.createdAt !== "string" || typeof cursor.id !== "string") {
+      throw new Error("El cursor de paginación no es válido.");
+    }
+    params.set("cursor", cursor.createdAt);
+    params.set("cursorId", cursor.id);
+  }
   return authorizedJson(
-    "/spaces/" + encodeURIComponent(spaceId) + "/albums/" + encodeURIComponent(albumId) + "/items?limit=30"
+    "/spaces/" + encodeURIComponent(spaceId) + "/albums/" + encodeURIComponent(albumId) + "/items?" + params.toString()
   );
 }
 

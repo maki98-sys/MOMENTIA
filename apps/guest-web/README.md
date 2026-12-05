@@ -12,7 +12,7 @@ Browser-based event invitation acceptance. This is a lightweight PWA and does no
 - Keeps the MOMENTIA access and rotating refresh tokens in memory only while viewing albums; they are never written to localStorage or sessionStorage. The user can explicitly close the session, and the page also attempts to revoke it when closing.
 - Caches only the static app shell. Invite tokens are held temporarily in sessionStorage and are removed from the address bar; API requests and invite-bearing navigation responses are never cached.
 
-After accepting, the page lists albums visible to the authenticated membership and shows up to 30 items per album using the existing membership-checked media endpoints. The browser experience is read-only: it does not upload, delete, caption or modify photos. Guest permissions remain enforced by the API; albums marked for admins are not exposed to guest members.
+After accepting, the page lists albums visible to the authenticated membership and shows album items in pages of up to 30 using the existing membership-checked media endpoints. Guests can load subsequent pages without reloading the album; cursor pagination follows the API's stable timestamp-and-ID ordering. The browser experience is read-only: it does not upload, delete, caption or modify photos. Guest permissions remain enforced by the API; albums marked for admins are not exposed to guest members.
 
 ## Runtime configuration
 
