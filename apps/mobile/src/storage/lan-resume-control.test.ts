@@ -66,7 +66,7 @@ test('rejects scope tampering, invalid hashes and oversized chunks', () => {
     chunkCount: 1,
     sha256: digest,
   };
-  assert.throws(() => validateLanResumeControlMessage({ ...request, scope: { ...scope, id: '55555555-5555-4555-8555-555555555555' } }) === null);
+  assert.throws(() => validateLanResumeControlMessage({ ...request, scope: { ...scope, id: 'not-a-resource-id' } }) === null);
   assert.throws(() => validateLanResumeControlMessage({ ...request, sha256: 'bad' }), /no es válido/);
   assert.throws(() => validateLanResumeControlMessage({
     protocol: 'MOMENTIA-LAN-RESUME', version: 1, kind: 'resume-chunk', transferId, scope,
