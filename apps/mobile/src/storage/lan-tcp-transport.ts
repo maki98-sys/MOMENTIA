@@ -115,6 +115,8 @@ export function attachLanSecureChannelToSocket(
     if (closed) return;
     closed = true;
     decoder.close();
+    queuedWrites.length = 0;
+    queuedBytes = 0;
     channel.close();
     onClose?.();
   });
