@@ -95,6 +95,8 @@ test('identical chunk retry is idempotent and conflicting transfer metadata is r
   await beginLanResumableTransfer(database, manifest);
   await persistLanResumableChunk(database, TRANSFER_ID, 0, data);
   await persistLanResumableChunk(database, TRANSFER_ID, 0, data);
+  const conflicting = fromByteArray(new Uint8Array([1,1,1])).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 0, conflicting), /contenido diferente/);
   assert.equal((await getLanResumableTransferState(database, TRANSFER_ID, SCOPE)).session.receivedCount, 1);
   await assert.rejects(beginLanResumableTransfer(database, { ...manifest, scope:OTHER_SCOPE }), /transferId ya está asociado/);
 });
@@ -107,6 +109,7 @@ test('rejects invalid indexes, wrong chunk lengths and scope-crossing reads', as
   const digest = fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
   await beginLanResumableTransfer(database, { transferId:TRANSFER_ID, scope:SCOPE, byteLength:3, chunkCount:1, sha256:digest });
   await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 1, data), /índice|sesión/);
+  await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 0, 'A'.repeat(250_000)), /supera el tamaño máximo/);
   await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 0, fromByteArray(new Uint8Array([1,2])).replace(/=/g, '')), /longitud/);
   await assert.rejects(readLanResumableChunks(database, TRANSFER_ID, OTHER_SCOPE, [0]), /No existe/);
 });
