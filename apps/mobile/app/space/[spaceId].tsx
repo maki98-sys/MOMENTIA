@@ -209,7 +209,14 @@ export default function SpaceAlbumsScreen() {
     }
   }, [loadSpace, loadAlbums, loadItems]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    return () => {
+      albumLoadGenerationRef.current += 1;
+      loadingAlbumRef.current = false;
+      loadingAlbumPromiseRef.current = null;
+    };
+  }, [refresh]);
 
   const beginEditAlbum = () => {
     if (!selected) return;
@@ -323,7 +330,7 @@ export default function SpaceAlbumsScreen() {
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => { if (selected) { albumLoadGenerationRef.current += 1; loadingAlbumRef.current = false; selectedAlbumRef.current = null; setLoadingAlbumId(null); setSelected(null); setItems([]); setNextCursor(null); } else router.back(); }} style={styles.back}>
+      <Pressable onPress={() => { if (selected) { albumLoadGenerationRef.current += 1; loadingAlbumRef.current = false; loadingAlbumPromiseRef.current = null; selectedAlbumRef.current = null; setLoadingAlbumId(null); setSelected(null); setItems([]); setNextCursor(null); } else router.back(); }} style={styles.back}>
         <Text style={styles.backText}>‹  {selected ? 'Álbumes' : 'Volver'}</Text>
       </Pressable>
       <Text style={styles.eyebrow}>MOMENTIA / {spaceType || 'ESPACIO'}</Text>
