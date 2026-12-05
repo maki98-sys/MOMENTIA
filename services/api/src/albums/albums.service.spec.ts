@@ -225,4 +225,24 @@ describe('AlbumsService',()=>{
   expect(clientQuery.mock.calls[3][0]).toContain('album.item_removed');
  });
 
+ it('allows guests to read member-visible album items but hides admin-only albums',async()=>{
+  const readable=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'a1',visibility:'members',role:'guest'}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'item1',media_asset_id:'asset1'}]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:readable}));
+  await expect(service.listItems('guest','s1','a1')).resolves.toMatchObject({
+   items:[expect.objectContaining({id:'item1',media_asset_id:'asset1'})],
+   nextCursor:null,
+  });
+  expect(readable.mock.calls[1][0]).toContain("sm.state='active'");
+
+  const restricted=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'a2',visibility:'admins',role:'guest'}]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:restricted}));
+  await expect(service.listItems('guest','s1','a2')).rejects.toBeInstanceOf(NotFoundException);
+  expect(restricted).toHaveBeenCalledTimes(2);
+ });
+
 });
