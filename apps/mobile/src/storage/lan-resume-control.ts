@@ -26,6 +26,7 @@ export type LanResumeRequest = ResumeBase & {
 
 export type LanResumeStateMessage = ResumeBase & {
   kind: 'resume-state';
+  chunkCount: number;
   receivedIndexes: number[];
   missingIndexes: number[];
 };
@@ -90,10 +91,12 @@ export function validateLanResumeControlMessage(value: unknown): LanResumeContro
   }
 
   if (value.kind === 'resume-state'
-    && validIndexes(value.receivedIndexes) && validIndexes(value.missingIndexes)) {
+    && Number.isSafeInteger(value.chunkCount) && Number(value.chunkCount) >= 1 && Number(value.chunkCount) <= MAX_CHUNKS
+    && validIndexes(value.receivedIndexes) && validIndexes(value.missingIndexes)
+    && [...value.receivedIndexes, ...value.missingIndexes].every(index => index < Number(value.chunkCount))) {
     const received = new Set(value.receivedIndexes);
     if (value.missingIndexes.some(index => received.has(index))
-      || received.size + value.missingIndexes.length > MAX_CHUNKS) {
+      || received.size + value.missingIndexes.length !== Number(value.chunkCount)) {
       throw new Error('El estado de fragmentos LAN contiene índices contradictorios.');
     }
     return value as unknown as LanResumeStateMessage;
