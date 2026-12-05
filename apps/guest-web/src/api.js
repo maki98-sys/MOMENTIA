@@ -1,8 +1,8 @@
 function config() {
   const value = window.MOMENTIA_CONFIG ?? {};
-  const apiUrl = typeof value.apiUrl === "string" ? value.apiUrl.replace(/\\/$/, "") : "";
+  const apiUrl = typeof value.apiUrl === "string" ? value.apiUrl.replace(/\/$/, "") : "";
   const firebaseApiKey = typeof value.firebaseApiKey === "string" ? value.firebaseApiKey.trim() : "";
-  if (!/^https:\\/\\//.test(apiUrl) || !firebaseApiKey) {
+  if (!/^https:\/\//.test(apiUrl) || !firebaseApiKey) {
     throw new Error("Momentia todavía no está configurado para este sitio.");
   }
   return { apiUrl, firebaseApiKey };
@@ -25,11 +25,10 @@ async function jsonRequest(url, options = {}) {
 
 async function firebaseRequest(method, body) {
   const { firebaseApiKey } = config();
-  const payload = await jsonRequest(
-    `https://identitytoolkit.googleapis.com/v1/${method}?key=${encodeURIComponent(firebaseApiKey)}`,
+  return jsonRequest(
+    \`https://identitytoolkit.googleapis.com/v1/\${method}?key=\${encodeURIComponent(firebaseApiKey)}\`,
     { method: "POST", body: JSON.stringify(body) }
   );
-  return payload;
 }
 
 export async function createAccount(email, password) {
@@ -48,9 +47,9 @@ export async function signIn(email, password) {
     throw new Error("Primero verifica tu correo. Te hemos enviado un nuevo enlace de verificación.");
   }
   const { apiUrl } = config();
-  const session = await jsonRequest(`${apiUrl}/auth/sessions`, {
+  const session = await jsonRequest(\`\${apiUrl}/auth/sessions\`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${firebase.idToken}` },
+    headers: { Authorization: \`Bearer \${firebase.idToken}\` },
     body: "{}"
   });
   if (!session?.accessToken) throw new Error("El servidor no devolvió una sesión válida.");
@@ -59,9 +58,9 @@ export async function signIn(email, password) {
 
 export async function redeemInvite(accessToken, token) {
   const { apiUrl } = config();
-  return jsonRequest(`${apiUrl}/event-invitations/links/redeem`, {
+  return jsonRequest(\`\${apiUrl}/event-invitations/links/redeem\`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: \`Bearer \${accessToken}\` },
     body: JSON.stringify({ token })
   });
 }
