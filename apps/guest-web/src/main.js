@@ -117,7 +117,7 @@ async function renderAlbums(spaceId) {
       if (album.description) card.append(makeElement("p", "album-description", album.description));
       const gallery = makeElement("div", "album-grid");
       const feedback = makeElement("p", "album-error");
-      const loadButton = makeElement("button", "button-secondary", "Cargar más fotografías");
+      const loadButton = makeElement("button", "album-load-more", "Cargar más fotografías");
       loadButton.type = "button";
       loadButton.hidden = true;
       const state = { cursor: null, hasMore: true, loading: false };
