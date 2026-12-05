@@ -107,6 +107,7 @@ test("resumes a matching interrupted upload without retransmitting saved parts",
   const checksum = createHash("sha256").update(bytes).digest("hex");
   const partChecksum = checksum;
   const calls = [];
+  let detailReads = 0;
   const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
 
   globalThis.fetch = async (input, options = {}) => {
@@ -122,14 +123,15 @@ test("resumes a matching interrupted upload without retransmitting saved parts",
       checksum_sha256: checksum, media_asset_id: mediaAssetId
     }]);
     if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
-      return json({ id: uploadId, state: "uploading", media_asset_id: mediaAssetId, received_parts: [
-        { partNumber: 0, sizeBytes: file.size, checksumSha256: partChecksum }
-      ] });
+      detailReads += 1;
+      if (detailReads === 1) {
+        return json({ id: uploadId, state: "uploading", media_asset_id: mediaAssetId, received_parts: [
+          { partNumber: 0, sizeBytes: file.size, checksumSha256: partChecksum }
+        ] });
+      }
+      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId });
     }
     if (url.endsWith("/media/uploads/" + uploadId + "/complete") && method === "POST") return json({ state: "uploaded" });
-    if (url.endsWith("/media/uploads/" + uploadId)) return json({
-      state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId
-    });
     if (url.includes("/parts/")) throw new Error("A saved part must not be retransmitted.");
     throw new Error("Unexpected request: " + method + " " + url);
   };
