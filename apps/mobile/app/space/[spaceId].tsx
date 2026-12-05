@@ -63,6 +63,7 @@ export default function SpaceAlbumsScreen() {
   const [items, setItems] = useState<AlbumItem[]>([]);
   const [nextCursor, setNextCursor] = useState<Page['nextCursor']>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingAlbumId, setLoadingAlbumId] = useState<string | null>(null);
   const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [addingAssetId, setAddingAssetId] = useState<string | null>(null);
@@ -108,14 +109,20 @@ export default function SpaceAlbumsScreen() {
   }, []);
 
   const loadItems = useCallback(async (album: Album) => {
-    const result = await apiRequest<Page>(
-      `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
-    );
-    setItems(result.items ?? []);
-    setNextCursor(result.nextCursor ?? null);
-    setSelected(album);
-    await loadApprovedMedia();
-  }, [spaceId, loadApprovedMedia]);
+    if (loadingAlbumId) return;
+    setLoadingAlbumId(album.id);
+    try {
+      const result = await apiRequest<Page>(
+        `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
+      );
+      setItems(result.items ?? []);
+      setNextCursor(result.nextCursor ?? null);
+      setSelected(album);
+      await loadApprovedMedia();
+    } finally {
+      setLoadingAlbumId(null);
+    }
+  }, [spaceId, loadApprovedMedia, loadingAlbumId]);
 
   const loadMoreItems = async () => {
     if (!selected || !nextCursor || loadingMore) return;
@@ -297,14 +304,14 @@ export default function SpaceAlbumsScreen() {
           <Pressable onPress={() => void refresh()} style={styles.refresh}><Text style={styles.refreshText}>{refreshing ? 'Actualizando…' : 'Actualizar'}</Text></Pressable>
         </View>
         {albums.map(album => (
-          <Pressable key={album.id} onPress={() => void loadItems(album)} style={styles.albumCard}>
+          <Pressable key={album.id} disabled={loadingAlbumId !== null} accessibilityRole="button" accessibilityLabel={loadingAlbumId === album.id ? `Abriendo álbum ${album.name}` : `Abrir álbum ${album.name}`} onPress={() => void loadItems(album)} style={[styles.albumCard, loadingAlbumId !== null && styles.disabled]}>
             <View style={styles.albumHeader}>
               <Text style={styles.albumName}>{album.name}</Text>
               <Text style={styles.itemCount}>{album.item_count} fotos</Text>
             </View>
             {!!album.description ? <Text style={styles.description}>{album.description}</Text> : null}
             <Text style={styles.meta}>{album.visibility === 'admins' ? 'Solo administradores' : 'Todos los miembros'} · Orden: {album.sort_mode === 'captured_at' ? 'captura' : album.sort_mode === 'uploaded_at' ? 'subida' : 'añadido'}</Text>
-            <Text style={styles.openText}>Abrir álbum  ›</Text>
+            <Text style={styles.openText}>{loadingAlbumId === album.id ? 'Abriendo álbum…' : 'Abrir álbum  ›'}</Text>
           </Pressable>
         ))}
         {!loading && albums.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Aún no hay álbumes</Text><Text style={styles.description}>Crea el primer álbum para organizar los recuerdos del grupo.</Text></View> : null}
