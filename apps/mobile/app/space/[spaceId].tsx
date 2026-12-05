@@ -63,6 +63,8 @@ export default function SpaceAlbumsScreen() {
   const [items, setItems] = useState<AlbumItem[]>([]);
   const [nextCursor, setNextCursor] = useState<Page['nextCursor']>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const loadingMoreRef = useRef(false);
+  const selectedAlbumRef = useRef<Album | null>(null);
   const [loadingAlbumId, setLoadingAlbumId] = useState<string | null>(null);
   const loadingAlbumRef = useRef(false);
   const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
@@ -119,6 +121,7 @@ export default function SpaceAlbumsScreen() {
       );
       setItems(result.items ?? []);
       setNextCursor(result.nextCursor ?? null);
+      selectedAlbumRef.current = album;
       setSelected(album);
       await loadApprovedMedia();
     } finally {
@@ -128,18 +131,26 @@ export default function SpaceAlbumsScreen() {
   }, [spaceId, loadApprovedMedia]);
 
   const loadMoreItems = async () => {
-    if (!selected || !nextCursor || loadingMore) return;
+    const album = selectedAlbumRef.current;
+    const cursor = nextCursor;
+    if (!album || !cursor || loadingMoreRef.current) return;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const query = new URLSearchParams({ limit: '50', cursor: nextCursor.createdAt, cursorId: nextCursor.id });
+      const query = new URLSearchParams({ limit: '50', cursor: cursor.createdAt, cursorId: cursor.id });
       const result = await apiRequest<Page>(
-        `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(selected.id)}/items?${query.toString()}`,
+        `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?${query.toString()}`,
       );
+      // Ignore a late page response if the user has opened a different album.
+      if (selectedAlbumRef.current?.id !== album.id) return;
       setItems(current => [...current, ...(result.items ?? []).filter(item => !current.some(existing => existing.id === item.id))]);
       setNextCursor(result.nextCursor ?? null);
     } catch (reason) {
-      Alert.alert('No se pudieron cargar más fotos', reason instanceof Error ? reason.message : 'Inténtalo de nuevo.');
+      if (selectedAlbumRef.current?.id === album.id) {
+        Alert.alert('No se pudieron cargar más fotos', reason instanceof Error ? reason.message : 'Inténtalo de nuevo.');
+      }
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
   };
@@ -289,7 +300,7 @@ export default function SpaceAlbumsScreen() {
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => { if (selected) { setSelected(null); setItems([]); } else router.back(); }} style={styles.back}>
+      <Pressable onPress={() => { if (selected) { selectedAlbumRef.current = null; setSelected(null); setItems([]); setNextCursor(null); } else router.back(); }} style={styles.back}>
         <Text style={styles.backText}>‹  {selected ? 'Álbumes' : 'Volver'}</Text>
       </Pressable>
       <Text style={styles.eyebrow}>MOMENTIA / {spaceType || 'ESPACIO'}</Text>
