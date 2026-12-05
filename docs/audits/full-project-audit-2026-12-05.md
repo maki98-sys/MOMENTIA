@@ -376,7 +376,7 @@ Hay un dominio billing en backend y conceptos de entitlement/cuotas. Esto no acr
 | PR | Tema | Evaluación al corte | Acción segura |
 |---|---|---|---|
 | #119 | Firebase SDK client/session | Divergida: 6 commits exclusivos y 167 commits de main no incorporados; añade dependencia Firebase y una segunda vía de sesión frente al cliente REST actual. | No fusionar. Comparar diseño; integrar solo cambios necesarios tras pruebas y resolver duplicidad de autenticación. |
-| #218 | Integridad de staging S3 | Divergida: 3 commits exclusivos, 69 commits de main no incorporados; cambios de seguridad útiles en worker. | No forzar. Rebase/port selectivo y ejecutar API/worker CI. |
+| #218 | Integridad de staging S3 | Divergida: 3 commits exclusivos, 69 commits de main no incorporados. El archivo de implementación `services/media-worker/src/storage.ts` ya es idéntico al de main (mismo blob SHA); las protecciones de staging/SHA ya están integradas. La diferencia restante incluye cambios de tests y debe revisarse, no duplicarse. | No fusionar código duplicado. Comparar y portar solo cobertura de tests que falte; luego cerrar la PR si no queda delta útil. |
 | #117 | Runbook worker | Divergida: 1 commit exclusivo y 168 commits de main no incorporados. | Extraer solo documentación aún vigente o cerrar si duplicada. |
 | #120 | Auditoría comercial/operaciones | Divergida: 2 commits exclusivos y 167 commits de main no incorporados. | Revisar el contenido y portar decisiones vigentes a la auditoría actual. |
 | #1, #10, #38 | PRs sociales antiguas | Base histórica distinta de main. | No integrar sin comparar: el código actual ya tiene dominios social y E2E. |
