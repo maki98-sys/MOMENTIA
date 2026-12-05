@@ -19,7 +19,7 @@ El bloqueo dominante es la **integración funcional completa del producto**: que
 
 ### Conclusiones principales
 
-1. **Backend:** base considerable y con pruebas amplias. La ejecución de API del HEAD actual aprobó 73 suites/823 tests unitarios y 26 suites/167 E2E; además completó typecheck, build, contenedor y pruebas del worker. Esto acredita esos recorridos automatizados, no todos los requisitos de producto.
+1. **Backend:** base considerable y con pruebas amplias. La ejecución API aprobada más reciente disponible en un head con el mismo código fuente de API (run `47479569372`) aprobó 73 suites/823 tests unitarios y 26 suites/167 E2E; además completó typecheck, build, contenedor y pruebas del worker. El HEAD `3505f34` solo añadió documentación sobre ese código. Una repetición en el head de documentación más reciente estaba en ejecución al corte de este addendum. Esto acredita los recorridos automatizados cubiertos, no todos los requisitos de producto.
 2. **Datos:** existen 70 migraciones SQL, desde `0001` hasta `0139` (numeración no continua). El workflow API actual aplicó migraciones, pero el workflow especializado de base de datos —idempotencia, integridad, query plans, carga, backup/restore, SQLite y concurrencia— no aparece ejecutado sobre el HEAD actual al corte.
 3. **Móvil:** hay 17 rutas/pantallas principales y módulos de almacenamiento local. CI valida compatibilidad Expo, TypeScript, política de rutas, carga por partes y ocho suites LAN. No existen pruebas UI/E2E móviles completas ni builds firmadas Android/iOS en el repositorio.
 4. **Multimedia:** la carga móvil reanudable ya está en `main`: fragmentos de 4 MiB, SHA-256 incremental, upload ID persistido y reconciliación con partes recibidas por API. Falta validar en teléfonos reales interrupciones, reinicios y memoria; también falta cerrar el flujo de extremo a extremo hasta álbum/feed.
@@ -62,9 +62,9 @@ La app móvil tiene rutas para inicio/feed, perfil, captura, composición, event
 
 | Workflow | Run | Resultado | Evidencia |
 |---|---:|---|---|
-| API Check | `47478949666` | Aprobado | 73 suites / 823 tests unitarios; 26 suites / 167 E2E; migraciones; typecheck; build; Docker; worker + FFmpeg |
-| API Coverage | `47478949651` | Aprobado | Statements 77.71%, branches 70.34%, functions 86.31%, lines 82.61% |
-| Mobile Check | `47478949673` | Aprobado | Expo compatibility, TypeScript, route-policy, multipart, LAN crypto/framing/TCP/handshake/auth/transfer/inbox/import |
+| API Check | `47479569372` | Aprobado en head documental equivalente a nivel de código API (`3b1730f`); repetición en `e47cdc8` en curso al actualizar este informe | 73 suites / 823 tests unitarios; 26 suites / 167 E2E; migraciones; typecheck; build; Docker; worker + FFmpeg |
+| API Coverage | `47478949651` | Aprobado en commit `228743c`; el código API no cambió en los commits documentales posteriores | Statements 77.71%, branches 70.34%, functions 86.31%, lines 82.61% |
+| Mobile Check | `47479359633` | Aprobado en el HEAD exacto `3505f34`; PR #286 también pasó en su head y tras merge | Expo compatibility, TypeScript, route-policy, multipart, selección múltiple, LAN crypto/framing/TCP/handshake/auth/transfer/inbox/import |
 
 Los porcentajes de cobertura son de la API, no del producto ni de la app móvil.
 
