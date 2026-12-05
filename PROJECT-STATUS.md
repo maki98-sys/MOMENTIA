@@ -691,3 +691,21 @@ Las ramas antiguas #218 (multimedia S3) y #119 (Firebase) estaban muy detrás de
 ### Regla para los porcentajes a partir de este corte
 
 No convertir cantidad de archivos, pantallas o pruebas en porcentaje de avance. Cada bloque se cuantificará cuando exista inventario ponderado de tareas aceptadas y evidencia reproducible. Los PR abiertos cuentan como trabajo en revisión, no como código integrado ni como porcentaje terminado. La configuración externa y las pruebas físicas se reportarán separadamente.
+
+
+### Actualización de ejecución — 2026-12-05 (continuación)
+
+**Head de `main`:** `265e19bc703f974529a5b59ad54af49fe7e4857a`
+
+| PR | Estado | Cambio integrado |
+|---|---|---|
+| #267 | Fusionado | El worker S3 valida que el archivo de staging esté dentro de la raíz permitida, rechaza rutas con enlaces simbólicos, comprueba que sea un archivo regular, aplica el límite de tamaño y verifica SHA-256 antes de subir. |
+| #268 | Fusionado | La sincronización móvil de medios selecciona borradores pendientes más antiguos primero, excluye los ya sincronizados, evita que reintentos futuros bloqueen otros archivos y procesa hasta 10 lotes de 50 por pasada. Si se completan los 500 espacios, el orquestador programa otra pasada. |
+
+**Evidencia CI:**
+- PR #267: dos jobs API completados correctamente; incluyen migraciones, typecheck, pruebas unitarias, E2E PostgreSQL, build, contenedor de producción y pruebas del worker multimedia/FFmpeg.
+- PR #268: dos jobs móviles completados correctamente; incluyen compatibilidad Expo, typecheck y las ocho suites de pruebas LAN.
+
+**PWA de invitados — dependencia confirmada:** el endpoint actual de canje de enlaces de evento exige una identidad autenticada y una cuenta activa. El rol `guest` limita permisos de membresía, pero no crea por sí solo una sesión anónima de navegador. Antes de implementar acceso web sin instalación se necesita diseñar y probar una sesión web de invitado de alcance limitado, con expiración, revocación y autorización por evento. No se debe exponer el contenido de álbumes mediante una ruta pública que solo valide el token del enlace.
+
+**Porcentajes:** estos PRs aumentan la implementación integrada de multimedia y sincronización, pero no se publica un nuevo porcentaje global sin actualizar el inventario ponderado de aceptación. Los jobs CI comprueban código y suites concretas; no certifican el comportamiento en dispositivos físicos ni la configuración de proveedores externos.
