@@ -42,6 +42,7 @@ test("uploads a photo in 8 MB parts, retries a transient failure, and completes 
     if (url.endsWith("/auth/sessions/current") && method === "DELETE") {
       return new Response(null, { status: 204 });
     }
+    if (url.endsWith("/media/uploads?limit=100") && method === "GET") return json([]);
     if (url.endsWith("/media/uploads") && method === "POST") {
       return json({ id: uploadId, media_asset_id: mediaAssetId });
     }
@@ -83,6 +84,63 @@ test("uploads a photo in 8 MB parts, retries a transient failure, and completes 
     assert.equal(Buffer.from(partCalls.find(call => call.url.endsWith("/1")).options.body).length, 4);
     assert.ok(calls.some(call => call.url.endsWith("/complete")));
     assert.ok(progress.some(message => message.includes("100%")));
+  } finally {
+    await closeSession().catch(() => undefined);
+    globalThis.window = previous.window;
+    globalThis.fetch = previous.fetch;
+    globalThis.File = previous.File;
+    Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
+  }
+});
+
+
+test("resumes a matching interrupted upload without retransmitting saved parts", async () => {
+  const previous = { window: globalThis.window, fetch: globalThis.fetch, crypto: globalThis.crypto, File: globalThis.File };
+  globalThis.window = { MOMENTIA_CONFIG: { apiUrl: "https://api.momentia.test/api/v1", firebaseApiKey: "test-web-key" } };
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  globalThis.File = File;
+
+  const uploadId = "123e4567-e89b-42d3-a456-426614174000";
+  const mediaAssetId = "123e4567-e89b-42d3-a456-426614174001";
+  const bytes = Buffer.from("interrupted-photo-content");
+  const file = new File([bytes], "resume.jpg", { type: "image/jpeg" });
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const partChecksum = checksum;
+  const calls = [];
+  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method ?? "GET";
+    calls.push({ url, method });
+    if (url.includes("accounts:signInWithPassword")) return json({ idToken: "firebase-id-token" });
+    if (url.includes("accounts:lookup")) return json({ users: [{ emailVerified: true }] });
+    if (url.endsWith("/auth/sessions") && method === "POST") return json({ accessToken: "momentia-access", refreshToken: "momentia-refresh" });
+    if (url.endsWith("/auth/sessions/current") && method === "DELETE") return new Response(null, { status: 204 });
+    if (url.endsWith("/media/uploads?limit=100")) return json([{
+      id: uploadId, state: "uploading", original_filename: file.name, size_bytes: file.size,
+      checksum_sha256: checksum, media_asset_id: mediaAssetId
+    }]);
+    if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
+      return json({ id: uploadId, state: "uploading", media_asset_id: mediaAssetId, received_parts: [
+        { partNumber: 0, sizeBytes: file.size, checksumSha256: partChecksum }
+      ] });
+    }
+    if (url.endsWith("/media/uploads/" + uploadId + "/complete") && method === "POST") return json({ state: "uploaded" });
+    if (url.endsWith("/media/uploads/" + uploadId)) return json({
+      state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId
+    });
+    if (url.includes("/parts/")) throw new Error("A saved part must not be retransmitted.");
+    throw new Error("Unexpected request: " + method + " " + url);
+  };
+
+  try {
+    await signIn("guest@example.test", "correct-horse-battery");
+    const result = await uploadGuestPhoto(file);
+    assert.equal(result, mediaAssetId);
+    assert.ok(calls.some(call => call.url.endsWith("/media/uploads/" + uploadId)));
+    assert.ok(calls.some(call => call.url.endsWith("/complete")));
+    assert.equal(calls.some(call => call.url.includes("/parts/")), false);
   } finally {
     await closeSession().catch(() => undefined);
     globalThis.window = previous.window;
