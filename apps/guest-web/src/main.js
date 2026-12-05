@@ -54,6 +54,53 @@ function makeElement(tag, className, value) {
   return element;
 }
 
+async function appendAlbumPage(spaceId, albumId, gallery, state, loadButton, feedback) {
+  if (state.loading || !state.hasMore) return;
+  state.loading = true;
+  loadButton.disabled = true;
+  loadButton.textContent = "Cargando…";
+  feedback.textContent = "";
+  try {
+    const page = await listAlbumItems(spaceId, albumId, state.cursor);
+    const items = Array.isArray(page?.items) ? page.items : [];
+    const loaded = await Promise.all(items.map(async item => {
+      try {
+        const blob = await getMediaBlob(item.media_asset_id);
+        return { item, url: URL.createObjectURL(blob) };
+      } catch {
+        return { item, url: null };
+      }
+    }));
+    for (const entry of loaded) {
+      const figure = makeElement("figure", "album-item");
+      if (entry.url) {
+        const image = makeElement("img", "album-photo");
+        image.src = entry.url;
+        image.alt = entry.item.caption || "Fotografía del evento";
+        image.loading = "lazy";
+        figure.append(image);
+      } else {
+        figure.append(makeElement("div", "album-photo album-empty", "Vista previa no disponible"));
+      }
+      if (entry.item.caption) figure.append(makeElement("figcaption", "album-caption", entry.item.caption));
+      gallery.append(figure);
+    }
+    state.cursor = page?.nextCursor ?? null;
+    state.hasMore = Boolean(state.cursor);
+    loadButton.hidden = !state.hasMore;
+    loadButton.textContent = "Cargar más fotografías";
+    if (!items.length && state.cursor) throw new Error("El servidor devolvió una página vacía con más resultados.");
+  } catch (error) {
+    feedback.textContent = error instanceof Error ? error.message : "No se pudieron cargar más fotografías.";
+    feedback.className = "album-error";
+    loadButton.textContent = "Reintentar";
+    loadButton.hidden = false;
+  } finally {
+    state.loading = false;
+    loadButton.disabled = false;
+  }
+}
+
 async function renderAlbums(spaceId) {
   albumsList.replaceChildren(makeElement("p", "album-empty", "Cargando álbumes del evento…"));
   albumsPanel.hidden = false;
@@ -69,41 +116,19 @@ async function renderAlbums(spaceId) {
       card.append(makeElement("h3", "", album.name || "Álbum del evento"));
       if (album.description) card.append(makeElement("p", "album-description", album.description));
       const gallery = makeElement("div", "album-grid");
-      card.append(gallery);
+      const feedback = makeElement("p", "album-error");
+      const loadButton = makeElement("button", "button-secondary", "Cargar más fotografías");
+      loadButton.type = "button";
+      loadButton.hidden = true;
+      const state = { cursor: null, hasMore: true, loading: false };
+      loadButton.addEventListener("click", () =>
+        appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback)
+      );
+      card.append(gallery, feedback, loadButton);
       albumsList.append(card);
-      try {
-        const page = await listAlbumItems(spaceId, album.id);
-        const items = Array.isArray(page?.items) ? page.items : [];
-        if (!items.length) {
-          gallery.replaceWith(makeElement("p", "album-empty", "Aún no hay fotografías en este álbum."));
-          continue;
-        }
-        const visibleItems = items.slice(0, 30);
-        const loaded = await Promise.all(visibleItems.map(async item => {
-          try {
-            const blob = await getMediaBlob(item.media_asset_id);
-            return { item, url: URL.createObjectURL(blob) };
-          } catch {
-            return { item, url: null };
-          }
-        }));
-        for (const entry of loaded) {
-          const figure = makeElement("figure", "album-item");
-          if (entry.url) {
-            const image = makeElement("img", "album-photo");
-            image.src = entry.url;
-            image.alt = entry.item.caption || "Fotografía del evento";
-            image.loading = "lazy";
-            figure.append(image);
-          } else {
-            figure.append(makeElement("div", "album-photo album-empty", "Vista previa no disponible"));
-          }
-          if (entry.item.caption) figure.append(makeElement("figcaption", "album-caption", entry.item.caption));
-          gallery.append(figure);
-        }
-        if (page.nextCursor) card.append(makeElement("p", "album-description", "Mostrando las primeras 30 fotografías. La carga de más páginas se habilitará próximamente."));
-      } catch (error) {
-        gallery.replaceWith(makeElement("p", "album-error", error instanceof Error ? error.message : "No se pudo abrir este álbum."));
+      await appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback);
+      if (!gallery.childElementCount) {
+        gallery.append(makeElement("p", "album-empty", "Aún no hay fotografías en este álbum."));
       }
     }
   } catch (error) {
