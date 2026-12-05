@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import type * as SQLite from 'expo-sqlite';
 import { createLanTransferInboxReceiver, discardStagedLanBundle, getStagedLanBundle, persistLanReceivedBundle } from './lan-bundle-inbox';
 import { sendLanScopedBundle } from './lan-transfer';
+import { getLanResumableTransferState } from './lan-transfer-resume';
 import type { LanSecureFrame } from './lan-secure-channel';
 import type { LanTcpSecureConnection } from './lan-tcp-transport';
 
@@ -173,6 +174,7 @@ test('receives a scope-bound bundle and persists it to the SQLite inbox', async 
   assert.equal(row.scope_id, SCOPE.id);
   assert.equal(row.sha256, sentResult.sha256);
   assert.equal(row.state, 'STAGED');
+  assert.equal(db.sessions.get(TRANSFER_ID)?.state, 'STAGED');
   assert.deepEqual(JSON.parse(row.payload_json), bundle);
 });
 
@@ -274,4 +276,26 @@ test('discard removes only the staged package in its exact scope', async () => {
   assert.equal(await discardStagedLanBundle(TRANSFER_ID, SCOPE, provider), true);
   assert.equal(db.rows.size, 0);
   assert.equal(await discardStagedLanBundle(TRANSFER_ID, SCOPE, provider), false);
+});
+
+
+test('persists each incoming chunk so an interrupted receiver can report missing indexes', async () => {
+  const db = new MemoryDatabase();
+  const { connection, sent } = mockConnection();
+  const bundle = portableBundle();
+  bundle.sections.posts[0].body = 'x'.repeat(200 * 1024);
+  const manifest = await sendLanScopedBundle(connection, SCOPE, bundle, async () => TRANSFER_ID);
+  assert.equal(sent.length, 3);
+  const receiver = createLanTransferInboxReceiver({
+    scope: SCOPE,
+    getDatabase: async () => db as unknown as SQLite.SQLiteDatabase,
+  });
+  await receiver.receive(asFrame(sent[0].payload));
+  await receiver.receive(asFrame(sent[1].payload));
+  receiver.close();
+  const state = await getLanResumableTransferState(db as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE);
+  assert.equal(state.session.byteLength, manifest.byteLength);
+  assert.deepEqual(state.receivedIndexes, [0]);
+  assert.deepEqual(state.missingIndexes, [1]);
+  assert.equal(db.sessions.get(TRANSFER_ID)?.state, 'RECEIVING');
 });
