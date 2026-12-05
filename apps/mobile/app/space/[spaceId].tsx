@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
 import { env } from '../../src/config/env';
 import { tokenStore } from '../../src/auth/token-store';
@@ -217,6 +217,15 @@ export default function SpaceAlbumsScreen() {
       loadingAlbumPromiseRef.current = null;
     };
   }, [refresh]);
+
+  // Refresh the approved-media picker whenever the member returns from capture.
+  // This keeps the album flow connected without exposing quarantined uploads.
+  useFocusEffect(useCallback(() => {
+    if (!selected) return;
+    void loadApprovedMedia().catch(reason => {
+      setError(reason instanceof Error ? reason.message : 'No se pudieron actualizar las fotografías aprobadas.');
+    });
+  }, [selected?.id, loadApprovedMedia]));
 
   const beginEditAlbum = () => {
     if (!selected) return;
@@ -444,6 +453,9 @@ export default function SpaceAlbumsScreen() {
         {role && role !== 'guest' ? <View style={styles.pickerSection}>
           <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
           <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
+          <Pressable onPress={() => router.push('/capture')} style={styles.createToggle}>
+            <Text style={styles.createToggleText}>＋ Capturar o elegir más fotografías</Text>
+          </Pressable>
           {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).map(media => (
             <View key={media.media_asset_id} style={styles.mediaRow}>
               <View style={styles.mediaInfo}>
