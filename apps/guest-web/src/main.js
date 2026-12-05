@@ -14,20 +14,24 @@ const successCopy = document.querySelector("#success-copy");
 let mode = "login";
 let busy = false;
 let accessToken = null;
+
 const inviteToken = extractInviteToken(window.location);
-if (inviteToken) {\n  sessionStorage.setItem("momentia.pending-invite", inviteToken);\n  window.history.replaceState(null, "", "/");\n}
+if (inviteToken) {
+  sessionStorage.setItem("momentia.pending-invite", inviteToken);
+  window.history.replaceState(null, "", "/");
+}
 const pendingToken = sessionStorage.getItem("momentia.pending-invite");
 
 function status(message, kind = "info") {
   statusBox.textContent = message;
-  statusBox.className = `notice ${kind}`;
+  statusBox.className = "notice " + kind;
   statusBox.hidden = !message;
 }
 
 function setBusy(value) {
   busy = value;
   submitButton.disabled = value;
-  submitButton.textContent = value ? "Procesando…" : mode === "login" ? "Iniciar sesión y aceptar" : "Crear cuenta";
+  submitButton.textContent = value ? "Procesando…" : (mode === "login" ? "Iniciar sesión y aceptar" : "Crear cuenta");
 }
 
 function renderMode() {
@@ -79,6 +83,7 @@ form.addEventListener("submit", async event => {
   } catch (error) {
     status(error instanceof Error ? error.message : "No se pudo aceptar la invitación.", "warning");
   } finally {
+    if (accessToken) await closeSession(accessToken).catch(() => undefined);
     accessToken = null;
     setBusy(false);
   }
