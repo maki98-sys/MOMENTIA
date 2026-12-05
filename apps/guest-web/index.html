@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10131a">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Acepta invitaciones a eventos de Momentia desde tu navegador.">
+  <title>Invitación a un evento · Momentia</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/config.js"></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="brand"><span class="brand-mark">M</span><span>MOMENTIA</span></header>
+    <section class="panel" aria-labelledby="page-title">
+      <p class="eyebrow">INVITACIÓN PRIVADA</p>
+      <h1 id="page-title">Te han invitado a un evento</h1>
+      <p class="intro">Puedes aceptar la invitación desde este navegador. No necesitas instalar la aplicación móvil.</p>
+      <div id="config-warning" class="notice warning" role="alert" hidden>Esta versión todavía no tiene configurados los servicios de Momentia.</div>
+      <div id="invite-status" class="notice" role="status" aria-live="polite" hidden></div>
+      <form id="auth-form" novalidate>
+        <label for="email">Correo electrónico</label>
+        <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="tu@correo.com">
+        <label for="password">Contraseña</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="Al menos 8 caracteres">
+        <button id="submit-button" class="primary" type="submit">Iniciar sesión y aceptar</button>
+      </form>
+      <div class="switch-row">
+        <span id="switch-copy">¿Aún no tienes cuenta?</span>
+        <button id="switch-mode" class="link" type="button">Crear cuenta</button>
+      </div>
+      <p class="fine-print">Para proteger el evento, la invitación se valida en los servidores de Momentia. El acceso depende de que el enlace siga vigente y tenga usos disponibles.</p>
+      <div id="success-panel" class="success" hidden>
+        <h2>Invitación aceptada</h2>
+        <p id="success-copy"></p>
+        <p class="fine-print">Esta primera versión web permite aceptar la invitación. Las funciones completas del álbum se habilitarán en una siguiente entrega.</p>
+      </div>
+    </section>
+    <footer>Momentia · Tus recuerdos, juntos.</footer>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
