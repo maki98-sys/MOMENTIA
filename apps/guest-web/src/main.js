@@ -1,4 +1,4 @@
-import { createAccount, isConfigured, redeemInvite, signIn } from "./api.js";
+import { closeSession, createAccount, isConfigured, redeemInvite, signIn } from "./api.js";
 import { extractInviteToken } from "./invite.js";
 
 const form = document.querySelector("#auth-form");
@@ -15,7 +15,7 @@ let mode = "login";
 let busy = false;
 let accessToken = null;
 const inviteToken = extractInviteToken(window.location);
-if (inviteToken) sessionStorage.setItem("momentia.pending-invite", inviteToken);
+if (inviteToken) {\n  sessionStorage.setItem("momentia.pending-invite", inviteToken);\n  window.history.replaceState(null, "", "/");\n}
 const pendingToken = sessionStorage.getItem("momentia.pending-invite");
 
 function status(message, kind = "info") {
