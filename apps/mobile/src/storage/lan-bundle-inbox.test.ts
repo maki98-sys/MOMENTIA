@@ -25,6 +25,8 @@ type StoredRow = {
 
 class MemoryDatabase {
   rows = new Map<string, StoredRow>();
+  sessions = new Map<string, Record<string, unknown>>();
+  chunks = new Map<string, Record<string, unknown>>();
 
   async withTransactionAsync(task: () => Promise<void>): Promise<void> {
     await task();
@@ -34,6 +36,34 @@ class MemoryDatabase {
     const [transferId, scopeType, scopeId, hash, byteLength, payloadJson, receivedAt] = params as [
       string, string, string, string, number, string, string,
     ];
+    if (sql.includes('INSERT OR IGNORE INTO lan_transfer_sessions')) {
+      const [id, scopeType, scopeId, byteLength, chunkCount, sha256, createdAt, updatedAt] = params as [string,string,string,number,number,string,string,string];
+      if (!this.sessions.has(id)) this.sessions.set(id, { transfer_id:id, scope_type:scopeType, scope_id:scopeId,
+        byte_length:byteLength, chunk_count:chunkCount, sha256, received_count:0, state:'RECEIVING',
+        created_at:createdAt, updated_at:updatedAt });
+      return { changes:1 };
+    }
+    if (sql.includes('INSERT OR IGNORE INTO lan_transfer_chunks')) {
+      const [id,index,length,sha256,data,createdAt] = params as [string,number,number,string,string,string];
+      const key = id + ':' + index;
+      if (!this.chunks.has(key)) this.chunks.set(key, { transfer_id:id, chunk_index:index, byte_length:length,
+        sha256, data_base64url:data, created_at:createdAt });
+      return { changes:1 };
+    }
+    if (sql.includes("SET state='STAGED'")) {
+      const [updatedAt,id,scopeType,scopeId] = params as [string,string,string,string];
+      const session = this.sessions.get(id);
+      if (!session || session.scope_type !== scopeType || session.scope_id !== scopeId
+        || session.state !== 'RECEIVING' || session.received_count !== session.chunk_count) return { changes:0 };
+      session.state = 'STAGED'; session.updated_at = updatedAt;
+      return { changes:1 };
+    }
+    if (sql.includes('UPDATE lan_transfer_sessions')) {
+      const [id,updatedAt,transferId] = params as [string,string,string];
+      const session = this.sessions.get(transferId);
+      if (session) { session.received_count = [...this.chunks.values()].filter(row => row.transfer_id === id).length; session.updated_at = updatedAt; }
+      return { changes:1 };
+    }
     if (sql.includes('DELETE FROM lan_received_bundles')) {
       const existing = this.rows.get(String(transferId));
       if (!existing || existing.scope_type !== scopeType || existing.scope_id !== scopeId || existing.state !== 'STAGED') return { changes: 0 };
@@ -54,7 +84,19 @@ class MemoryDatabase {
     return { changes: 1 };
   }
 
+  async getAllAsync<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+    if (!sql.includes('FROM lan_transfer_chunks')) return [];
+    return [...this.chunks.values()].filter(row => row.transfer_id === params[0])
+      .sort((a,b) => Number(a.chunk_index) - Number(b.chunk_index)).map(row => ({ chunk_index:row.chunk_index } as T));
+  }
+
   async getFirstAsync<T>(sql: string, params: unknown[] = []): Promise<T | null> {
+    if (sql.includes('FROM lan_transfer_sessions')) {
+      const row = this.sessions.get(String(params[0]));
+      if (!row || (sql.includes('scope_type=?') && (row.scope_type !== params[1] || row.scope_id !== params[2]))) return null;
+      return row as T;
+    }
+    if (sql.includes('FROM lan_transfer_chunks')) return (this.chunks.get(String(params[0]) + ':' + String(params[1])) as T | undefined) ?? null;
     const row = this.rows.get(String(params[0]));
     if (!row) return null;
     if (sql.includes('scope_type=? AND scope_id=?')
