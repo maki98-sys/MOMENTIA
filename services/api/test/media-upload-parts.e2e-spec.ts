@@ -1020,4 +1020,88 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     await expect(processing.claimDeletions('media-delete-after-expiry', 10)).resolves.toEqual([]);
   });
 
+
+  it('publishes a worker-processed image into an event album for a second active member', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-shared-pipeline-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const workerId = 'media-shared-pipeline-e2e';
+      const initialJobs = await processing.claim(workerId, 10);
+      expect(initialJobs.map(job => job.job_type).sort()).toEqual(['inspect', 'virus_scan']);
+      for (const job of initialJobs) {
+        await processing.complete(workerId, String(job.id), {
+          attempts: Number(job.attempts),
+          success: true,
+          ...(job.job_type === 'virus_scan' ? { scanVerdict: 'clean' } : {}),
+        });
+      }
+
+      const [variantJob] = await processing.claim(workerId, 10);
+      expect(variantJob.job_type).toBe('image_variants');
+      await processing.complete(workerId, String(variantJob.id), {
+        attempts: Number(variantJob.attempts),
+        success: true,
+        variants: [{
+          variantType: 'thumbnail',
+          storageKey: `variants/${assetId}/shared-album-thumbnail.webp`,
+          mimeType: 'image/webp',
+          sizeBytes: 512,
+          width: 320,
+          height: 240,
+          checksumSha256: 'c'.repeat(64),
+        }],
+        result: { variantCount: 1 },
+      });
+
+      const [finalizeJob] = await processing.claim(workerId, 10);
+      expect(finalizeJob.job_type).toBe('finalize');
+      await processing.complete(workerId, String(finalizeJob.id), {
+        attempts: Number(finalizeJob.attempts),
+        success: true,
+      });
+
+      const readyAsset = await pool.query(
+        'SELECT status,moderation_scan_status FROM media_assets WHERE id=$1',
+        [assetId],
+      );
+      expect(readyAsset.rows[0]).toEqual({ status: 'ready', moderation_scan_status: 'clean' });
+
+      const input = spaces.validateCreateInput({
+        type: 'EVENT',
+        name: 'Processed shared event',
+        visibility: 'private',
+        timezone: 'America/Guayaquil',
+      });
+      const created = await spaces.create(userId, input) as unknown as { id: string };
+      const spaceId = created.id;
+      createdSpaceIds.push(spaceId);
+      await pool.query(
+        "INSERT INTO space_memberships(space_id,user_id,role,state,joined_at) VALUES($1,$2,'member','active',now())",
+        [spaceId, otherUserId],
+      );
+      const album = await albums.create(userId, spaceId, {
+        name: 'Processed photos',
+        visibility: 'members',
+      });
+      const albumId = String(album.id);
+
+      await expect(albums.addItem(userId, spaceId, albumId, { mediaAssetId: assetId }))
+        .resolves.toMatchObject({ media_asset_id: assetId });
+      await expect(albums.listItems(userId, spaceId, albumId)).resolves.toMatchObject({
+        items: [expect.objectContaining({ media_asset_id: assetId })],
+      });
+      await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({
+        items: [expect.objectContaining({ media_asset_id: assetId })],
+      });
+      await expect(service.getAssetContent(otherUserId, assetId, 'original')).resolves.toMatchObject({
+        mimeType: 'image/jpeg',
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
 });
