@@ -11,8 +11,12 @@ Browser-based event invitation acceptance. This is a lightweight PWA and does no
 - Redeems the invitation through the existing authenticated API and preserves the invitation's configured role.
 - Keeps the MOMENTIA access and rotating refresh tokens in memory only while viewing albums; they are never written to localStorage or sessionStorage. The user can explicitly close the session, and the page also attempts to revoke it when closing.
 - Caches only the static app shell. Invite tokens are held temporarily in sessionStorage and are removed from the address bar; API requests and invite-bearing navigation responses are never cached.
+- Lists albums visible to the authenticated membership and shows album items in pages of up to 30 using the existing membership-checked media endpoints. Guests can load subsequent pages without reloading the album; cursor pagination follows the API's stable timestamp-and-ID ordering.
+- Allows invited guest members to contribute photos to member-visible albums. The API remains the authority for membership, album visibility, uploader ownership, media readiness, storage quota, validation, quarantine, scanning, and processing. Admin-only albums remain unavailable to guest members.
+- Supports selecting multiple JPEG, PNG, WebP, HEIC, or HEIF images, with an optional caption (up to 500 characters). The browser calculates a SHA-256 checksum, creates an upload using an idempotency key, sends the file to the existing upload-content endpoint, waits for processing to report a ready asset, and then adds that asset to the selected album.
+- Uploads currently use the existing direct upload endpoint (maximum 200 MB per file). The browser flow is sequential and does not yet implement resumable/chunked transfer, video upload, or automatic recovery after a network interruption. If a transfer is interrupted, the user may need to select the photo again; duplicate prevention across a newly started upload is not guaranteed by the browser flow.
 
-After accepting, the page lists albums visible to the authenticated membership and shows album items in pages of up to 30 using the existing membership-checked media endpoints. Guests can load subsequent pages without reloading the album; cursor pagination follows the API's stable timestamp-and-ID ordering. The browser experience is read-only: it does not upload, delete, caption or modify photos. Guest permissions remain enforced by the API; albums marked for admins are not exposed to guest members.
+The guest browser experience is intentionally limited: it does not provide comments, edit/delete operations, album administration, or other member-management tools.
 
 ## Runtime configuration
 
