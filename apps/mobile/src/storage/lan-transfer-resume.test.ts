@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import type * as SQLite from 'expo-sqlite';
 import { fromByteArray } from 'base64-js';
 import {
+  assembleLanResumableTransfer,
   beginLanResumableTransfer,
   getLanResumableTransferState,
+  markLanResumableTransferStaged,
   persistLanResumableChunk,
   readLanResumableChunks,
 } from './lan-transfer-resume';
@@ -34,7 +36,7 @@ class MemoryDatabase {
       });
       return { changes: 1 };
     }
-    if (sql.includes('UPDATE lan_transfer_sessions')) {
+    if (sql.includes("SET state='STAGED'")) {\n      const [updatedAt, id, scopeType, scopeId] = params as [string,string,string,string];\n      const session = this.sessions.get(id);\n      if (!session || session.scope_type !== scopeType || session.scope_id !== scopeId\n        || session.state !== 'RECEIVING' || session.received_count !== session.chunk_count) return { changes: 0 };\n      session.state = 'STAGED'; session.updated_at = updatedAt;\n      return { changes: 1 };\n    }\n    if (sql.includes('UPDATE lan_transfer_sessions')) {
       const [id, updatedAt, transferId] = params as [string,string,string];
       const session = this.sessions.get(transferId);
       if (session) { session.received_count = [...this.chunks.values()].filter(row => row.transfer_id === id).length; session.updated_at = updatedAt; }
@@ -112,4 +114,54 @@ test('rejects invalid indexes, wrong chunk lengths and scope-crossing reads', as
   await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 0, 'A'.repeat(250_000)), /supera el tamaño máximo/);
   await assert.rejects(persistLanResumableChunk(database, TRANSFER_ID, 0, fromByteArray(new Uint8Array([1,2])).replace(/=/g, '')), /longitud/);
   await assert.rejects(readLanResumableChunks(database, TRANSFER_ID, OTHER_SCOPE, [0]), /No existe/);
+});
+
+
+test('assembles complete persisted chunks, verifies the full digest and stages only after acceptance', async () => {
+  const database = db() as unknown as MemoryDatabase;
+  const bytes = new TextEncoder().encode(JSON.stringify({ protocol: 'MOMENTIA-LAN-BUNDLE', version: 1 }));
+  const data = fromByteArray(bytes).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  const { sha256 } = await import('@noble/hashes/sha256');
+  const digest = fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  await beginLanResumableTransfer(database as unknown as SQLite.SQLiteDatabase, {
+    transferId: TRANSFER_ID, scope: SCOPE, byteLength: bytes.length, chunkCount: 1, sha256: digest,
+  });
+  await persistLanResumableChunk(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, 0, data);
+  const assembled = await assembleLanResumableTransfer(
+    database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE,
+  );
+  assert.deepEqual(assembled.value, { protocol: 'MOMENTIA-LAN-BUNDLE', version: 1 });
+  assert.deepEqual(assembled.result, { transferId: TRANSFER_ID, byteLength: bytes.length, sha256: digest });
+  await markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE);
+  assert.equal(database.sessions.get(TRANSFER_ID)?.state, 'STAGED');
+  await assert.rejects(
+    markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE),
+    /no está completa o ya fue finalizada/,
+  );
+});
+
+test('does not assemble incomplete chunks or accept a mismatched full-payload digest', async () => {
+  const database = db();
+  const bytes = new TextEncoder().encode('{"ok":true}');
+  const data = fromByteArray(bytes).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  const { sha256 } = await import('@noble/hashes/sha256');
+  const digest = fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  await beginLanResumableTransfer(database, {
+    transferId: TRANSFER_ID, scope: SCOPE, byteLength: bytes.length, chunkCount: 1, sha256: digest,
+  });
+  await assert.rejects(
+    assembleLanResumableTransfer(database, TRANSFER_ID, SCOPE),
+    /fragmentos pendientes/,
+  );
+  await persistLanResumableChunk(database, TRANSFER_ID, 0, data);
+  const other = 'B'.repeat(43);
+  const tamperedDb = db();
+  await beginLanResumableTransfer(tamperedDb, {
+    transferId: TRANSFER_ID, scope: SCOPE, byteLength: bytes.length, chunkCount: 1, sha256: other,
+  });
+  await persistLanResumableChunk(tamperedDb, TRANSFER_ID, 0, data);
+  await assert.rejects(
+    assembleLanResumableTransfer(tamperedDb, TRANSFER_ID, SCOPE),
+    /integridad SHA-256/,
+  );
 });
