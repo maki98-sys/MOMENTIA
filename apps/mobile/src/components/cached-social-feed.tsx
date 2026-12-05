@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { apiRequest } from '../api/client';
@@ -73,6 +73,7 @@ export function CachedSocialFeed() {
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [busyPost, setBusyPost] = useState<string | null>(null);
   const [following, setFollowing] = useState<Record<string, boolean>>({});
+  const followOverridesRef = useRef<Set<string>>(new Set());
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [commentEditDraft, setCommentEditDraft] = useState('');
   const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
@@ -269,6 +270,8 @@ export function CachedSocialFeed() {
     setActionError(null);
     setBusyPost(userId);
     const wasFollowing = !!following[userId];
+    // A follow action made during/after hydration must win over a stale snapshot.
+    followOverridesRef.current.add(userId);
     setFollowing(previous => ({ ...previous, [userId]: !wasFollowing }));
     try {
       await apiRequest(`/users/${encodeURIComponent(userId)}/follow`, { method: wasFollowing ? 'DELETE' : 'POST' });
@@ -285,7 +288,14 @@ export function CachedSocialFeed() {
       .then(result => {
         if (!active) return;
         const accepted = Object.fromEntries(result.users.map(user => [user.userId, true]));
-        setFollowing(accepted);
+        setFollowing(previous => {
+          const next = { ...accepted };
+          for (const userId of followOverridesRef.current) {
+            if (previous[userId]) next[userId] = true;
+            else delete next[userId];
+          }
+          return next;
+        });
       })
       .catch(() => {
         // Keep the last known follow state if the connection is temporarily unavailable.
