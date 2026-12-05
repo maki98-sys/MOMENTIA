@@ -90,10 +90,12 @@ export async function beginLanResumableTransfer(
 export async function persistLanResumableChunk(
   db: SQLite.SQLiteDatabase,
   transferId: string,
+  scope: LanAuthorizationScope,
   index: number,
   base64UrlData: string,
 ): Promise<LanResumeState> {
-  if (!UUID.test(transferId) || !Number.isSafeInteger(index) || index < 0) {
+  if (!UUID.test(transferId) || !validScope(scope)
+    || !Number.isSafeInteger(index) || index < 0) {
     throw new Error('El índice o identificador del fragmento LAN no es válido.');
   }
   const bytes = decodeChunk(base64UrlData);
@@ -102,8 +104,9 @@ export async function persistLanResumableChunk(
       scope_type: LanAuthorizationScope['type']; scope_id: string; byte_length: number;
       chunk_count: number; state: string;
     }>(
-      'SELECT scope_type,scope_id,byte_length,chunk_count,state FROM lan_transfer_sessions WHERE transfer_id=?',
-      [transferId],
+      `SELECT scope_type,scope_id,byte_length,chunk_count,state
+       FROM lan_transfer_sessions WHERE transfer_id=? AND scope_type=? AND scope_id=?`,
+      [transferId, scope.type, scope.id],
     );
     if (!existingSession || existingSession.state !== 'RECEIVING' || index >= existingSession.chunk_count) {
       throw new Error('No existe una sesión LAN reanudable para este fragmento.');
@@ -133,9 +136,7 @@ export async function persistLanResumableChunk(
         [transferId, new Date().toISOString(), transferId],
       );
     });
-    return getLanResumableTransferState(db, transferId, {
-      type: existingSession.scope_type, id: existingSession.scope_id,
-    });
+    return getLanResumableTransferState(db, transferId, scope);
   } finally {
     bytes.fill(0);
   }
