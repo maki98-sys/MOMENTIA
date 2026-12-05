@@ -14,6 +14,7 @@ import {
   validateLanTransferReceipt,
 } from './lan-transfer-receipt';
 import type { LanTcpSecureConnection } from './lan-tcp-transport';
+import { beginLanResumableTransfer, persistLanResumableChunk } from './lan-transfer-resume';
 
 export type LanDurableTransferEndpoint = {
   /** Resolves only after the remote inbox has committed and its receipt is validated. */
@@ -102,6 +103,15 @@ export function createLanDurableTransferEndpoint(options: {
               reject: rejectReceipt,
               timer,
             };
+          },
+          async (manifest, chunks) => {
+            const db = options.getDatabase
+              ? await options.getDatabase()
+              : await (await import('./database')).getLocalDatabase();
+            await beginLanResumableTransfer(db, manifest);
+            for (const chunk of chunks) {
+              await persistLanResumableChunk(db, manifest.transferId, manifest.scope, chunk.index, chunk.data);
+            }
           },
         );
         return await receiptPromise;
