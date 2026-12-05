@@ -1,0 +1,442 @@
+# Auditoría integral actual de MOMENTIA
+
+**Fecha de corte:** 2026-12-05 (UTC)  
+**Rama:** `main`  
+**HEAD auditado:** `3505f34caf77c409f22541f88c71e5120271bc94`  
+**Alcance:** repositorio completo: producto, arquitectura, datos, API, worker multimedia, aplicación móvil, PWA de invitados, sincronización, LAN, seguridad, infraestructura, pagos, CI, documentación y deuda de integración.  
+**Método:** inspección del árbol y archivos de `main`, lectura de contratos y pantallas principales, inventario de pruebas, revisión de PRs abiertas y lectura de ejecuciones CI asociadas al HEAD.  
+**Límites:** no se ejecutaron dispositivos físicos, proyecto Firebase real, proveedor S3/R2 productivo, Redis productivo, despliegue, DAST/pentest, cuentas de tiendas ni pruebas con usuarios externos. Los resultados que dependen de estos elementos se marcan como pendientes, no como aprobados.
+
+> **Este informe sustituye como fuente de estado actual a los porcentajes e inventarios anteriores.** Los informes fechados previos se conservan como historial, pero no se reutilizan sus porcentajes como estado de hoy.
+
+---
+
+## 1. Dictamen ejecutivo
+
+MOMENTIA no es un proyecto vacío ni una maqueta: tiene una API NestJS modular, esquema PostgreSQL extenso, worker multimedia con integración FFmpeg y adaptadores de almacenamiento, app móvil Expo/React Native, PWA para invitados, cola offline persistente y un protocolo LAN autenticado. También dispone de pruebas backend y de infraestructura automatizada.
+
+El bloqueo dominante es la **integración funcional completa del producto**: que una persona pueda crear o unirse a un espacio, capturar o seleccionar una foto, subirla de forma segura, esperar procesamiento, verla en un álbum/timeline, compartir cambios con otros miembros y conservar un comportamiento correcto al perder la conexión. En paralelo faltan la experiencia completa del diario de pareja, reproducción musical real, sincronización LAN con confirmación durable y la preparación de producción.
+
+### Conclusiones principales
+
+1. **Backend:** base considerable y con pruebas amplias. La ejecución de API del HEAD actual aprobó 73 suites/823 tests unitarios y 26 suites/167 E2E; además completó typecheck, build, contenedor y pruebas del worker. Esto acredita esos recorridos automatizados, no todos los requisitos de producto.
+2. **Datos:** existen 70 migraciones SQL, desde `0001` hasta `0139` (numeración no continua). El workflow API actual aplicó migraciones, pero el workflow especializado de base de datos —idempotencia, integridad, query plans, carga, backup/restore, SQLite y concurrencia— no aparece ejecutado sobre el HEAD actual al corte.
+3. **Móvil:** hay 17 rutas/pantallas principales y módulos de almacenamiento local. CI valida compatibilidad Expo, TypeScript, política de rutas, carga por partes y ocho suites LAN. No existen pruebas UI/E2E móviles completas ni builds firmadas Android/iOS en el repositorio.
+4. **Multimedia:** la carga móvil reanudable ya está en `main`: fragmentos de 4 MiB, SHA-256 incremental, upload ID persistido y reconciliación con partes recibidas por API. Falta validar en teléfonos reales interrupciones, reinicios y memoria; también falta cerrar el flujo de extremo a extremo hasta álbum/feed.
+5. **PWA:** tiene invitaciones, autenticación de invitado, álbum autorizado y carga multipart de imágenes con hashing incremental y reanudación al volver a seleccionar el mismo archivo. No restaura automáticamente el file handle tras reiniciar el navegador y no sustituye la app completa.
+6. **Offline/LAN:** la cola SQLite, pull de cambios, orquestador foreground y transporte LAN cifrado están implementados en buena parte. El orquestador depende de que la app esté activa; LAN aún no confirma al emisor que el paquete se haya importado durablemente y no alimenta todavía la caché canónica autorizada.
+7. **Parejas:** existe backend para invitaciones/diario y autorización; la pantalla móvil solo lista espacios COUPLE. El editor/lector y el ciclo criptográfico de claves no están listos. No habilitar escritura real.
+8. **Social Audio:** hay API de sesiones, cola, votos y presencia WebSocket, más UI de coordinación. No hay SDK/reproductor autorizado ni sincronización de reproducción en dispositivos.
+9. **Seguridad:** la configuración productiva ahora falla si falta proveedor de identidad, TLS de PostgreSQL o almacenamiento S3. Esto es hardening de configuración; no reemplaza revisión completa de autorización, pentest, DAST, revisión criptográfica ni validación operativa.
+10. **Lanzamiento:** no hay evidencia de entorno productivo, CI/CD de publicación, builds firmadas, tiendas, backups programados probados ni proveedores reales configurados.
+
+**Dictamen:** proyecto en desarrollo técnico avanzado por componentes, pero no listo para beta pública ni producción. No se asigna un porcentaje global nuevo en esta auditoría: el antiguo 35.18% queda obsoleto y no es defendible como medición actual sin una matriz de requisitos ponderados.
+
+---
+
+## 2. Inventario verificable del repositorio
+
+| Área | Inventario en el HEAD auditado |
+|---|---:|
+| Archivos rastreados (todos los tipos) | 506 |
+| Archivos de migración SQL | 70 |
+| Código fuente API en `services/api/src` | 173 archivos |
+| Suites unitarias API | 73 |
+| Suites E2E API | 26 |
+| Archivos bajo `apps/mobile` | 82 |
+| Tests móviles | 10 |
+| Archivos PWA invitado | 17 |
+| Suites PWA | 3 |
+| Workflows GitHub Actions | 5 |
+| Dominios API principales | 20 |
+
+Los 20 dominios API observados son: albums, audio, auth, billing, couple-invitations, couple-journal, events, health, invitations, media, memberships, moderation, notifications, observability, privacy, profile, social, spaces, sync y timeline.
+
+La app móvil tiene rutas para inicio/feed, perfil, captura, composición, eventos, invitaciones, espacios, círculos, parejas, audio, login, registro y recuperación. Tener una ruta no implica que toda la funcionalidad esté integrada.
+
+---
+
+## 3. Evidencia CI del corte actual
+
+### Ejecuciones asociadas al HEAD `3505f34`
+
+| Workflow | Run | Resultado | Evidencia |
+|---|---:|---|---|
+| API Check | `47478949666` | Aprobado | 73 suites / 823 tests unitarios; 26 suites / 167 E2E; migraciones; typecheck; build; Docker; worker + FFmpeg |
+| API Coverage | `47478949651` | Aprobado | Statements 77.71%, branches 70.34%, functions 86.31%, lines 82.61% |
+| Mobile Check | `47478949673` | Aprobado | Expo compatibility, TypeScript, route-policy, multipart, LAN crypto/framing/TCP/handshake/auth/transfer/inbox/import |
+
+Los porcentajes de cobertura son de la API, no del producto ni de la app móvil.
+
+### Cobertura que todavía no demuestra CI
+
+- La workflow `database-check` especializada no fue observada en ejecución sobre el HEAD auditado. Debe ejecutarse para validar idempotencia, ledger, constraints, seeds, query plans, smoke de 10k filas, backup/restore, SQLite y concurrencia.
+- La PWA tiene tres suites y checks aprobados en las entregas #279/#280; se debe repetir su suite al tocar PWA, no por rutina si no cambió.
+- No hay Detox/Maestro/Appium ni E2E UI nativo que pruebe los flujos reales en Android/iOS.
+- No hay build Android/iOS firmado ni instalación automatizada en CI.
+
+---
+
+## 4. Arquitectura, contratos y estructura
+
+### Estado observado
+- App móvil: Expo, React Native, TypeScript, Expo Router.
+- Web invitado: PWA TypeScript independiente.
+- Backend: NestJS, Node.js 22+, PostgreSQL y WebSockets.
+- Worker multimedia separado: Node.js, Sharp, FFmpeg y almacenamiento local/S3.
+- Datos locales móviles: SQLite; tokens en Expo SecureStore.
+- Storage multimedia: adaptadores local/S3; la API conserva metadatos y claves de objetos, no debería exponer rutas físicas.
+- Redis está contemplado en el stack para coordinación de tiempo real/escala horizontal, pero no es requisito para ejecución local simple y no está configurado en producción.
+
+### Hallazgos
+- El repositorio no tiene un `package.json` raíz ni workspace monorepo central. Los paquetes se instalan y verifican por área. Es viable, pero el onboarding y la orquestación de comandos pueden ser inconsistentes.
+- No se encontró `apps/mobile/android`, `apps/mobile/ios`, `eas.json` ni configuración Fastlane/tiendas en el árbol actual. El modelo Expo managed puede generar proyectos nativos, pero el proceso de build y firma aún no está preparado/documentado de forma ejecutable.
+- La documentación raíz mantenía afirmaciones obsoletas sobre PWA, autenticación y offline; esta auditoría incluye la corrección documental.
+- No hay matriz de trazabilidad de requisitos que conecte requisito → código → pruebas → aceptación → entorno. Esto impide calcular un porcentaje global fiable.
+
+### Trabajo necesario
+1. Mantener contratos API/versionado alineados entre API, app y PWA.
+2. Definir comandos de desarrollo y CI por paquete, con versiones de Node y dependencias fijadas.
+3. Añadir matriz de trazabilidad y responsables/criterios de aceptación.
+4. Definir política de compatibilidad de esquema SQLite y actualizaciones de app.
+
+---
+
+## 5. Base de datos y persistencia
+
+### Evidencia
+- PostgreSQL es el almacenamiento relacional principal.
+- Hay 70 migraciones; los nombres no forman una secuencia numérica simple y el último archivo ordenado es `0139_event_invitations.sql`.
+- Existen scripts de migración, constraints, seeds, query plans, smoke test de timeline, backup/restore, verificación de SQLite y prueba concurrente de membresía COUPLE.
+- SQLite móvil contiene cola de operaciones, borradores multimedia, caché/snapshots y datos de importación LAN separados.
+
+### Evaluación
+La base relacional tiene cobertura de dominios amplia y CI API aplica migraciones en una base PostgreSQL 16 limpia. Falta una ejecución reciente del workflow especializado sobre el HEAD de este corte, además de validación de volumen, recuperación y operación real.
+
+### Brechas
+- README de database afirmaba que el runner aplicaba 0001–0066 y citaba un run/commit antiguo; se corrige en este trabajo.
+- Verificar la migración completa en DB workflow, incluida idempotencia y backup/restore.
+- Definir política de cifrado/retención y protección de datos locales en SQLite.
+- Ejecutar pruebas de carga representativas, no solo smoke sintético.
+- Probar restauración de backups en un entorno separado y medir RPO/RTO.
+- Verificar que borrado, exportación, revocación y tombstones se reflejen en snapshots/caché local.
+
+**Estado:** esquema y persistencia implementados ampliamente; hardening operacional y validación actual pendiente.
+
+---
+
+## 6. Backend API
+
+### Dominios encontrados
+- **Auth:** identidad Firebase/OIDC, dispositivos, sesiones, refresh/revocación.
+- **Profile/social:** perfil, relaciones, feed, posts, comentarios, reacciones, visibilidad y moderación.
+- **Spaces/memberships/invitations/events:** espacios, roles, solicitudes, invitaciones, RSVP y eventos.
+- **Albums/timeline/media:** álbumes, items, timeline, uploads, assets, autorización y estado de procesamiento.
+- **Couple:** invitaciones, consentimiento, diario y sobres de claves.
+- **Audio:** sesiones, host, participantes, queue, votes y realtime presence.
+- **Sync:** operaciones offline, snapshots, cursors y cambios autorizados.
+- **Privacy/moderation:** bloqueo, reportes, restricciones y flujos de privacidad.
+- **Billing/notifications/observability/health:** bases de cuotas, billing, push, métricas y health checks.
+
+### Evaluación
+La ejecución actual confirma que las suites API y E2E existentes pasan en el corte. Los 823 tests unitarios y 167 E2E son evidencia sólida para los casos cubiertos; no prueban que todos los casos de producto, abuso, concurrencia o integraciones externas estén cubiertos.
+
+### Brechas transversales
+1. Mapear cada endpoint a rol, recurso, membresía, audiencia y estado de cuenta.
+2. E2E multiusuario para bloqueos, revocaciones, permisos de álbum, visibilidad y caché.
+3. Pruebas de idempotencia, reintentos, límites, rate-limit y errores de proveedor.
+4. Validar transacciones y condiciones de carrera en operaciones de membresía y autorización.
+5. Confirmar paginación/cursors y consistencia de snapshots tras cambios de permisos.
+6. Alinear documentación de endpoints con DTOs y respuestas reales.
+
+**Estado:** backend ampliamente implementado y con CI aprobada; integración de cliente y cobertura funcional restante por cerrar.
+
+---
+
+## 7. Worker multimedia
+
+### Evidencia
+- Worker separado con TypeScript, Sharp, FFmpeg y adaptadores de almacenamiento.
+- CI instala FFmpeg y ejecuta pruebas de integración del worker.
+- API media maneja upload, multipart, asset status, autorización, cuarentena y procesamiento.
+
+### Brechas
+- Despliegue del worker, escalado, concurrencia y colas reales no están demostrados en producción.
+- Debe probarse reintento de jobs, poison messages, limpieza de temporales, idempotencia y recuperación tras crash.
+- Reconciliar objetos huérfanos si el proceso cae entre escritura S3 y commit DB.
+- Definir límites por usuario/espacio, tipos permitidos, antivirus/decodificación y protección contra archivos malformados.
+- Confirmar lifecycle de objetos, retención y borrado definitivo.
+
+**Estado:** integración automatizada local/CI aprobada; operación productiva pendiente.
+
+---
+
+## 8. App móvil
+
+### Implementado en código
+- Expo Router y navegación de las experiencias principales.
+- Pantallas de autenticación y cliente Firebase Identity Toolkit REST; sesión MOMENTIA y SecureStore.
+- Guard de rutas privadas.
+- Feed social con caché y acciones conectadas a API.
+- Listado de espacios, eventos, invitaciones, QR y pantallas de álbum/espacio.
+- Círculos con listado/descubrimiento/solicitudes y almacenamiento LAN separado.
+- Parejas: lista de espacios COUPLE, no diario de contenido completo.
+- Audio: coordinación de sesiones, cola, votos, participantes y socket presence.
+- Captura desde cámara/galería a borrador local.
+- Carga móvil multipart reanudable de 4 MiB con hash incremental y reconciliación remota.
+- Cola SQLite, pull/snapshot y orquestador de sincronización foreground.
+- Transporte LAN cifrado, framing, TCP, handshake autenticado, bundle inbox e importación a almacén LAN separado.
+
+### Brechas
+1. No hay pruebas UI/E2E nativas que recorran pantallas con dos cuentas.
+2. No hay builds instalables firmadas ni validación en hardware.
+3. Configuración Firebase real y prueba de correo verificado/refresh/revocación pendiente.
+4. Revisar estados de carga y UX de error/reintento/procesamiento/ready.
+5. Conectar de extremo a extremo captura → upload → ready → post/album → feed/timeline.
+6. Completar diario de pareja con modelo criptográfico aprobado.
+7. Implementar reproducción de Social Audio; hoy la UI coordina sesiones y no reproduce música.
+8. Añadir pruebas de accesibilidad, tamaños de pantalla, permisos, background/foreground y consumo de memoria.
+9. Revisar limpieza de temporales y borradores locales después de publicación, cancelación y logout.
+
+**Estado:** frontend real en desarrollo, no completo ni validado en dispositivos.
+
+---
+
+## 9. PWA de invitados
+
+### Implementado
+- Invitaciones y enlaces de acceso.
+- Autenticación invitado con Firebase y sesión MOMENTIA.
+- Lista de álbumes permitidos y autorización.
+- Carga múltiple de imágenes, multipart, hash SHA-256 incremental, retries y polling de procesamiento.
+- Recuperación parcial: si el usuario vuelve a seleccionar el mismo archivo, compara nombre/tamaño/checksum y omite partes remotas coincidentes.
+
+### Límites
+- Tras cerrar/reiniciar el navegador no recupera automáticamente el file handle; el invitado debe volver a seleccionar el archivo.
+- No es una app social completa ni implementa todas las experiencias.
+- Alcance limitado a imágenes y acciones definidas por la PWA; no reemplaza administración completa del evento ni edición/moderación de contenido.
+- Falta validar CSP, dominio, service worker/cache, navegadores reales, cámara y permisos en dispositivos de invitados.
+
+**Estado:** flujo de invitado funcional en alcance acotado; falta validación real de navegadores y despliegue.
+
+---
+
+## 10. Auditoría funcional por experiencia
+
+### 10.1 Feed social
+**Estado:** parcialmente integrado.  
+**Base existente:** feed móvil, perfiles, publicaciones, comentarios/reacciones/seguimiento y endpoints de privacidad/moderación.  
+**Pendiente:** E2E de dos cuentas para seguir/aceptar, publicar, reaccionar, comentar, bloquear y comprobar que el contenido desaparece/revoca; UI de estados vacíos, offline, rate-limit, error y paginación; validar audiencia en API y caché.  
+**Aceptación:** servidor impone autorización; UI y caché no exponen publicaciones tras bloqueo/revocación; paginación y reconexión no duplican ni pierden items.
+
+### 10.2 Eventos y álbumes
+**Estado:** parcialmente integrado.  
+**Base existente:** crear espacios, invitaciones, QR/enlace, membresías, RSVP, pantalla de espacio, álbumes, upload y procesamiento de medios.  
+**Pendiente:** flujo completo usuario A crea evento → B acepta → B captura/sube → worker procesa → asset ready → álbum/timeline actualiza → A lo ve; permisos por rol, expiración/revocación de invitación y revocación de membresía con caché.  
+**Aceptación:** solo miembros autorizados pueden ver/añadir medios; medios no listos no se publican; cambios llegan al segundo dispositivo.
+
+### 10.3 Parejas y diario
+**Estado:** backend parcial; frontend de diario no implementado.  
+**Base existente:** invitaciones, consentimiento, endpoints de diario cifrado y key envelopes; tipos de operaciones offline reservados.  
+**Pendiente crítico:** identidad criptográfica por dispositivo, intercambio autenticado, claves independientes, cifrado/descifrado local, rotación, revocación, recuperación sin puerta trasera, UI, adjuntos y E2E entre dos usuarios/dispositivos.  
+**Aceptación:** servidor nunca recibe texto plano; solo miembros autorizados descifran; revocación y recuperación siguen un modelo revisado. No habilitar diario hasta revisión criptográfica independiente.
+
+### 10.4 Círculos privados
+**Estado:** parcial.  
+**Base existente:** espacios CIRCLE, descubrimiento, solicitudes de unión, miembros/roles, caché y bundles LAN.  
+**Pendiente:** flujo de creación/invitación/aprobación/expulsión, permisos exactos por rol, álbumes, revocación de acceso y actualización de caché en dos dispositivos.  
+**Aceptación:** un miembro revocado no puede acceder por API ni por snapshots autorizados antiguos; la importación LAN no altera la caché canónica del servidor.
+
+### 10.5 Social Audio
+**Estado:** coordinación de sesión, no reproducción sincronizada.  
+**Base existente:** sesiones, cola, votos, host, participantes, estado de playback y WebSocket presence.  
+**Pendiente:** elegir proveedor con API/SDK y derechos permitidos; implementar reproductor, control de sesión, sincronización de reloj/posición, drift correction, reconexión, cambio de host, estados de buffering y pruebas físicas.  
+**Aceptación:** dos o más dispositivos reproducen una fuente autorizada con deriva acotada y UX de desconexión. No usar scraping ni fuentes no autorizadas.
+
+---
+
+## 11. Offline y sincronización por Internet
+
+### Base existente
+- Cola SQLite con identificadores de operación, dependencias, batches, idempotencia, reintentos/backoff y estados.
+- Pull de cambios por cursor y snapshots autorizados.
+- Orquestador escucha AppState y cambios de red; solo drena la cola con app activa y sesión presente.
+- Borradores multimedia locales con upload ID y reanudación multipart.
+
+### Brechas
+1. No hay evidencia de background sync fiable con app suspendida/cerrada. Diseñar con límites de Android/iOS (BGTaskScheduler/WorkManager/Expo TaskManager) y no prometer ejecución garantizada.
+2. Añadir matriz de conflictos por entidad: post, reacción, comentario, membresía, RSVP, invitación, álbum, diario.
+3. Validar reinicio forzado, pérdida de red durante cada fase, token expirado, logout y revocación.
+4. Evitar que operaciones dependientes queden bloqueadas indefinidamente; añadir inspección y recuperación de cola.
+5. Verificar tombstones, snapshots, cursores, duplicados e idempotencia tras restaurar backup.
+6. Conectar feedback de estado a UX para que el usuario distinga local, en cola, procesando, sincronizado y error.
+
+**Estado:** base offline-first real; no certificada como sincronización background completa.
+
+---
+
+## 12. LAN / transferencia local
+
+### Base existente
+- Descubrimiento local, QR/handshake, autenticación, canal cifrado, framing, TCP, chunks y límites.
+- Transferencia de bundles para EVENT/CIRCLE/ALBUM, verificación SHA-256, inbox durable e importación idempotente a tablas separadas.
+- Los bundles importados no escriben directamente en las tablas/caché canónica autorizada.
+
+### Brechas críticas
+1. El emisor transmite manifest/chunks y retorna después de encolar/enviar; no existe ACK de importación durable de extremo a extremo.
+2. Falta reanudación por transferencia y reconocimiento de chunks tras desconexión.
+3. Falta UX completa de descubrimiento, selección de dispositivo, autorización, progreso, cancelación y resultado.
+4. Falta política de conflicto/merge para datos LAN y reconciliación posterior con servidor.
+5. Límite de paquete de 8 MiB y tipos de datos soportados limitan el uso para multimedia grande; las fotos requieren ruta de transferencia dedicada o integración con borradores/media pipeline.
+6. No hay pruebas físicas entre dos teléfonos en Wi-Fi local sin Internet, incluyendo aislamiento de cliente/router y permisos de SO.
+
+**Estado:** protocolo y almacenamiento local implementados; producto LAN no completo.
+
+---
+
+## 13. Seguridad, privacidad y abuso
+
+### Controles presentes
+- Firebase/OIDC validation, sesiones MOMENTIA, refresh/revocación y registro de dispositivo.
+- Rutas móviles privadas protegidas.
+- Tokens en SecureStore.
+- Helmet, CORS cerrado por defecto, guards de API, JWKS issuer/audience.
+- Autorización de media y signed URLs cortas.
+- Moderación, bloqueos, privacidad, borrado y cifrado de tokens push.
+- En producción se exige proveedor de identidad, `DATABASE_SSL=true`, `MEDIA_STORAGE_PROVIDER=s3` y tokens de worker; si se configura endpoint S3 en producción, debe usar HTTPS.
+
+### Pendientes
+- Threat model formal actualizado y revisión de cada endpoint por objeto/rol/estado.
+- DAST, pentest, dependency/SBOM scan y gestión de vulnerabilidades.
+- Rate limiting y protección de abuso en login, invitaciones, upload, comments, audio y endpoints costosos.
+- CSP, cabeceras y hosting seguro de PWA.
+- Cifrado local/backup y gestión de claves por dispositivo.
+- Revisión criptográfica del diario de pareja.
+- Seguridad de secretos, rotación, backups, logs sin PII/tokens y alertas.
+- Verificar que producción no use filesystem efímero, DB sin TLS ni proveedor de identidad incompleto.
+- Revisar cumplimiento de privacidad, consentimiento, borrado/exportación, política de menores y términos con asesoría legal.
+
+**Estado:** controles técnicos importantes y validación de configuración; no es certificación de seguridad.
+
+---
+
+## 14. Infraestructura, operación y lanzamiento
+
+### Estado observado
+- Workflows CI para API, cobertura, DB, móvil y PWA.
+- API Docker build en CI.
+- Worker build/test en CI.
+- No se observa despliegue productivo ni release pipeline de tiendas.
+- No hay `eas.json`, builds firmadas, Fastlane ni directorios nativos Android/iOS versionados en el corte.
+- No se acredita Firebase real, S3/R2 real, Redis gestionado, push en producción, DNS, TLS, backups programados ni alertas conectadas.
+
+### Pendiente
+1. Elegir y crear entornos dev/staging/prod con secretos separados.
+2. Firebase Auth, dominios autorizados y reglas/config; probar flujo de verificación.
+3. PostgreSQL administrado con TLS, backups y restauración probada.
+4. S3/R2 privado, lifecycle, IAM mínimo, CORS controlado, cifrado y limpieza.
+5. Redis si el despliegue requiere varias instancias/coordinación de sockets.
+6. Despliegue API + worker, health checks, autoscaling, límites, logs y alertas.
+7. EAS build profiles, firma Android/iOS, TestFlight/Play internal testing y política de release.
+8. Dominio, CSP, PWA manifest/service worker, monitoreo de errores y analytics respetuosos de privacidad.
+9. Runbooks de incidentes, rollback, migraciones, backup/restore y respuesta a abuso.
+
+**Estado:** no listo para producción ni publicación.
+
+---
+
+## 15. Billing, monetización y cumplimiento comercial
+
+### Base existente
+Hay un dominio billing en backend y conceptos de entitlement/cuotas. Esto no acredita integración de cobro, facturación ni cumplimiento de tiendas.
+
+### Pendiente
+- Definir tiers, cuotas, límites de almacenamiento, retención, costo por GB/egress/processing y política de abuso.
+- Decidir compras digitales para funciones/almacenamiento dentro de apps conforme a reglas de Apple/Google en los mercados de distribución.
+- Validar PayPhone u otros medios para compras web/servicios permitidos, fiscalidad ecuatoriana, RUC/RIMPE, facturación y conciliación.
+- Implementar estados de compra, webhook firmado, idempotencia, reembolsos, cancelación, expiración y restore purchases.
+- No publicar precios hasta modelar costo real de almacenamiento, transferencia y procesamiento.
+
+**Estado:** backend parcial; pagos y operación comercial pendientes.
+
+---
+
+## 16. Documentación y deuda documental detectada
+
+- Root `README.md` afirmaba que PWA, offline y autenticación UI seguían pendientes; ya no representa el estado real.
+- `database/README.md` afirmaba 0001–0066 y citaba un run/commit antiguo; ya no representa las 70 migraciones actuales.
+- `PROJECT-STATUS.md` conserva porcentajes ponderados anteriores (35.18%) que no tienen trazabilidad suficiente. Se debe marcar explícitamente como histórico y dejar de usarlo para reportar avance actual.
+- Los README por paquete deben describir comandos y limitaciones reales, no prometer funcionalidades no validadas.
+- Mantener decisiones pendientes, contratos y runbooks alineados con código y proveedores aprobados.
+
+---
+
+## 17. Pull requests abiertas al corte
+
+| PR | Tema | Evaluación al corte | Acción segura |
+|---|---|---|---|
+| #119 | Firebase SDK client/session | Divergida: 6 commits exclusivos y 167 commits de main no incorporados; añade dependencia Firebase y una segunda vía de sesión frente al cliente REST actual. | No fusionar. Comparar diseño; integrar solo cambios necesarios tras pruebas y resolver duplicidad de autenticación. |
+| #218 | Integridad de staging S3 | Divergida: 3 commits exclusivos, 69 commits de main no incorporados; cambios de seguridad útiles en worker. | No forzar. Rebase/port selectivo y ejecutar API/worker CI. |
+| #117 | Runbook worker | Divergida: 1 commit exclusivo y 168 commits de main no incorporados. | Extraer solo documentación aún vigente o cerrar si duplicada. |
+| #120 | Auditoría comercial/operaciones | Divergida: 2 commits exclusivos y 167 commits de main no incorporados. | Revisar el contenido y portar decisiones vigentes a la auditoría actual. |
+| #1, #10, #38 | PRs sociales antiguas | Base histórica distinta de main. | No integrar sin comparar: el código actual ya tiene dominios social y E2E. |
+
+Las cifras ahead/behind provienen de comparar cada head con `main` en este corte; no significan que todos los commits sean independientes o útiles. No se debe fusionar ninguna de estas PRs a ciegas.
+
+---
+
+## 18. Plan de cierre ordenado para evitar repetir trabajo
+
+Cada bloque se trabaja una sola vez con: requisito → inspección de código existente → implementación mínima → tests nuevos o reutilizados → CI → PR → aceptación. No se reescribe una función ya presente si el hueco es de integración.
+
+### Bloque A — Cierre del recorrido foto/evento (prioridad máxima)
+1. Mapear API real y UI actual para evento, membresía, álbum, upload, asset status y timeline.
+2. Añadir E2E API que cubra evento/álbum + carga + ready + autorización de segundo miembro donde falte.
+3. Conectar UI móvil para que un miembro pueda seleccionar y adjuntar solo assets `ready` al álbum autorizado.
+4. Añadir estados de procesamiento y errores; no duplicar upload client.
+5. Validar permisos con dos usuarios, revocación y caché.
+6. Probar en Android/iOS cuando exista Development Build.
+
+### Bloque B — Feed y círculos
+1. Reusar endpoints y caché actuales.
+2. Completar estados de follow/private/block y ciclo de círculo.
+3. Añadir pruebas UI/E2E multiusuario y revocación.
+
+### Bloque C — Offline/Internet y LAN
+1. Especificar conflictos por tipo de operación.
+2. Añadir recuperación de cola y observabilidad.
+3. Implementar ACK durable de LAN, reanudación y merge controlado.
+4. Añadir pruebas de reinicio/red y pruebas físicas.
+
+### Bloque D — Parejas
+1. ADR de modelo criptográfico.
+2. Implementación cliente y rotación/revocación.
+3. Revisión criptográfica independiente.
+4. UI y E2E solo después de aprobar el modelo.
+
+### Bloque E — Social Audio
+1. Seleccionar proveedor autorizado y verificar condiciones/licencias.
+2. Implementar reproductor y sincronización.
+3. Probar drift, buffering, host handoff y reconexión.
+
+### Bloque F — Seguridad/producción/lanzamiento
+1. Ejecutar DB full workflow.
+2. Completar threat model, DAST y pentest.
+3. Configurar staging, proveedores, Redis si aplica, backups y alertas.
+4. Firmar builds, beta cerrada, correcciones y release.
+5. Billing y cumplimiento antes de cobrar.
+
+---
+
+## 19. Reglas de aceptación y medición desde este corte
+
+No se publicará un porcentaje global hasta que cada requisito tenga:
+- ID estable y descripción verificable;
+- peso acordado;
+- estado: no iniciado / en desarrollo / implementado en main / test automatizado / validado en dispositivo / validado en staging / producción;
+- referencia a archivo, PR, suite y resultado;
+- dependencia externa y responsable cuando aplique.
+
+Solo los requisitos con criterios de aceptación cumplidos reciben crédito completo. Implementación sin test, test sin integración y configuración sin entorno real se contabilizan por separado.
+
+**Línea base nueva:** auditoría completa del HEAD `3505f34`. El 35.18% histórico queda retirado como cifra de avance actual. La próxima cifra se calculará desde la matriz, no desde memoria, número de archivos o líneas de código.
