@@ -166,6 +166,7 @@ const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 async function uploadPartWithRetry(uploadId, partNumber, bytes, checksum) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
+    let retryable = false;
     try {
       const response = await authenticatedFetch(
         "/media/uploads/" + encodeURIComponent(uploadId) + "/parts/" + partNumber,
@@ -181,15 +182,20 @@ async function uploadPartWithRetry(uploadId, partNumber, bytes, checksum) {
       if (response.ok) return await response.json().catch(() => ({}));
       const payload = await response.json().catch(() => null);
       const message = payload?.message ?? "No se pudo subir una parte de la fotografía.";
-      const error = new Error(Array.isArray(message) ? message.join(", ") : String(message));
-      if (![408, 425, 429, 500, 502, 503, 504].includes(response.status)) throw error;
-      lastError = error;
+      lastError = new Error(Array.isArray(message) ? message.join(", ") : String(message));
+      retryable = [408, 425, 429, 500, 502, 503, 504].includes(response.status);
+      if (!retryable) throw lastError;
     } catch (error) {
-      lastError = error;
-      if (error?.name !== "TypeError" && !/network|fetch|failed/i.test(String(error?.message ?? ""))) {
-        if (attempt === 2) throw error;
+      if (error === lastError && retryable) {
+        // The server returned a transient HTTP status; retry the same part.
+      } else if (error?.name === "TypeError") {
+        lastError = error;
+        retryable = true;
+      } else {
+        throw error;
       }
     }
+    if (!retryable) throw lastError ?? new Error("No se pudo subir una parte de la fotografía.");
     if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 500 * (2 ** attempt)));
   }
   throw lastError ?? new Error("No se pudo completar la carga de una parte.");
@@ -228,11 +234,9 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
     const part = bytes.slice(start, Math.min(start + UPLOAD_PART_BYTES, bytes.byteLength));
     const partDigest = await crypto.subtle.digest("SHA-256", part);
     const partChecksum = Array.from(new Uint8Array(partDigest), value => value.toString(16).padStart(2, "0")).join("");
-    const partSize = part.byteLength;
     onProgress("Subiendo parte " + (partNumber + 1) + " de " + partCount + "…");
     await uploadPartWithRetry(upload.id, partNumber, part, partChecksum);
     onProgress("Fotografía enviada: " + Math.round(((partNumber + 1) / partCount) * 100) + "%");
-    if (partSize < 1) throw new Error("Se detectó una parte vacía durante la carga.");
   }
 
   onProgress("Uniendo y verificando fotografía…");
