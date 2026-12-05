@@ -165,8 +165,8 @@ export async function getLanResumableTransferState(
     transfer_id: string; scope_type: LanAuthorizationScope['type']; scope_id: string;
     byte_length: number; chunk_count: number; sha256: string; received_count: number; state: 'RECEIVING' | 'STAGED'; updated_at: string;
   }>(
-    `SELECT transfer_id,scope_type,scope_id,byte_length,chunk_count,sha256,received_count,updated_at
-     FROM lan_transfer_sessions WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='RECEIVING'`,
+    `SELECT transfer_id,scope_type,scope_id,byte_length,chunk_count,sha256,received_count,state,updated_at
+     FROM lan_transfer_sessions WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state IN ('RECEIVING','STAGED')`,
     [transferId, scope.type, scope.id],
   );
   if (!session) throw new Error('No existe una transferencia LAN pendiente para este alcance.');
