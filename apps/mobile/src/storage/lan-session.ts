@@ -146,25 +146,35 @@ export async function startLanDurableAuthenticatedHost(
     Pick<LanDurableSessionOptions, 'getDatabase' | 'onEndpoint'>,
 ): Promise<LanAuthenticatedHost> {
   let endpoint: LanDurableTransferEndpoint | null = null;
+  let sessionClosed = false;
+  let receiveChain = Promise.resolve();
   const queued: LanSecureFrame[] = [];
+  const dispatchFrame = (frame: LanSecureFrame) => {
+    if (!endpoint) {
+      queued.push(frame);
+      return;
+    }
+    // SQLite persistence is asynchronous; serialize frames so manifest/chunk
+    // order cannot be overtaken by a later frame on the same TCP stream.
+    receiveChain = receiveChain.then(() => endpoint?.receive(frame)).catch(error => {
+      options.onError?.(error instanceof Error ? error : new Error('Falló la recepción LAN durable.'));
+    });
+  };
   return startLanAuthenticatedHost({
     ...options,
-    onFrame(frame) {
-      if (endpoint) void endpoint.receive(frame).catch(error => options.onError?.(
-        error instanceof Error ? error : new Error('Falló la recepción LAN durable.'),
-      ));
-      else queued.push(frame);
+    onFrame: dispatchFrame,
+    onClose() {
+      sessionClosed = true;
+      endpoint?.close();
+      options.onClose?.();
     },
     onConnection(connection) {
       endpoint = createLanDurableTransferEndpoint({
         connection, scope: options.scope, getDatabase: options.getDatabase,
         onError: options.onError,
       });
-      for (const frame of queued.splice(0)) {
-        void endpoint.receive(frame).catch(error => options.onError?.(
-          error instanceof Error ? error : new Error('Falló la recepción LAN durable.'),
-        ));
-      }
+      if (sessionClosed) endpoint.close();
+      else for (const frame of queued.splice(0)) dispatchFrame(frame);
       options.onEndpoint(endpoint, connection);
     },
   });
@@ -175,25 +185,33 @@ export async function connectLanDurableAuthenticatedPeer(
   options: LanDurableSessionOptions & { host: string; port: number },
 ): Promise<{ endpoint: LanDurableTransferEndpoint; connection: LanTcpSecureConnection }> {
   let endpoint: LanDurableTransferEndpoint | null = null;
+  let sessionClosed = false;
+  let receiveChain = Promise.resolve();
   const queued: LanSecureFrame[] = [];
+  const dispatchFrame = (frame: LanSecureFrame) => {
+    if (!endpoint) {
+      queued.push(frame);
+      return;
+    }
+    receiveChain = receiveChain.then(() => endpoint?.receive(frame)).catch(error => {
+      options.onError?.(error instanceof Error ? error : new Error('Falló la recepción LAN durable.'));
+    });
+  };
   const connection = await connectLanAuthenticatedPeer({
     ...options,
-    onFrame(frame) {
-      if (endpoint) void endpoint.receive(frame).catch(error => options.onError?.(
-        error instanceof Error ? error : new Error('Falló la recepción LAN durable.'),
-      ));
-      else queued.push(frame);
+    onFrame: dispatchFrame,
+    onClose() {
+      sessionClosed = true;
+      endpoint?.close();
+      options.onClose?.();
     },
   });
   endpoint = createLanDurableTransferEndpoint({
     connection, scope: options.scope, getDatabase: options.getDatabase,
     onError: options.onError,
   });
-  for (const frame of queued.splice(0)) {
-    void endpoint.receive(frame).catch(error => options.onError?.(
-      error instanceof Error ? error : new Error('Falló la recepción LAN durable.'),
-    ));
-  }
+  if (sessionClosed) endpoint.close();
+  else for (const frame of queued.splice(0)) dispatchFrame(frame);
   options.onEndpoint(endpoint, connection);
   return { endpoint, connection };
 }
