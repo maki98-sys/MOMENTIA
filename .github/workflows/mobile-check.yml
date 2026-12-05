@@ -36,6 +36,8 @@ jobs:
         run: npm run typecheck
       - name: Mobile route policy tests
         run: npm run test:route-policy
+      - name: Resumable media upload part tests
+        run: npm run test:media-upload
       - name: LAN cryptography tests
         run: npm run test:lan-crypto
       - name: LAN stream framing tests
