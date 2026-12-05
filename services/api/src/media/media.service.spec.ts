@@ -562,6 +562,20 @@ describe('MediaService upload edge contracts',()=>{
   await expect(media.completeResumableUpload('owner',uploadId)).rejects.toBeInstanceOf(ConflictException);
   expect(query).toHaveBeenCalledWith(expect.stringContaining("SET state='uploading'"),[uploadId,'owner']);
  });
+ it('lists only the owner\'s upload metadata needed to match and resume a selected file',async()=>{
+  const uploads=[{
+   id:'123e4567-e89b-42d3-a456-426614174000',state:'uploading',bytes_received:8,
+   media_asset_id:'asset-1',asset_status:'pending',size_bytes:16,
+   original_filename:'party.jpg',mime_type_detected:'image/jpeg',checksum_sha256:'a'.repeat(64),
+  }];
+  query.mockResolvedValueOnce({rowCount:1,rows:uploads});
+  await expect(service.listMine('owner',30)).resolves.toEqual(uploads);
+  expect(query).toHaveBeenCalledWith(
+   expect.stringContaining('a.checksum_sha256'),
+   ['owner',30],
+  );
+  expect(query.mock.calls[0][0]).toContain('WHERE u.uploader_id=$1');
+ })
 });
 
 
@@ -646,19 +660,6 @@ describe('MediaService asset read contracts',()=>{
   await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
   expect(query).toHaveBeenCalledTimes(1);
  });
- it('lists only the owner\'s upload metadata needed to match and resume a selected file',async()=>{
-  const uploads=[{
-   id:'123e4567-e89b-42d3-a456-426614174000',state:'uploading',bytes_received:8,
-   media_asset_id:'asset-1',asset_status:'pending',size_bytes:16,
-   original_filename:'party.jpg',mime_type_detected:'image/jpeg',checksum_sha256:'a'.repeat(64),
-  }];
-  query.mockResolvedValueOnce({rowCount:1,rows:uploads});
-  await expect(service.listMine('owner',30)).resolves.toEqual(uploads);
-  expect(query).toHaveBeenCalledWith(
-   expect.stringContaining('a.checksum_sha256'),
-   ['owner',30],
-  );
-  expect(query.mock.calls[0][0]).toContain('WHERE u.uploader_id=$1');
- });
+;
 
 });
