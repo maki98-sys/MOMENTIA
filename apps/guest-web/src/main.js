@@ -1,6 +1,6 @@
 import {
-  closeSession, createAccount, getMediaBlob, isConfigured, listAlbumItems,
-  listEventAlbums, redeemInvite, signIn
+  addPhotoToAlbum, closeSession, createAccount, getMediaBlob, isConfigured, listAlbumItems,
+  listEventAlbums, redeemInvite, signIn, uploadGuestPhoto
 } from "./api.js";
 import { extractInviteToken } from "./invite.js";
 
@@ -117,6 +117,52 @@ async function renderAlbums(spaceId) {
       if (album.description) card.append(makeElement("p", "album-description", album.description));
       const gallery = makeElement("div", "album-grid");
       const feedback = makeElement("p", "album-error");
+      const uploadForm = makeElement("form", "guest-upload-form");
+      const fileInput = makeElement("input", "guest-upload-input");
+      fileInput.type = "file";
+      fileInput.accept = "image/jpeg,image/png,image/webp,image/heic,image/heif";
+      fileInput.multiple = true;
+      fileInput.setAttribute("aria-label", "Seleccionar fotografías");
+      const captionInput = makeElement("input", "guest-upload-caption");
+      captionInput.type = "text";
+      captionInput.maxLength = 500;
+      captionInput.placeholder = "Añade un pie de foto (opcional)";
+      captionInput.setAttribute("aria-label", "Pie de foto");
+      const uploadButton = makeElement("button", "guest-upload-button", "Compartir fotografías");
+      uploadButton.type = "submit";
+      const uploadStatus = makeElement("p", "guest-upload-status");
+      uploadStatus.setAttribute("aria-live", "polite");
+      uploadForm.append(fileInput, captionInput, uploadButton, uploadStatus);
+      uploadForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const files = Array.from(fileInput.files || []);
+        if (!files.length || uploadButton.disabled) return;
+        uploadButton.disabled = true;
+        fileInput.disabled = true;
+        captionInput.disabled = true;
+        try {
+          for (let index = 0; index < files.length; index++) {
+            const file = files[index];
+            uploadStatus.textContent = `Fotografía ${index + 1} de ${files.length}: preparando…`;
+            const assetId = await uploadGuestPhoto(file, message => {
+              uploadStatus.textContent = `Fotografía ${index + 1} de ${files.length}: ${message}`;
+            });
+            await addPhotoToAlbum(spaceId, album.id, assetId, captionInput.value);
+          }
+          uploadStatus.textContent = "Fotografías compartidas en el álbum.";
+          fileInput.value = "";
+          gallery.replaceChildren();
+          state.cursor = null;
+          state.hasMore = true;
+          await appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback);
+        } catch (error) {
+          uploadStatus.textContent = error instanceof Error ? error.message : "No se pudieron compartir las fotografías.";
+        } finally {
+          uploadButton.disabled = false;
+          fileInput.disabled = false;
+          captionInput.disabled = false;
+        }
+      });
       const loadButton = makeElement("button", "album-load-more", "Cargar más fotografías");
       loadButton.type = "button";
       loadButton.hidden = true;
@@ -124,7 +170,7 @@ async function renderAlbums(spaceId) {
       loadButton.addEventListener("click", () =>
         appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback)
       );
-      card.append(gallery, feedback, loadButton);
+      card.append(uploadForm, gallery, feedback, loadButton);
       albumsList.append(card);
       await appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback);
       if (!gallery.childElementCount) {
