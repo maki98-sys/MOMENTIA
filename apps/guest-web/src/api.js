@@ -1,3 +1,4 @@
+import { sha256File } from "./sha256.js";
 let activeSession = null;
 let refreshInFlight = null;
 
@@ -213,9 +214,9 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   }
 
   onProgress("Verificando fotografía…");
-  const bytes = await file.arrayBuffer();
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  const checksumSha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  const checksumSha256 = await sha256File(file, UPLOAD_PART_BYTES, (processed, total) => {
+    onProgress("Verificando fotografía: " + Math.round((processed / total) * 100) + "%…");
+  });
 
   // Reuse an owned incomplete upload when the selected file matches exactly.
   const recentUploads = await authorizedJson("/media/uploads?limit=100");
@@ -250,10 +251,10 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   }
   if (!upload?.id || !upload?.media_asset_id) throw new Error("El servidor no creó una carga válida.");
 
-  const partCount = Math.ceil(bytes.byteLength / UPLOAD_PART_BYTES);
+  const partCount = Math.ceil(file.size / UPLOAD_PART_BYTES);
   for (let partNumber = 0; partNumber < partCount; partNumber++) {
     const start = partNumber * UPLOAD_PART_BYTES;
-    const part = bytes.slice(start, Math.min(start + UPLOAD_PART_BYTES, bytes.byteLength));
+    const part = await file.slice(start, Math.min(start + UPLOAD_PART_BYTES, file.size)).arrayBuffer();
     const partDigest = await crypto.subtle.digest("SHA-256", part);
     const partChecksum = Array.from(new Uint8Array(partDigest), value => value.toString(16).padStart(2, "0")).join("");
     const savedPart = receivedParts.get(partNumber);
