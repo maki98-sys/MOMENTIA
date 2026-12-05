@@ -68,3 +68,13 @@ export async function redeemInvite(accessToken, token) {
 export function isConfigured() {
   try { config(); return true; } catch { return false; }
 }
+
+export async function closeSession(accessToken) {
+  const { apiUrl } = config();
+  await fetch(\`\${apiUrl}/auth/sessions/current\`, {
+    method: "DELETE",
+    headers: { Authorization: \`Bearer \${accessToken}\` },
+    cache: "no-store",
+    referrerPolicy: "no-referrer"
+  });
+}
