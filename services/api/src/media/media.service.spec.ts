@@ -569,7 +569,7 @@ describe('MediaService upload edge contracts',()=>{
    original_filename:'party.jpg',mime_type_detected:'image/jpeg',checksum_sha256:'a'.repeat(64),
   }];
   query.mockResolvedValueOnce({rowCount:1,rows:uploads});
-  await expect(service.listMine('owner',30)).resolves.toEqual(uploads);
+  await expect(media.listMine('owner',30)).resolves.toEqual(uploads);
   expect(query).toHaveBeenCalledWith(
    expect.stringContaining('a.checksum_sha256'),
    ['owner',30],
