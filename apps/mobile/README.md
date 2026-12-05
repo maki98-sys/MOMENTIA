@@ -19,20 +19,31 @@ Aplicación nativa Android/iOS basada en Expo, React Native y TypeScript.
 - Los tokens de acceso y renovación de MOMENTIA se guardan con Expo SecureStore.
 - El cliente API renueva la sesión una sola vez ante un 401 y reintenta la solicitud original.
 - Cerrar sesión revoca la sesión actual en el backend antes de borrar los tokens locales.
+- La navegación privada está protegida por una política de rutas que comprueba la sesión antes de mostrar pantallas protegidas.
 
 La API debe tener `FIREBASE_PROJECT_ID` configurado con el mismo proyecto Firebase. No se deben guardar contraseñas, claves privadas ni credenciales administrativas en la app móvil.
 
+## Captura y carga multimedia
+
+- La cámara y la galería guardan primero una copia privada local como borrador.
+- El cliente calcula SHA-256 de forma incremental y transmite el archivo en fragmentos de 4 MiB.
+- Reutiliza el contrato multipart de la API, que admite partes de hasta 8 MiB y archivos de hasta 200 MiB sujetos a cuotas.
+- Conserva el identificador de carga en SQLite y consulta al servidor qué partes ya recibió para reanudar sin duplicarlas.
+- Cada parte se verifica con SHA-256; el servidor ensambla y verifica el archivo completo.
+- Una carga completada permanece en cuarentena/procesamiento; solo un asset con estado `ready` puede adjuntarse a una publicación o álbum.
+
+El CI valida TypeScript y las pruebas de planificación/reconciliación de fragmentos. Todavía se requieren pruebas físicas de interrupción, reinicio y memoria en Android e iOS.
+
 ## Base inicial implementada
 
-- Navegación Expo Router.
-- Tokens compartidos de diseño y navegación.
-- Pantallas de acceso, registro y recuperación de contraseña.
-- Cliente HTTP con Bearer token y errores tipados.
+- Navegación Expo Router, tokens compartidos de diseño y pantallas de acceso/registro/recuperación.
+- Cliente HTTP con Bearer token, renovación de sesión y errores tipados.
 - Almacenamiento seguro de tokens y clave estable del dispositivo.
-- SQLite local con tablas iniciales para operaciones pendientes y entidades cacheadas.
+- SQLite local con operaciones pendientes, borradores multimedia y entidades cacheadas.
 - Pantalla de arranque con comprobación de API y base local.
+- Feed, eventos, círculos y Social Audio con integración parcial a API; la presencia de una pantalla no implica que el recorrido completo esté validado.
 - Registro push Expo como módulo reutilizable; su activación requiere consentimiento y configuración EAS.
 
 ## Pendiente
 
-Validación del proyecto Firebase real y sus dominios/APIs, enlace de cuentas existentes, pruebas físicas Android/iOS, cierre de sesión desde ajustes, navegación protegida en todas las rutas, feed/eventos conectados a datos reales, cámara/carga multimedia y sincronización offline completa. La presencia de una pantalla no implica que el flujo esté validado en dispositivos reales.
+Validación del proyecto Firebase real y sus dominios/APIs, enlace de cuentas existentes, pruebas físicas Android/iOS, cierre de sesión desde ajustes, E2E completos de feed/eventos/álbumes/círculos, diario de pareja cifrado, reproducción real de Social Audio, sincronización en background según las restricciones de cada SO y pruebas integrales de permisos/revocación. La presencia de una pantalla no implica que el flujo esté validado en dispositivos reales.
