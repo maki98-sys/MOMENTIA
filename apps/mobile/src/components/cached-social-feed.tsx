@@ -73,7 +73,8 @@ export function CachedSocialFeed() {
   const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
   const [busyPost, setBusyPost] = useState<string | null>(null);
   const [following, setFollowing] = useState<Record<string, boolean>>({});
-  const followOverridesRef = useRef<Set<string>>(new Set());
+  const followOverridesRef = useRef<Map<string, boolean>>(new Map());
+  const followingHydrationInFlightRef = useRef(false);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
   const [commentEditDraft, setCommentEditDraft] = useState('');
   const [busyCommentId, setBusyCommentId] = useState<string | null>(null);
@@ -270,13 +271,18 @@ export function CachedSocialFeed() {
     setActionError(null);
     setBusyPost(userId);
     const wasFollowing = !!following[userId];
-    // A follow action made during/after hydration must win over a stale snapshot.
-    followOverridesRef.current.add(userId);
+    // Preserve this action only if a server snapshot is currently in flight.
+    if (followingHydrationInFlightRef.current) {
+      followOverridesRef.current.set(userId, !wasFollowing);
+    }
     setFollowing(previous => ({ ...previous, [userId]: !wasFollowing }));
     try {
       await apiRequest(`/users/${encodeURIComponent(userId)}/follow`, { method: wasFollowing ? 'DELETE' : 'POST' });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'No se pudo actualizar el seguimiento.');
+      if (followingHydrationInFlightRef.current) {
+        followOverridesRef.current.set(userId, wasFollowing);
+      }
       setFollowing(previous => ({ ...previous, [userId]: wasFollowing }));
     } finally { setBusyPost(null); }
   };
@@ -284,23 +290,33 @@ export function CachedSocialFeed() {
   useEffect(() => {
     let active = true;
     if (offline) return () => { active = false; };
+    followingHydrationInFlightRef.current = true;
     void apiRequest<{ users: Array<{ userId: string }> }>('/me/following?limit=50')
       .then(result => {
         if (!active) return;
         const accepted = Object.fromEntries(result.users.map(user => [user.userId, true]));
+        const overrides = new Map(followOverridesRef.current);
+        followOverridesRef.current.clear();
+        followingHydrationInFlightRef.current = false;
         setFollowing(previous => {
           const next = { ...accepted };
-          for (const userId of followOverridesRef.current) {
-            if (previous[userId]) next[userId] = true;
+          for (const [userId, isFollowing] of overrides) {
+            if (isFollowing) next[userId] = true;
             else delete next[userId];
           }
           return next;
         });
       })
       .catch(() => {
+        if (!active) return;
+        followOverridesRef.current.clear();
+        followingHydrationInFlightRef.current = false;
         // Keep the last known follow state if the connection is temporarily unavailable.
       });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      followingHydrationInFlightRef.current = false;
+    };
   }, [offline]);
 
   const visiblePosts = posts.slice(0, 20);
