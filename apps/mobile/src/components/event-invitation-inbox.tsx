@@ -12,6 +12,15 @@ type Invitation = {
   created_at: string;
 };
 
+function formatExpiry(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Vigencia no disponible';
+  return `Vence ${date.toLocaleString('es-EC', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })}`;
+}
+
 export function EventInvitationInbox() {
   const [items, setItems] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,6 +89,7 @@ export function EventInvitationInbox() {
         <View key={invitation.id} style={styles.card}>
           <Text style={styles.eventName}>{invitation.event_name}</Text>
           <Text style={styles.meta}>Invitación de {invitation.inviter_name || 'un miembro de Momentia'}</Text>
+          <Text style={styles.expiry}>{formatExpiry(invitation.expires_at)}</Text>
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
@@ -116,6 +126,7 @@ const styles = StyleSheet.create({
   card: { marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#30394A' },
   eventName: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
   meta: { color: '#98A5BA', fontSize: 11, marginTop: 4 },
+  expiry: { color: '#D6E4FF', fontSize: 10, marginTop: 5 },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10 },
   reject: { paddingVertical: 8, paddingHorizontal: 12, borderRadius: 8, backgroundColor: '#30394A' },
   rejectText: { color: '#D6E4FF', fontSize: 11, fontWeight: '800' },
