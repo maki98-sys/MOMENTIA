@@ -117,7 +117,7 @@ export async function getMediaBlob(assetId) {
   const paths = [
     "/media/assets/" + encodedId + "/variants/preview/content",
     "/media/assets/" + encodedId + "/variants/thumbnail/content",
-    "/media/assets/" + encodedId + "/content"
+    "/media/assets/" + encodedId + "/variants/display/content"
   ];
   for (const path of paths) {
     const response = await authenticatedFetch(path);
