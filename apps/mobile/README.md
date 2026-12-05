@@ -25,14 +25,15 @@ La API debe tener `FIREBASE_PROJECT_ID` configurado con el mismo proyecto Fireba
 
 ## Captura y carga multimedia
 
-- La cámara y la galería guardan primero una copia privada local como borrador.
+- La cámara guarda una fotografía; la galería permite seleccionar hasta 20 imágenes en una sola operación. Cada archivo se copia primero al almacenamiento privado local como borrador.
+- El guardado de un lote es secuencial: si una selección falla, los borradores que ya se guardaron no se pierden.
 - El cliente calcula SHA-256 de forma incremental y transmite el archivo en fragmentos de 4 MiB.
 - Reutiliza el contrato multipart de la API, que admite partes de hasta 8 MiB y archivos de hasta 200 MiB sujetos a cuotas.
 - Conserva el identificador de carga en SQLite y consulta al servidor qué partes ya recibió para reanudar sin duplicarlas.
 - Cada parte se verifica con SHA-256; el servidor ensambla y verifica el archivo completo.
 - Una carga completada permanece en cuarentena/procesamiento; solo un asset con estado `ready` puede adjuntarse a una publicación o álbum.
 
-El CI valida TypeScript y las pruebas de planificación/reconciliación de fragmentos. Todavía se requieren pruebas físicas de interrupción, reinicio y memoria en Android e iOS.
+El CI valida TypeScript, planificación/reconciliación de fragmentos y el límite de selección de imágenes. La selección múltiple todavía requiere validación física en Android/iOS. Todavía se requieren pruebas físicas de interrupción, reinicio y memoria en Android e iOS.
 
 ## Base inicial implementada
 

@@ -1,53 +1,58 @@
 # Database — MOMENTIA
 
-PostgreSQL 15+ is the primary relational store. Original media and variants belong in private object storage; PostgreSQL stores metadata and object keys only.
+PostgreSQL 15+ es el almacén relacional principal. Los originales multimedia y sus derivados se guardan en almacenamiento privado de objetos; PostgreSQL conserva metadatos y claves opacas de objetos.
 
-## Apply locally
+## Aplicación local
 
-Requires a local PostgreSQL 15+ database, `psql`, and a development role with schema privileges.
+Requiere PostgreSQL 15+, `psql` y un rol de desarrollo con permisos de esquema.
 
-    DATABASE_URL="postgres://..." bash database/scripts/migrate.sh
+```bash
+DATABASE_URL="postgres://..." bash database/scripts/migrate.sh
+```
 
-The runner applies migrations in filename order, checks the `schema_migrations` ledger, skips versions already applied, and stops on the first failure. Each migration is transactional and records its version only after its DDL succeeds. Never edit an already-applied migration in a deployed environment; add a new forward migration instead.
+El runner descubre los archivos SQL de `database/migrations`, los aplica en orden de nombre, consulta `schema_migrations`, omite versiones ya aplicadas y se detiene ante el primer error. Cada migración es transaccional y registra su versión después de aplicar el DDL. Nunca edites una migración ya aplicada en un entorno compartido; agrega una migración nueva.
 
-See [SCHEMA.md](SCHEMA.md) for the table inventory, invariants and implementation boundaries.
+## Inventario actual del corte 2026-12-05
 
-## Transaction invariants
+- **70 archivos SQL** en `database/migrations`.
+- La numeración es histórica y no continua: empieza en `0001_initial_schema.sql` y el archivo de mayor numeración al corte es `0139_event_invitations.sql`.
+- No uses el número 0139 como cantidad de migraciones. El workflow compara el ledger contra el número real de archivos SQL.
+- El esquema incluye cuentas/sesiones/dispositivos, espacios/membresías/invitaciones, eventos/RSVP, álbumes/timeline/media, social, sync, pareja, notificaciones, moderación, privacidad y billing.
 
-1. Create a COUPLE space, its subtype row and exactly two active memberships in one transaction.
-2. An active COUPLE space must have exactly two active members at commit. Close the space before processing a departure that reduces the active member count.
-3. Create the subtype row matching the declared space type in the same transaction.
-4. Store hashes of invitation and refresh tokens, never reusable secrets.
-5. Authorize media access before issuing short-lived signed object URLs.
-6. Use timestamptz for instants and retain IANA timezone separately for calendar intent.
+Ver [SCHEMA.md](SCHEMA.md) para el inventario relacional, invariantes y límites de implementación.
 
-## Verification
+## Invariantes transaccionales
 
-The migration runner currently applies the complete ordered migration set **0001–0066** and records each applied version in `schema_migrations`. The PostgreSQL CI workflow verifies:
+1. Crear un espacio COUPLE, su subtipo y exactamente dos membresías activas en una transacción.
+2. Un espacio COUPLE activo debe tener exactamente dos miembros activos al commit. Cerrar el espacio antes de procesar una salida que reduzca el número de miembros.
+3. Crear la fila de subtipo que coincida con el tipo declarado en la misma transacción.
+4. Almacenar hashes de invitaciones y refresh tokens, nunca secretos reutilizables.
+5. Autorizar el acceso a media antes de emitir URLs firmadas de corta duración.
+6. Usar `timestamptz` para instantes y conservar la zona IANA separada para intención de calendario.
 
-- all migrations apply to a fresh PostgreSQL database;
-- rerunning the migration runner is idempotent;
-- the migration ledger contains the expected versions;
-- representative foreign-key, uniqueness, index and integrity checks pass;
-- representative query plans and a 10,000-row timeline smoke test run;
-- PostgreSQL backup and restore complete;
-- the local SQLite schema checks pass;
-- the concurrent COUPLE membership invariant is preserved.
+## Verificación automatizada
 
-The latest completed database verification at the time of this update is workflow run `44969638570` on commit `c67535e`, which completed successfully and included migrations through `0066_device_installation_identity`. A newer verification is running on the current PR head; check the PR checks before treating that newer head as approved.
+El workflow `.github/workflows/database-check.yml` valida en PostgreSQL 16:
 
-Recent database corrections:
+- aplicación de todas las migraciones en una base limpia;
+- segunda ejecución idempotente;
+- igualdad entre archivos de migración y ledger;
+- constraints e integridad;
+- seeds de desarrollo;
+- planes de consultas representativas;
+- smoke test de timeline con 10.000 filas;
+- backup y restore de PostgreSQL;
+- esquema SQLite local;
+- invariante concurrente de membresía COUPLE.
 
-| Migration | Purpose |
-|---|---|
-| 0036 | Rebuild the account-deletion due index consistently and keep the migration ledger idempotent |
-| 0039 | Synchronize media asset lifecycle changes |
-| 0056 | Order subscription provider events |
-| 0061 | Cast nullable sync tombstone payloads explicitly to JSONB |
-| 0062 | Fix JSONB casts for block-change tombstones |
-| 0063 | Fix JSONB casts for comment-author block tombstones |
-| 0064 | Serialize authorization-changing writes with sync snapshot reads |
-| 0065 | Include profile visibility changes in authorization serialization |
-| 0066 | Add stable device installation identity and idempotent device registration |
+El workflow `api-check` también aplica migraciones y ejecuta E2E sobre PostgreSQL, pero no reemplaza la suite especializada de base de datos. En el corte 2026-12-05 no se observó una ejecución `database-check` asociada al HEAD actual; ejecutar esa workflow antes de declarar validada la base de datos en este corte.
 
-Passing the database workflow proves that the migration set applies and the listed database checks pass. It does **not** by itself prove that every API query, authorization rule, concurrency path, retention policy or production storage integration has been fully audited. Those backend audits and their regression tests remain tracked separately.
+Pasar CI acredita las verificaciones enumeradas, no todas las consultas, reglas de autorización, retención ni el comportamiento de producción.
+
+## Reglas de operación
+
+- PostgreSQL productivo debe usar TLS y backups con restauración probada.
+- Nunca guardar contenido multimedia original en columnas PostgreSQL.
+- La retención, exportación y eliminación deben ejecutarse en coordinación con objetos y cachés.
+- Las migraciones ya aplicadas son inmutables en entornos compartidos.
+- SQLite móvil necesita política de versionado, cifrado, limpieza y recuperación de datos locales.
