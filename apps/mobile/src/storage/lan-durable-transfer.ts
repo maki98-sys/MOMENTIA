@@ -102,10 +102,7 @@ export function createLanDurableTransferEndpoint(options: {
         );
         return await receiptPromise;
       } catch (error) {
-        if (pending) {
-          clearTimeout(pending.timer);
-          pending = null;
-        }
+        rejectPending(error instanceof Error ? error : new Error('Falló el envío LAN.'));
         throw error;
       }
     },
