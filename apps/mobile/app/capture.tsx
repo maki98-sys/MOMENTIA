@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { listMediaDrafts, MediaDraft, saveMediaDraft } from '../src/storage/media-drafts';
 import { syncPendingMedia } from '../src/storage/media-sync';
+import { getSelectedCaptureAssets, MAX_LIBRARY_PHOTO_SELECTION } from '../src/storage/media-selection';
 
 export default function CaptureScreen() {
   const router = useRouter();
@@ -47,11 +48,40 @@ export default function CaptureScreen() {
       }
       const result = source === 'camera'
         ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.9 })
-        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9, allowsMultipleSelection: false });
-      if (result.canceled || !result.assets[0]) return;
-      await saveMediaDraft(result.assets[0]);
+        : await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ['images'],
+            quality: 0.9,
+            allowsMultipleSelection: true,
+            selectionLimit: MAX_LIBRARY_PHOTO_SELECTION,
+          });
+      if (result.canceled) return;
+      const selectedAssets = getSelectedCaptureAssets(source, result.assets ?? []);
+      if (!selectedAssets.length) return;
+
+      let saved = 0;
+      let failed = 0;
+      let firstError = '';
+      for (const asset of selectedAssets) {
+        try {
+          await saveMediaDraft(asset);
+          saved += 1;
+        } catch (error) {
+          failed += 1;
+          if (!firstError) firstError = error instanceof Error ? error.message : 'Error al guardar una fotografía.';
+        }
+      }
       await refresh();
-      Alert.alert('Guardado en este dispositivo', 'La fotografía está guardada localmente. Todavía no se ha subido a MOMENTIA.');
+      if (failed > 0) {
+        Alert.alert(
+          'Selección guardada parcialmente',
+          `${saved} fotografía(s) guardada(s); ${failed} no se pudieron guardar. ${firstError}`,
+        );
+      } else {
+        Alert.alert(
+          'Guardado en este dispositivo',
+          `${saved} fotografía(s) guardada(s) localmente. Todavía no se han subido a MOMENTIA.`,
+        );
+      }
     } catch (error) {
       Alert.alert('No se pudo guardar', error instanceof Error ? error.message : 'Inténtalo nuevamente.');
     } finally {

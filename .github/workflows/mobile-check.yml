@@ -38,6 +38,8 @@ jobs:
         run: npm run test:route-policy
       - name: Resumable media upload part tests
         run: npm run test:media-upload
+      - name: Bounded multi-photo selection tests
+        run: npm run test:media-selection
       - name: LAN cryptography tests
         run: npm run test:lan-crypto
       - name: LAN stream framing tests
