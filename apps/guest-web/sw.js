@@ -1,5 +1,5 @@
 const CACHE_NAME = "momentia-guest-shell-v1";
-const SHELL = ["/", "/index.html", "/styles.css", "/config.js", "/manifest.webmanifest", "/icon.svg", "/src/main.js", "/src/api.js", "/src/invite.js"];
+const SHELL = ["/", "/index.html", "/styles.css", "/manifest.webmanifest", "/icon.svg", "/src/main.js", "/src/api.js", "/src/invite.js"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
