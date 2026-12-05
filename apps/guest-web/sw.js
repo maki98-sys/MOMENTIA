@@ -1,4 +1,4 @@
-const CACHE_NAME = "momentia-guest-shell-v1";
+const CACHE_NAME = "momentia-guest-shell-v2";
 const SHELL = ["/", "/index.html", "/styles.css", "/manifest.webmanifest", "/icon.svg", "/src/main.js", "/src/api.js", "/src/invite.js"];
 
 self.addEventListener("install", event => {
