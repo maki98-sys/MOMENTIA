@@ -211,21 +211,43 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   if (!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
     throw new Error("Este navegador necesita una conexión segura para subir fotografías.");
   }
+
   onProgress("Verificando fotografía…");
   const bytes = await file.arrayBuffer();
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const checksumSha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
-  const idempotencyKey = crypto.randomUUID();
-  const upload = await authorizedJson("/media/uploads", {
-    method: "POST",
-    headers: { "Idempotency-Key": idempotencyKey },
-    body: JSON.stringify({
-      fileName: file.name,
-      mimeType: file.type,
-      sizeBytes: file.size,
-      checksumSha256
-    })
-  });
+
+  // Reuse an owned incomplete upload when the selected file matches exactly.
+  const recentUploads = await authorizedJson("/media/uploads?limit=100");
+  const matching = (Array.isArray(recentUploads) ? recentUploads : []).find(upload =>
+    upload.original_filename === file.name &&
+    Number(upload.size_bytes) === file.size &&
+    String(upload.checksum_sha256 ?? "").toLowerCase() === checksumSha256 &&
+    ["created", "uploading"].includes(upload.state)
+  );
+
+  let upload;
+  let receivedParts = new Map();
+  if (matching?.id) {
+    upload = await authorizedJson("/media/uploads/" + encodeURIComponent(matching.id));
+    receivedParts = new Map(
+      (Array.isArray(upload.received_parts) ? upload.received_parts : [])
+        .map(part => [Number(part.partNumber), part])
+    );
+    onProgress("Continuando una carga anterior…");
+  } else {
+    const idempotencyKey = crypto.randomUUID();
+    upload = await authorizedJson("/media/uploads", {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        checksumSha256
+      })
+    });
+  }
   if (!upload?.id || !upload?.media_asset_id) throw new Error("El servidor no creó una carga válida.");
 
   const partCount = Math.ceil(bytes.byteLength / UPLOAD_PART_BYTES);
@@ -234,6 +256,12 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
     const part = bytes.slice(start, Math.min(start + UPLOAD_PART_BYTES, bytes.byteLength));
     const partDigest = await crypto.subtle.digest("SHA-256", part);
     const partChecksum = Array.from(new Uint8Array(partDigest), value => value.toString(16).padStart(2, "0")).join("");
+    const savedPart = receivedParts.get(partNumber);
+    if (savedPart && Number(savedPart.sizeBytes) === part.byteLength &&
+        String(savedPart.checksumSha256).toLowerCase() === partChecksum) {
+      onProgress("Parte " + (partNumber + 1) + " de " + partCount + " ya estaba guardada.");
+      continue;
+    }
     onProgress("Subiendo parte " + (partNumber + 1) + " de " + partCount + "…");
     await uploadPartWithRetry(upload.id, partNumber, part, partChecksum);
     onProgress("Fotografía enviada: " + Math.round(((partNumber + 1) / partCount) * 100) + "%");
