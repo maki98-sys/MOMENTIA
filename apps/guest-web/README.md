@@ -9,7 +9,7 @@ Browser-based event invitation acceptance. This is a lightweight PWA and does no
 - Requires email verification before continuing.
 - Exchanges the Firebase ID token for a short-lived MOMENTIA access token.
 - Redeems the invitation through the existing authenticated API and preserves the invitation's configured role.
-- Revokes the temporary MOMENTIA session after redemption; no access or refresh token is persisted in browser storage.
+- Keeps the MOMENTIA access and rotating refresh tokens in memory only while viewing albums; they are never written to localStorage or sessionStorage. The user can explicitly close the session, and the page also attempts to revoke it when closing.
 - Caches only the static app shell. Invite tokens are held temporarily in sessionStorage and are removed from the address bar; API requests and invite-bearing navigation responses are never cached.
 
 After accepting, the page lists albums visible to the authenticated membership and shows up to 30 items per album using the existing membership-checked media endpoints. The browser experience is read-only: it does not upload, delete, caption or modify photos. Guest permissions remain enforced by the API; albums marked for admins are not exposed to guest members.
