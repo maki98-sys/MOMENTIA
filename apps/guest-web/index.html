@@ -36,8 +36,15 @@
       <div id="success-panel" class="success" hidden>
         <h2>Invitación aceptada</h2>
         <p id="success-copy"></p>
-        <p class="fine-print">Esta primera versión web permite aceptar la invitación. Las funciones completas del álbum se habilitarán en una siguiente entrega.</p>
+        <p class="fine-print">Puedes consultar los álbumes compartidos contigo en modo lectura. La carga de fotos y la gestión de álbumes siguen disponibles desde la aplicación Momentia.</p>
       </div>
+      <section id="albums-panel" class="albums-panel" hidden aria-labelledby="albums-title">
+        <div class="albums-heading">
+          <h2 id="albums-title">Recuerdos del evento</h2>
+          <button id="close-session" class="link" type="button">Cerrar sesión</button>
+        </div>
+        <div id="albums-list" aria-live="polite"></div>
+      </section>
     </section>
     <footer>Momentia · Tus recuerdos, juntos.</footer>
   </main>
