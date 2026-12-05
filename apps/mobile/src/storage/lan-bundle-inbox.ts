@@ -38,6 +38,7 @@ export type LanBundlePersistResult = {
   state: 'STORED' | 'DUPLICATE';
   scope: LanAuthorizationScope;
   byteLength: number;
+  sha256: string;
 };
 
 type DatabaseProvider = () => Promise<SQLite.SQLiteDatabase>;
@@ -179,6 +180,7 @@ export async function persistLanReceivedBundle(
       state: inserted ? 'STORED' : 'DUPLICATE',
       scope,
       byteLength: transfer.byteLength,
+      sha256: transfer.sha256,
     };
   } finally {
     bytes.fill(0);
@@ -207,7 +209,7 @@ export async function listStagedLanBundles(
 /** Connects transport verification to durable SQLite staging; no data is auto-applied. */
 export function createLanTransferInboxReceiver(options: {
   scope: LanAuthorizationScope;
-  onStored?(result: LanBundlePersistResult): void;
+  onStored?(result: LanBundlePersistResult): Promise<void> | void;
   onError?(error: Error): void;
   getDatabase?: DatabaseProvider;
 }): LanTransferReceiver {
@@ -217,7 +219,7 @@ export function createLanTransferInboxReceiver(options: {
     async onComplete(value, result) {
       const db = await (options.getDatabase ?? defaultDatabaseProvider)();
       const persisted = await persistLanReceivedBundle(db, options.scope, value, result);
-      options.onStored?.(persisted);
+      await options.onStored?.(persisted);
     },
   });
 }

@@ -87,6 +87,7 @@ export async function sendLanScopedBundle(
   scope: LanAuthorizationScope,
   value: unknown,
   createTransferId: () => Promise<string> = async () => (await import('expo-crypto')).randomUUID(),
+  onTransferReady?: (result: LanTransferResult) => void,
 ): Promise<LanTransferResult> {
   if (!['EVENT', 'CIRCLE', 'ALBUM'].includes(scope.type) || !UUID.test(scope.id)) {
     throw new Error('El alcance del envío LAN no es válido.');
@@ -99,6 +100,8 @@ export async function sendLanScopedBundle(
   if (!transferId || !UUID.test(transferId)) throw new Error('No hay un generador seguro de identificadores para la transferencia LAN.');
   const digest = encodeHash(bytes);
   const chunkCount = Math.ceil(bytes.length / CHUNK_BYTES);
+  const result = { transferId, byteLength: bytes.length, sha256: digest };
+  onTransferReady?.(result);
   const manifest: Manifest = {
     protocol: 'MOMENTIA-LAN-TRANSFER', version: VERSION, kind: 'manifest',
     transferId, scope, byteLength: bytes.length, chunkCount, sha256: digest,
@@ -113,7 +116,7 @@ export async function sendLanScopedBundle(
       };
       connection.send('sync', new TextEncoder().encode(JSON.stringify(chunk)));
     }
-    return { transferId, byteLength: bytes.length, sha256: digest };
+    return result;
   } finally {
     bytes.fill(0);
   }

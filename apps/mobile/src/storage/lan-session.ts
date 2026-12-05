@@ -1,5 +1,9 @@
 import type { LanSecureFrame } from './lan-secure-channel';
 import {
+  createLanDurableTransferEndpoint,
+  type LanDurableTransferEndpoint,
+} from './lan-durable-transfer';
+import {
   establishLanAuthenticatedConnection,
   type LanAuthorizationScope,
   type LanAuthenticatedConnectionOptions,
@@ -122,4 +126,92 @@ export async function connectLanAuthenticatedPeer(
   } finally {
     pairingSecret = null;
   }
+}
+
+
+export type LanDurableSessionOptions = Omit<SharedSessionOptions, 'onFrame'> & {
+  getDatabase?: () => Promise<import('expo-sqlite').SQLiteDatabase>;
+  onError?(error: Error): void;
+  onEndpoint(endpoint: LanDurableTransferEndpoint, connection: LanTcpSecureConnection): void;
+};
+
+/**
+ * Creates an authenticated host whose application frames are routed through
+ * the durable inbox/receipt endpoint. Frames arriving during the handoff are
+ * queued until the endpoint is ready; QR pairing and scope authorization stay
+ * in the existing authenticated-session pipeline.
+ */
+export async function startLanDurableAuthenticatedHost(
+  options: Omit<LanAuthenticatedHostOptions, 'onFrame' | 'onConnection'> &
+    Pick<LanDurableSessionOptions, 'getDatabase' | 'onEndpoint'>,
+): Promise<LanAuthenticatedHost> {
+  let endpoint: LanDurableTransferEndpoint | null = null;
+  let sessionClosed = false;
+  let receiveChain = Promise.resolve();
+  const queued: LanSecureFrame[] = [];
+  const dispatchFrame = (frame: LanSecureFrame) => {
+    if (!endpoint) {
+      queued.push(frame);
+      return;
+    }
+    // SQLite persistence is asynchronous; serialize frames so manifest/chunk
+    // order cannot be overtaken by a later frame on the same TCP stream.
+    receiveChain = receiveChain.then(() => endpoint?.receive(frame)).catch(error => {
+      options.onError?.(error instanceof Error ? error : new Error('Falló la recepción LAN durable.'));
+    });
+  };
+  return startLanAuthenticatedHost({
+    ...options,
+    onFrame: dispatchFrame,
+    onClose() {
+      sessionClosed = true;
+      endpoint?.close();
+      options.onClose?.();
+    },
+    onConnection(connection) {
+      endpoint = createLanDurableTransferEndpoint({
+        connection, scope: options.scope, getDatabase: options.getDatabase,
+        onError: options.onError,
+      });
+      if (sessionClosed) endpoint.close();
+      else for (const frame of queued.splice(0)) dispatchFrame(frame);
+      options.onEndpoint(endpoint, connection);
+    },
+  });
+}
+
+/** Connects to a QR-paired peer and returns the durable endpoint for sending. */
+export async function connectLanDurableAuthenticatedPeer(
+  options: LanDurableSessionOptions & { host: string; port: number },
+): Promise<{ endpoint: LanDurableTransferEndpoint; connection: LanTcpSecureConnection }> {
+  let endpoint: LanDurableTransferEndpoint | null = null;
+  let sessionClosed = false;
+  let receiveChain = Promise.resolve();
+  const queued: LanSecureFrame[] = [];
+  const dispatchFrame = (frame: LanSecureFrame) => {
+    if (!endpoint) {
+      queued.push(frame);
+      return;
+    }
+    receiveChain = receiveChain.then(() => endpoint?.receive(frame)).catch(error => {
+      options.onError?.(error instanceof Error ? error : new Error('Falló la recepción LAN durable.'));
+    });
+  };
+  const connection = await connectLanAuthenticatedPeer({
+    ...options,
+    onFrame: dispatchFrame,
+    onClose() {
+      sessionClosed = true;
+      endpoint?.close();
+      options.onClose?.();
+    },
+  });
+  endpoint = createLanDurableTransferEndpoint({
+    connection, scope: options.scope, getDatabase: options.getDatabase,
+    onError: options.onError,
+  });
+  if (sessionClosed) endpoint.close();
+  else for (const frame of queued.splice(0)) dispatchFrame(frame);
+  options.onEndpoint(endpoint, connection);
+  return { endpoint, connection };
 }

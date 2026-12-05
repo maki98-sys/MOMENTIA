@@ -46,23 +46,27 @@ export function createLanDurableTransferEndpoint(options: {
     timer: ReturnType<typeof setTimeout>;
   } | null = null;
 
-  const receiver: LanTransferReceiver = createLanTransferInboxReceiver({
+  let receiver: LanTransferReceiver;
+  const createReceiver = (): LanTransferReceiver => createLanTransferInboxReceiver({
     scope: options.scope,
     getDatabase: options.getDatabase,
     onError: options.onError,
     async onStored(result: LanBundlePersistResult) {
-      // This callback runs only after persistLanReceivedBundle commits to SQLite.
+      // The inbox receiver closes its one-transfer parser after completion.
+      // Replace it only after durable persistence, then acknowledge the sender.
       const transfer = {
         transferId: result.transferId,
         byteLength: result.byteLength,
         sha256: result.sha256,
       };
+      receiver = createReceiver();
       options.connection.send(
         'control',
         encodeLanTransferReceipt(transfer, result.scope, result.state),
       );
     },
   });
+  receiver = createReceiver();
 
   const rejectPending = (error: Error) => {
     if (!pending) return;
