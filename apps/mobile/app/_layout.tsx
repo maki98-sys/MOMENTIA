@@ -30,15 +30,17 @@ export default function RootLayout() {
   useEffect(() => {
     if (segments.length === 0) return;
     let active = true;
+    let hasSession = false;
     void tokenStore.get()
       .then(token => {
-        if (active && !token && needsSession) router.replace('/');
+        hasSession = Boolean(token);
+        if (active && !hasSession && needsSession) router.replace('/');
       })
       .catch(() => {
         if (active && needsSession) router.replace('/');
       })
       .finally(() => {
-        if (active) setValidatedRoute(routeKey);
+        if (active && (!needsSession || hasSession)) setValidatedRoute(routeKey);
       });
     return () => { active = false; };
   }, [routeKey, router, needsSession]);
