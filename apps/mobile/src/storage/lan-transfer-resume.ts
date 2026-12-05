@@ -21,6 +21,7 @@ export type LanResumeManifest = {
 
 export type LanResumeSession = LanResumeManifest & {
   receivedCount: number;
+  state: 'RECEIVING' | 'STAGED';
   updatedAt: string;
 };
 
@@ -79,7 +80,7 @@ export async function beginLanResumableTransfer(
     );
     if (!existing || existing.scope_type !== manifest.scope.type || existing.scope_id !== manifest.scope.id
       || existing.byte_length !== manifest.byteLength || existing.chunk_count !== manifest.chunkCount
-      || existing.sha256 !== manifest.sha256 || existing.state !== 'RECEIVING') {
+      || existing.sha256 !== manifest.sha256 || !['RECEIVING', 'STAGED'].includes(existing.state)) {
       throw new Error('El transferId ya está asociado a otro paquete o ya fue cerrado.');
     }
   });
@@ -108,13 +109,24 @@ export async function persistLanResumableChunk(
        FROM lan_transfer_sessions WHERE transfer_id=? AND scope_type=? AND scope_id=?`,
       [transferId, scope.type, scope.id],
     );
-    if (!existingSession || existingSession.state !== 'RECEIVING' || index >= existingSession.chunk_count) {
+    if (!existingSession || !['RECEIVING', 'STAGED'].includes(existingSession.state) || index >= existingSession.chunk_count) {
       throw new Error('No existe una sesión LAN reanudable para este fragmento.');
     }
     const expectedLength = index === existingSession.chunk_count - 1
       ? existingSession.byte_length - index * CHUNK_BYTES : CHUNK_BYTES;
     if (bytes.length !== expectedLength) throw new Error('La longitud del fragmento LAN no coincide con el manifiesto.');
     const chunkHash = encodeHash(bytes);
+    if (existingSession.state === 'STAGED') {
+      const stored = await db.getFirstAsync<{ byte_length: number; sha256: string; data_base64url: string }>(
+        'SELECT byte_length,sha256,data_base64url FROM lan_transfer_chunks WHERE transfer_id=? AND chunk_index=?',
+        [transferId, index],
+      );
+      if (!stored || stored.byte_length !== bytes.length || stored.sha256 !== chunkHash
+        || stored.data_base64url !== base64UrlData) {
+        throw new Error('La transferencia LAN finalizada no admite fragmentos nuevos o diferentes.');
+      }
+      return getLanResumableTransferState(db, transferId, scope);
+    }
     await db.withTransactionAsync(async () => {
       await db.runAsync(
         `INSERT OR IGNORE INTO lan_transfer_chunks(transfer_id,chunk_index,byte_length,sha256,data_base64url,created_at)
@@ -151,7 +163,7 @@ export async function getLanResumableTransferState(
   if (!UUID.test(transferId) || !validScope(scope)) throw new Error('La consulta de reanudación LAN no es válida.');
   const session = await db.getFirstAsync<{
     transfer_id: string; scope_type: LanAuthorizationScope['type']; scope_id: string;
-    byte_length: number; chunk_count: number; sha256: string; received_count: number; updated_at: string;
+    byte_length: number; chunk_count: number; sha256: string; received_count: number; state: 'RECEIVING' | 'STAGED'; updated_at: string;
   }>(
     `SELECT transfer_id,scope_type,scope_id,byte_length,chunk_count,sha256,received_count,updated_at
      FROM lan_transfer_sessions WHERE transfer_id=? AND scope_type=? AND scope_id=? AND state='RECEIVING'`,
@@ -173,6 +185,7 @@ export async function getLanResumableTransferState(
       chunkCount: session.chunk_count,
       sha256: session.sha256,
       receivedCount: session.received_count,
+      state: session.state,
       updatedAt: session.updated_at,
     },
     receivedIndexes,
@@ -267,6 +280,13 @@ export async function markLanResumableTransferStaged(
     [new Date().toISOString(), transferId, scope.type, scope.id],
   );
   if (result.changes !== 1) {
-    throw new Error('La transferencia LAN no está completa o ya fue finalizada.');
+    const existing = await db.getFirstAsync<{ state: string; scope_type: string; scope_id: string }>(
+      'SELECT state,scope_type,scope_id FROM lan_transfer_sessions WHERE transfer_id=?',
+      [transferId],
+    );
+    if (!existing || existing.state !== 'STAGED'
+      || existing.scope_type !== scope.type || existing.scope_id !== scope.id) {
+      throw new Error('La transferencia LAN no está completa o ya fue finalizada.');
+    }
   }
 }
