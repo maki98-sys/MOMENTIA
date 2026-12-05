@@ -1,0 +1,39 @@
+# Momentia Guest Web
+
+Browser-based event invitation acceptance. This is a lightweight PWA and does not require installing the Momentia mobile app.
+
+## Current scope
+
+- Accepts a Momentia event invite URL at `/event-invite/<43-character-token>` or `/?token=<token>`.
+- Lets invitees create an account or sign in with Firebase email/password.
+- Requires email verification before continuing.
+- Exchanges the Firebase ID token for a short-lived MOMENTIA access token.
+- Redeems the invitation through the existing authenticated API and preserves the invitation's configured role.
+- Revokes the temporary MOMENTIA session after redemption; no access or refresh token is persisted in browser storage.
+- Caches only the static app shell. Invite tokens are held temporarily in sessionStorage and are removed from the address bar; API requests and invite-bearing navigation responses are never cached.
+
+This first slice accepts invitations only. It does not yet display or upload event-album media. Guest permissions remain enforced by the existing API. A later album experience must use dedicated guest authorization and must not make private albums public.
+
+## Runtime configuration
+
+Edit `config.js` at deployment time:
+
+- `apiUrl`: full API base URL including `/api/v1`, for example `https://api.example.com/api/v1`.
+- `firebaseApiKey`: Firebase Web API key for the same Firebase project used by the Momentia API.
+
+The Firebase Web API key is public browser configuration, not a server secret. Restrict it to the deployed web origin in Google Cloud. Never put server secrets in this file.
+
+Set `EXPO_PUBLIC_GUEST_WEB_URL` to the deployed PWA origin when building the mobile app; event QR codes and shared invite links will then open this browser flow. If it is unset, the app keeps using the `momentia://` deep link.\n\nThe API deployment must include the PWA origin in `CORS_ORIGINS`. Firebase email/password authentication and email verification must be enabled in the Firebase project. Existing API configuration and production credentials are still required before deployment.
+
+## Hosting
+
+Serve this directory over HTTPS. The included `_redirects` file rewrites `/event-invite/*` to `index.html` for static hosts that support Netlify-style redirects. Configure an equivalent SPA fallback if using another host. Keep the hosting provider's security headers enabled; use a restrictive Content-Security-Policy that permits only the deployed API origin and Firebase Identity Toolkit endpoints.
+
+## Local checks
+
+```sh
+npm test
+npm run check
+```
+
+No runtime npm dependencies are required. The CI workflow runs the same checks on changes to this directory.

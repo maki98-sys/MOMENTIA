@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { apiRequest } from '../api/client';
+import { env } from '../config/env';
 
 type InviteLink = {
   id: string;
@@ -80,7 +81,7 @@ export function EventInviteLinkManager({ spaceId }: { spaceId: string }) {
     }
   };
 
-  const deepLink = created ? `momentia://event-invite/${created.token}` : '';
+  const deepLink = created ? (env.guestWebUrl ? new URL('/event-invite/' + created.token, env.guestWebUrl).toString() : 'momentia://event-invite/' + created.token) : '';
 
   return (
     <View style={styles.container}>
