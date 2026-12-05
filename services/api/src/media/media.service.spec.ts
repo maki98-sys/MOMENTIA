@@ -394,6 +394,7 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   query.mockResolvedValueOnce(row([upload])).mockResolvedValueOnce(row([upload]));
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.getUpload('owner',uploadId)).resolves.toEqual(upload);
+  expect(query.mock.calls[0][0]).toContain('a.checksum_sha256');
   await expect(media.listMine('owner',1000)).resolves.toEqual([upload]);
   expect(query.mock.calls[1][1]).toEqual(['owner',100]);
  });
