@@ -59,6 +59,7 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
     if (stopped || AppState.currentState !== 'active') return Promise.resolve();
     if (passInFlight) return passInFlight;
     passInFlight = (async () => {
+      let queueDrainNeeded = false;
       try {
         const network = await Network.getNetworkStateAsync();
         if (network.isConnected === false || network.isInternetReachable === false) return;
@@ -70,6 +71,9 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
           for (let batch = 0; batch < 10; batch += 1) {
             const results = await syncPendingOperations();
             if (results.length < 50) break;
+            // If every bounded batch is full, more immediately eligible work may
+            // remain. Schedule another pass instead of waiting for a network event.
+            if (batch === 9) queueDrainNeeded = true;
           }
         } catch (error) {
           report(error);
@@ -88,6 +92,12 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
         report(error);
       } finally {
         await scheduleNextRetry();
+        if (queueDrainNeeded && !stopped && AppState.currentState === 'active') {
+          clearRetryTimer();
+          retryTimer = setTimeout(() => {
+            void runPass();
+          }, 1_000);
+        }
       }
     })().finally(() => {
       passInFlight = null;
