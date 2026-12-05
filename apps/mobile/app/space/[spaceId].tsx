@@ -67,6 +67,8 @@ export default function SpaceAlbumsScreen() {
   const selectedAlbumRef = useRef<Album | null>(null);
   const [loadingAlbumId, setLoadingAlbumId] = useState<string | null>(null);
   const loadingAlbumRef = useRef(false);
+  const loadingAlbumPromiseRef = useRef<{ albumId: string; promise: Promise<void> } | null>(null);
+  const albumLoadGenerationRef = useRef(0);
   const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [addingAssetId, setAddingAssetId] = useState<string | null>(null);
@@ -111,23 +113,41 @@ export default function SpaceAlbumsScreen() {
     setAccessToken(token);
   }, []);
 
-  const loadItems = useCallback(async (album: Album) => {
-    if (loadingAlbumRef.current) return;
+  const loadItems = useCallback((album: Album): Promise<void> => {
+    const inFlight = loadingAlbumPromiseRef.current;
+    if (inFlight) {
+      if (inFlight.albumId === album.id) return inFlight.promise;
+      return inFlight.promise.catch(() => undefined).then(() => loadItems(album));
+    }
+
     loadingAlbumRef.current = true;
     setLoadingAlbumId(album.id);
-    try {
-      const result = await apiRequest<Page>(
-        `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
-      );
-      setItems(result.items ?? []);
-      setNextCursor(result.nextCursor ?? null);
-      selectedAlbumRef.current = album;
-      setSelected(album);
-      await loadApprovedMedia();
-    } finally {
-      loadingAlbumRef.current = false;
-      setLoadingAlbumId(null);
-    }
+    const generation = ++albumLoadGenerationRef.current;
+    const request = (async () => {
+      try {
+        const result = await apiRequest<Page>(
+          `/spaces/${encodeURIComponent(spaceId)}/albums/${encodeURIComponent(album.id)}/items?limit=50`,
+        );
+        if (albumLoadGenerationRef.current !== generation) return;
+        setItems(result.items ?? []);
+        setNextCursor(result.nextCursor ?? null);
+        selectedAlbumRef.current = album;
+        setSelected(album);
+        await loadApprovedMedia();
+      } finally {
+        if (albumLoadGenerationRef.current === generation) {
+          loadingAlbumRef.current = false;
+          setLoadingAlbumId(null);
+        }
+      }
+    })();
+    const tracked = request.finally(() => {
+      if (loadingAlbumPromiseRef.current?.promise === tracked) {
+        loadingAlbumPromiseRef.current = null;
+      }
+    });
+    loadingAlbumPromiseRef.current = { albumId: album.id, promise: tracked };
+    return tracked;
   }, [spaceId, loadApprovedMedia]);
 
   const loadMoreItems = async () => {
@@ -303,7 +323,7 @@ export default function SpaceAlbumsScreen() {
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={() => { if (selected) { selectedAlbumRef.current = null; setSelected(null); setItems([]); setNextCursor(null); } else router.back(); }} style={styles.back}>
+      <Pressable onPress={() => { if (selected) { albumLoadGenerationRef.current += 1; loadingAlbumRef.current = false; selectedAlbumRef.current = null; setLoadingAlbumId(null); setSelected(null); setItems([]); setNextCursor(null); } else router.back(); }} style={styles.back}>
         <Text style={styles.backText}>‹  {selected ? 'Álbumes' : 'Volver'}</Text>
       </Pressable>
       <Text style={styles.eyebrow}>MOMENTIA / {spaceType || 'ESPACIO'}</Text>
