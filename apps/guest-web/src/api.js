@@ -1,4 +1,5 @@
 let activeSession = null;
+let refreshInFlight = null;
 
 function config() {
   const value = window.MOMENTIA_CONFIG ?? {};
@@ -75,11 +76,18 @@ async function authenticatedFetch(path, options = {}) {
   });
   let response = await send();
   if (response.status === 401 && activeSession?.refreshToken) {
-    const refreshed = await jsonRequest(settings.apiUrl + "/auth/sessions/refresh", {
-      method: "POST",
-      body: JSON.stringify({ refreshToken: activeSession.refreshToken })
-    });
-    activeSession = refreshed;
+    if (!refreshInFlight) {
+      const refreshToken = activeSession.refreshToken;
+      refreshInFlight = jsonRequest(settings.apiUrl + "/auth/sessions/refresh", {
+        method: "POST",
+        body: JSON.stringify({ refreshToken })
+      }).then(refreshed => {
+        activeSession = refreshed;
+      }).finally(() => {
+        refreshInFlight = null;
+      });
+    }
+    await refreshInFlight;
     response = await send();
   }
   return response;
