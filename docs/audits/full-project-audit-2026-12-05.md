@@ -497,3 +497,18 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 `6df9a82d34e3b62a86e1f1560d3197d6001ecbe6`.
 
 **Siguiente bloque de implementación:** pruebas E2E y de dispositivos del recorrido de evento con dos miembros; cubrir pérdida de red, reintento, asset en cuarentena/ready, inserción al álbum, actualización del segundo miembro y revocación de acceso. Después se prioriza el ciclo de sincronización/offline y LAN.
+
+
+### PR #288 — actualización incremental de auditoría
+- Integrada en `main` antes de PR #289; añadió el addendum de estado posterior a la auditoría y el registro de las entregas #285–#287.
+- No cambia el código de producto ni reemplaza el corte original de auditoría.
+
+### PR #289 — ciclo de vida de medios en álbum compartido
+- Integrada en `main`: `fac3a92d7194ef1a8fd54fc04b5eb384ca2e5c33`.
+- Añade una prueba E2E de API que confirma que un asset `quarantined` no se puede añadir ni aparece en un álbum compartido.
+- Tras cambiarlo a `ready` y con moderación limpia, el propietario puede añadirlo y el segundo miembro activo puede verlo.
+- Al retirar la membresía del segundo usuario, la consulta del álbum deja de estar disponible para ese usuario.
+- `api-check` y `api-coverage` finalizaron con éxito tanto para el PR como para su head; PR #289 se integró mediante squash.
+- Alcance de la evidencia: prueba automatizada de API. No demuestra todavía la captura y transferencia real entre dos dispositivos, ni el comportamiento en pérdida de red.
+
+**Siguiente bloque técnico:** ampliar el recorrido E2E de dos miembros para cubrir captura/selección, borrador local, carga multipart interrumpida y reanudada, procesamiento del worker, publicación en álbum y revocación. En paralelo, revisar los puntos de integración existentes para evitar duplicar pruebas ya cubiertas. Después: reinicio/conflictos de la cola offline y ACK/reanudación LAN. Las credenciales y configuraciones de proveedores siguen reservadas para la fase final.
