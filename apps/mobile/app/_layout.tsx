@@ -28,7 +28,7 @@ export default function RootLayout() {
   useEffect(() => startOfflineSyncOrchestrator(), []);
 
   useEffect(() => {
-    if (segments.length === 0) return;
+    if (routeKey.length === 0) return;
     let active = true;
     let hasSession = false;
     void tokenStore.get()
@@ -45,7 +45,7 @@ export default function RootLayout() {
     return () => { active = false; };
   }, [routeKey, router, needsSession]);
 
-  const routePending = segments.length > 0 && validatedRoute !== routeKey;
+  const routePending = routeKey.length > 0 && validatedRoute !== routeKey;
 
   return (
     <>
