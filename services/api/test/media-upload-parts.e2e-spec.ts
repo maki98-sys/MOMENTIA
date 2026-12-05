@@ -639,6 +639,50 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
       .rejects.toMatchObject({ status: 404 });
   });
 
+  it('keeps quarantined media out of a shared album until ready and revokes it after membership removal', async () => {
+    await seedUpload();
+    const input = spaces.validateCreateInput({
+      type: 'EVENT',
+      name: 'Quarantined media album E2E',
+      visibility: 'private',
+      timezone: 'America/Guayaquil',
+    });
+    const created = await spaces.create(userId, input) as unknown as { id: string };
+    const spaceId = created.id;
+    createdSpaceIds.push(spaceId);
+    await pool.query(
+      "INSERT INTO space_memberships(space_id,user_id,role,state,joined_at) VALUES($1,$2,'member','active',now())",
+      [spaceId, otherUserId],
+    );
+    const album = await albums.create(userId, spaceId, {
+      name: 'Processing queue',
+      visibility: 'members',
+    });
+    const albumId = String(album.id);
+
+    await expect(albums.addItem(userId, spaceId, albumId, { mediaAssetId: assetId }))
+      .rejects.toMatchObject({ status: 404 });
+    await expect(albums.listItems(userId, spaceId, albumId)).resolves.toMatchObject({ items: [] });
+    await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({ items: [] });
+
+    await pool.query(
+      "UPDATE media_assets SET status='ready',mime_type_detected='image/jpeg',moderation_scan_status='clean' WHERE id=$1",
+      [assetId],
+    );
+    await expect(albums.addItem(userId, spaceId, albumId, { mediaAssetId: assetId }))
+      .resolves.toMatchObject({ media_asset_id: assetId });
+    await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({
+      items: [expect.objectContaining({ media_asset_id: assetId })],
+    });
+
+    await pool.query(
+      "UPDATE space_memberships SET state='removed',left_at=now() WHERE space_id=$1 AND user_id=$2",
+      [spaceId, otherUserId],
+    );
+    await expect(albums.listItems(otherUserId, spaceId, albumId))
+      .rejects.toMatchObject({ status: 404 });
+  });
+
   it('allows a viewer to resolve media attached to a published public post', async () => {
     await seedUpload();
     await pool.query(
