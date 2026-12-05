@@ -178,7 +178,8 @@ export default function SpaceAlbumsScreen() {
     try {
       await loadSpace();
       await loadAlbums();
-      if (selected) await loadItems(selected);
+      const activeAlbum = selectedAlbumRef.current;
+      if (activeAlbum) await loadItems(activeAlbum);
       setError('');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudieron cargar los álbumes.');
@@ -186,7 +187,7 @@ export default function SpaceAlbumsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [loadSpace, loadAlbums, loadItems, selected]);
+  }, [loadSpace, loadAlbums, loadItems]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
