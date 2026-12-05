@@ -29,7 +29,7 @@ The API deployment must include the PWA origin in `CORS_ORIGINS`. Firebase email
 
 ## Hosting
 
-Serve this directory over HTTPS. The included `_redirects` file rewrites `/event-invite/*` to `index.html` for static hosts that support Netlify-style redirects. Configure an equivalent SPA fallback if using another host. Keep the hosting provider's security headers enabled; use a restrictive Content-Security-Policy that permits only the deployed API origin and Firebase Identity Toolkit endpoints.
+Serve this directory over HTTPS. The included `_redirects` file rewrites `/event-invite/*` to `index.html` for static hosts that support Netlify-style redirects. The `_headers` file disables caching for invite URLs and sets basic browser security headers on compatible hosts. Configure an equivalent SPA fallback if using another host. Keep the hosting provider's security headers enabled; use a restrictive Content-Security-Policy that permits only the deployed API origin and Firebase Identity Toolkit endpoints.
 
 ## Local checks
 
