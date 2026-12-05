@@ -58,7 +58,9 @@ class MemoryDatabase {
       const row = this.sessions.get(id);
       if (!row) return null;
       if (sql.includes('scope_type=?')) {
-        if (row.scope_type !== params[1] || row.scope_id !== params[2] || row.state !== 'RECEIVING') return null;
+        if (row.scope_type !== params[1] || row.scope_id !== params[2]) return null;
+        if (sql.includes("state='RECEIVING'") && row.state !== 'RECEIVING') return null;
+        if (sql.includes("state IN ('RECEIVING','STAGED')") && !['RECEIVING', 'STAGED'].includes(String(row.state))) return null;
       }
       return { ...row } as T;
     }
@@ -146,8 +148,10 @@ test('assembles complete persisted chunks, verifies the full digest and stages o
   assert.deepEqual(assembled.result, { transferId: TRANSFER_ID, byteLength: bytes.length, sha256: digest });
   await markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE);
   assert.equal(database.sessions.get(TRANSFER_ID)?.state, 'STAGED');
+  // Repeating completion after a lost receipt is intentionally idempotent.
+  await markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE);
   await assert.rejects(
-    markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE),
+    markLanResumableTransferStaged(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, OTHER_SCOPE),
     /no está completa o ya fue finalizada/,
   );
 });
