@@ -641,6 +641,7 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
 
   it('keeps quarantined media out of a shared album until ready and revokes it after membership removal', async () => {
     await seedUpload();
+    await pool.query("UPDATE media_assets SET status='quarantined' WHERE id=$1", [assetId]);
     const input = spaces.validateCreateInput({
       type: 'EVENT',
       name: 'Quarantined media album E2E',
