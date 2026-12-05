@@ -59,3 +59,24 @@ export async function listMediaDrafts(): Promise<MediaDraft[]> {
   const db = await getLocalDatabase();
   return db.getAllAsync<MediaDraft>('SELECT * FROM media_drafts ORDER BY created_at DESC LIMIT 50');
 }
+
+
+export async function listPendingMediaDrafts(limit = 50, dueOnly = false): Promise<MediaDraft[]> {
+  const boundedLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const db = await getLocalDatabase();
+  if (dueOnly) {
+    return db.getAllAsync<MediaDraft>(
+      `SELECT * FROM media_drafts
+       WHERE sync_state!='SYNCED'
+         AND (next_retry_at IS NULL OR next_retry_at<=?)
+       ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
+      [new Date().toISOString(), boundedLimit],
+    );
+  }
+  return db.getAllAsync<MediaDraft>(
+    `SELECT * FROM media_drafts
+     WHERE sync_state!='SYNCED'
+     ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
+    [boundedLimit],
+  );
+}

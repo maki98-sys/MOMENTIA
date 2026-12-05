@@ -60,6 +60,7 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
     if (passInFlight) return passInFlight;
     passInFlight = (async () => {
       let queueDrainNeeded = false;
+      let mediaDrainNeeded = false;
       try {
         const network = await Network.getNetworkStateAsync();
         if (network.isConnected === false || network.isInternetReachable === false) return;
@@ -79,7 +80,8 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
           report(error);
         }
         try {
-          await syncPendingMedia();
+          const mediaResults = await syncPendingMedia();
+          mediaDrainNeeded = mediaResults.length >= 500;
         } catch (error) {
           report(error);
         }
@@ -92,7 +94,7 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
         report(error);
       } finally {
         await scheduleNextRetry();
-        if (queueDrainNeeded && !stopped && AppState.currentState === 'active') {
+        if ((queueDrainNeeded || mediaDrainNeeded) && !stopped && AppState.currentState === 'active') {
           clearRetryTimer();
           retryTimer = setTimeout(() => {
             void runPass();
