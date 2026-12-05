@@ -72,6 +72,29 @@ export function getLocalDatabase() {
         );
         CREATE INDEX IF NOT EXISTS lan_received_bundles_scope_idx
           ON lan_received_bundles(scope_type,scope_id,state,received_at DESC);
+        CREATE TABLE IF NOT EXISTS lan_transfer_sessions (
+          transfer_id TEXT PRIMARY KEY NOT NULL,
+          scope_type TEXT NOT NULL CHECK (scope_type IN ('EVENT','CIRCLE','ALBUM')),
+          scope_id TEXT NOT NULL,
+          byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 1 AND 8388608),
+          chunk_count INTEGER NOT NULL CHECK (chunk_count BETWEEN 1 AND 47),
+          sha256 TEXT NOT NULL,
+          received_count INTEGER NOT NULL DEFAULT 0 CHECK (received_count BETWEEN 0 AND chunk_count),
+          state TEXT NOT NULL DEFAULT 'RECEIVING' CHECK (state IN ('RECEIVING','STAGED','CANCELLED')),
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS lan_transfer_sessions_scope_idx
+          ON lan_transfer_sessions(scope_type,scope_id,state,updated_at DESC);
+        CREATE TABLE IF NOT EXISTS lan_transfer_chunks (
+          transfer_id TEXT NOT NULL REFERENCES lan_transfer_sessions(transfer_id) ON DELETE CASCADE,
+          chunk_index INTEGER NOT NULL CHECK (chunk_index >= 0),
+          byte_length INTEGER NOT NULL CHECK (byte_length BETWEEN 1 AND 184320),
+          sha256 TEXT NOT NULL,
+          data_base64url TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          PRIMARY KEY(transfer_id,chunk_index)
+        );
         CREATE TABLE IF NOT EXISTS lan_imported_bundles (
           transfer_id TEXT PRIMARY KEY NOT NULL,
           scope_type TEXT NOT NULL CHECK (scope_type IN ('EVENT','CIRCLE','ALBUM')),
