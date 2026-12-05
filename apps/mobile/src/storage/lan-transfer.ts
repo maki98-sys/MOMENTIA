@@ -88,6 +88,7 @@ export async function sendLanScopedBundle(
   value: unknown,
   createTransferId: () => Promise<string> = async () => (await import('expo-crypto')).randomUUID(),
   onTransferReady?: (result: LanTransferResult) => void,
+  onTransferPrepared?: (manifest: { transferId: string; scope: LanAuthorizationScope; byteLength: number; chunkCount: number; sha256: string }, chunks: Array<{ index: number; data: string }>) => Promise<void>,
 ): Promise<LanTransferResult> {
   if (!['EVENT', 'CIRCLE', 'ALBUM'].includes(scope.type) || !UUID.test(scope.id)) {
     throw new Error('El alcance del envío LAN no es válido.');
@@ -107,12 +108,18 @@ export async function sendLanScopedBundle(
     transferId, scope, byteLength: bytes.length, chunkCount, sha256: digest,
   };
   try {
-    connection.send('sync', new TextEncoder().encode(JSON.stringify(manifest)));
-    for (let index = 0; index < chunkCount; index += 1) {
+    const preparedChunks = Array.from({ length: chunkCount }, (_, index) => {
       const part = bytes.subarray(index * CHUNK_BYTES, Math.min(bytes.length, (index + 1) * CHUNK_BYTES));
+      return { index, data: fromByteArray(part).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_') };
+    });
+    // Persist the complete sender-side copy before the first network frame. A
+    // reconnect can then retransmit missing indexes even after the app restarts.
+    await onTransferPrepared?.(manifest, preparedChunks);
+    connection.send('sync', new TextEncoder().encode(JSON.stringify(manifest)));
+    for (const prepared of preparedChunks) {
       const chunk: Chunk = {
         protocol: 'MOMENTIA-LAN-TRANSFER', version: VERSION, kind: 'chunk',
-        transferId, index, data: fromByteArray(part).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_'),
+        transferId, index: prepared.index, data: prepared.data,
       };
       connection.send('sync', new TextEncoder().encode(JSON.stringify(chunk)));
     }
