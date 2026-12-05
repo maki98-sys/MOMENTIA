@@ -497,3 +497,18 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 `6df9a82d34e3b62a86e1f1560d3197d6001ecbe6`.
 
 **Siguiente bloque de implementación:** pruebas E2E y de dispositivos del recorrido de evento con dos miembros; cubrir pérdida de red, reintento, asset en cuarentena/ready, inserción al álbum, actualización del segundo miembro y revocación de acceso. Después se prioriza el ciclo de sincronización/offline y LAN.
+
+
+### PR #289 — ciclo de vida de medios en álbum compartido
+- Integrada en `main`; prueba E2E de API verifica que un asset en cuarentena no puede añadirse ni aparecer en el álbum, que sí puede publicarse al quedar `ready` y con moderación limpia, y que un miembro retirado pierde el acceso.
+- Evidencia automatizada de permisos y estado del asset; no representa todavía una prueba de dispositivos ni de red intermitente.
+
+### PR #291 — procesamiento real del worker y álbum compartido
+- Integrada en `main`: `8477752a554ebbec4d7a0e342fd9d8695231f930`.
+- Añade un E2E que recibe el archivo y ejecuta la secuencia de trabajos `inspect`, `virus_scan`, `image_variants` y `finalize`.
+- Verifica en base de datos `status=ready` y `moderation_scan_status=clean`, sin actualizar esos estados manualmente en la prueba.
+- El propietario publica el medio en un álbum privado de evento; el segundo miembro activo ve el elemento y puede acceder al contenido original.
+- `api-check` y `api-coverage` pasaron para el PR. Las ejecuciones post-merge en `main` estaban en curso al registrar este addendum.
+- Alcance: recorrido automatizado de backend/worker y autorización multiusuario. Sigue pendiente integrar el flujo de captura/borrador del móvil en un E2E de extremo a extremo y probar dos dispositivos físicos.
+
+**Próximo bloque:** cubrir la interrupción y reanudación multipart con reconciliación de partes, enlazándola con el procesamiento y publicación ya probados. Después, cubrir reinicio/conflictos de la cola offline y ACK/reanudación LAN. No marcar como completadas las pruebas de dispositivo ni las configuraciones de proveedores hasta ejecutarlas.
