@@ -24,11 +24,9 @@ async function jsonRequest(url, options = {}) {
 }
 
 async function firebaseRequest(method, body) {
-  const { firebaseApiKey } = config();
-  return jsonRequest(
-    \`https://identitytoolkit.googleapis.com/v1/\${method}?key=\${encodeURIComponent(firebaseApiKey)}\`,
-    { method: "POST", body: JSON.stringify(body) }
-  );
+  const settings = config();
+  const url = "https://identitytoolkit.googleapis.com/v1/" + method + "?key=" + encodeURIComponent(settings.firebaseApiKey);
+  return jsonRequest(url, { method: "POST", body: JSON.stringify(body) });
 }
 
 export async function createAccount(email, password) {
@@ -46,10 +44,10 @@ export async function signIn(email, password) {
     await firebaseRequest("accounts:sendOobCode", { requestType: "VERIFY_EMAIL", idToken: firebase.idToken });
     throw new Error("Primero verifica tu correo. Te hemos enviado un nuevo enlace de verificación.");
   }
-  const { apiUrl } = config();
-  const session = await jsonRequest(\`\${apiUrl}/auth/sessions\`, {
+  const settings = config();
+  const session = await jsonRequest(settings.apiUrl + "/auth/sessions", {
     method: "POST",
-    headers: { Authorization: \`Bearer \${firebase.idToken}\` },
+    headers: { Authorization: "Bearer " + firebase.idToken },
     body: "{}"
   });
   if (!session?.accessToken) throw new Error("El servidor no devolvió una sesión válida.");
@@ -57,24 +55,24 @@ export async function signIn(email, password) {
 }
 
 export async function redeemInvite(accessToken, token) {
-  const { apiUrl } = config();
-  return jsonRequest(\`\${apiUrl}/event-invitations/links/redeem\`, {
+  const settings = config();
+  return jsonRequest(settings.apiUrl + "/event-invitations/links/redeem", {
     method: "POST",
-    headers: { Authorization: \`Bearer \${accessToken}\` },
+    headers: { Authorization: "Bearer " + accessToken },
     body: JSON.stringify({ token })
+  });
+}
+
+export async function closeSession(accessToken) {
+  const settings = config();
+  await fetch(settings.apiUrl + "/auth/sessions/current", {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + accessToken },
+    cache: "no-store",
+    referrerPolicy: "no-referrer"
   });
 }
 
 export function isConfigured() {
   try { config(); return true; } catch { return false; }
-}
-
-export async function closeSession(accessToken) {
-  const { apiUrl } = config();
-  await fetch(\`\${apiUrl}/auth/sessions/current\`, {
-    method: "DELETE",
-    headers: { Authorization: \`Bearer \${accessToken}\` },
-    cache: "no-store",
-    referrerPolicy: "no-referrer"
-  });
 }
