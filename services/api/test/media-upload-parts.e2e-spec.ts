@@ -201,6 +201,51 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     expect(parts.rowCount).toBe(0);
   });
 
+  it('resumes an interrupted multipart upload from its last durable part without duplicating bytes', async () => {
+    await seedUpload();
+    const first = file.subarray(0, 4);
+    const second = file.subarray(4);
+
+    const firstAttempt = await service.receiveUploadPart(userId, uploadId, 0, first, sha256(first));
+    expect(firstAttempt).toMatchObject({ received: true, duplicate: false });
+    const repeatedAttempt = await service.receiveUploadPart(userId, uploadId, 0, first, sha256(first));
+    expect(repeatedAttempt).toMatchObject({ received: true, duplicate: true });
+
+    const partial = await pool.query(
+      'SELECT state,bytes_received FROM media_uploads WHERE id=$1',
+      [uploadId],
+    );
+    expect(partial.rows[0]).toMatchObject({ state: 'uploading', bytes_received: '4' });
+    expect(objects.get(`parts/${userId}/${uploadId}/0-${sha256(first)}`)).toEqual(first);
+
+    await expect(service.completeResumableUpload(userId, uploadId))
+      .rejects.toThrow('Received parts do not match the declared file size.');
+    const interrupted = await pool.query(
+      'SELECT state,bytes_received FROM media_uploads WHERE id=$1',
+      [uploadId],
+    );
+    expect(interrupted.rows[0]).toMatchObject({ state: 'uploading', bytes_received: '4' });
+
+    const resumed = await service.receiveUploadPart(userId, uploadId, 1, second, sha256(second));
+    expect(resumed).toMatchObject({ received: true, duplicate: false });
+    const completed = await service.completeResumableUpload(userId, uploadId);
+    expect(completed).toMatchObject({ state: 'uploaded', asset_status: 'quarantined' });
+    expect(Number(completed.bytes_received)).toBe(file.length);
+    expect(objects.get(`pending/${userId}/${assetId}`)).toEqual(file);
+
+    const remainingParts = await pool.query(
+      'SELECT count(*)::int total FROM media_upload_parts WHERE upload_id=$1',
+      [uploadId],
+    );
+    expect(remainingParts.rows[0].total).toBe(0);
+    const cleanup = await pool.query(
+      `SELECT count(*)::int total FROM media_storage_deletions
+       WHERE media_asset_id=$1 AND storage_key LIKE 'parts/%'`,
+      [assetId],
+    );
+    expect(cleanup.rows[0].total).toBe(2);
+  });
+
   it('assembles out-of-order parts only after contiguous sequence and full-file checksum validation', async () => {
     await seedUpload();
     const first = file.subarray(0, 4);
