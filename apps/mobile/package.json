@@ -16,7 +16,8 @@
     "test:lan-transfer": "tsx --test src/storage/lan-transfer.test.ts",
     "test:lan-bundle-inbox": "tsx --test src/storage/lan-bundle-inbox.test.ts",
     "test:lan-bundle-import": "tsx --test src/storage/lan-bundle-import.test.ts",
-    "test:route-policy": "tsx --test src/auth/route-policy.test.ts"
+    "test:route-policy": "tsx --test src/auth/route-policy.test.ts",
+    "test:media-upload": "tsx --test src/storage/media-upload-parts.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
