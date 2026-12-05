@@ -463,3 +463,37 @@ La línea base estática anterior conserva el HEAD `3505f34caf77c409f22541f88c71
 
 ### Siguiente ejecución
 La primera implementación de producto posterior a la auditoría amplía captura por lotes, pero no cierra por sí sola el recorrido de álbum colaborativo. El siguiente bloque sigue siendo integración multiusuario y validación física de captura → multipart → ready → álbum → segundo miembro.
+
+
+---
+
+## 21. Addendum de estado del repositorio después de la auditoría
+
+La auditoría estática conserva su corte original en `3505f34`. El estado posterior de `main` queda actualizado con estas entregas:
+
+### PR #285 — baseline y documentación actual
+- Integrada en `main`: `6df9a82d34e3b62a86e1f1560d3197d6001ecbe6`.
+- La auditoría integral se convierte en el documento de referencia; README raíz y database README ya no presentan PWA/offline ni migraciones como pendientes/antiguas.
+- Se retiró el 35.18% como porcentaje vigente.
+- CI del head de PR `cb675b6`: API Check, Database Check y Mobile Check aprobados. La suite especializada de DB verificó migraciones, idempotencia, ledger, constraints, seeds, query plans, smoke de 10k, backup/restore, SQLite y concurrencia. API Check completó 73 suites/823 tests unitarios, 26 suites/167 E2E, build, Docker y worker/FFmpeg.
+
+### PR #286 — selección múltiple de fotografías
+- Integrada en `main`: `ff0fa31a9973cfd6104b9af12ec4963c6b09c4a5`.
+- Galería móvil permite seleccionar hasta 20 imágenes por lote; cámara sigue individual.
+- Guardado local secuencial con conservación de los borradores guardados si falla una imagen.
+- Tests de selección y Mobile Check aprobaron; el flujo de galería aún requiere prueba física Android/iOS.
+
+### PR #287 — captura conectada desde álbum
+- Integrada en `main`: `109d8a70266aefab259d8564f57e8b28918fa78d`.
+- El álbum permite abrir directamente la pantalla de captura.
+- Al volver, se actualiza el selector de medios aprobados, manteniendo el filtro de estado `ready`.
+- Mobile Check pasó tanto en PR como después del merge.
+- Esto conecta captura → borrador → carga ya existente → selector de medios aprobados → añadir al álbum. No sustituye pruebas físicas ni E2E multiusuario.
+
+### Limpieza de trabajo duplicado
+- PR #218 se cerró como redundante después de verificar que `services/media-worker/src/storage.ts` ya tenía el mismo blob SHA en `main`; el test restante no aportaba cobertura funcional nueva. No se volvió a integrar ni a reconstruir ese código.
+
+### HEAD de main al preparar este addendum
+`6df9a82d34e3b62a86e1f1560d3197d6001ecbe6`.
+
+**Siguiente bloque de implementación:** pruebas E2E y de dispositivos del recorrido de evento con dos miembros; cubrir pérdida de red, reintento, asset en cuarentena/ready, inserción al álbum, actualización del segundo miembro y revocación de acceso. Después se prioriza el ciclo de sincronización/offline y LAN.
