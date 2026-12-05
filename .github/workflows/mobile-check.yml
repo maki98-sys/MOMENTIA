@@ -58,6 +58,8 @@ jobs:
         run: npm run test:lan-receipt
       - name: LAN durable transfer acknowledgement tests
         run: npm run test:lan-durable-transfer
+      - name: LAN resumable chunk persistence tests
+        run: npm run test:lan-transfer-resume
       - name: LAN durable bundle inbox tests
         run: npm run test:lan-bundle-inbox
       - name: LAN bundle import tests

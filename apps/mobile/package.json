@@ -14,6 +14,7 @@
     "test:lan-handshake": "tsx --test src/storage/lan-socket-handshake.test.ts",
     "test:lan-authenticated-connection": "tsx --test src/storage/lan-authenticated-connection.test.ts",
     "test:lan-transfer": "tsx --test src/storage/lan-transfer.test.ts",
+    "test:lan-transfer-resume": "tsx --test src/storage/lan-transfer-resume.test.ts",
     "test:lan-bundle-inbox": "tsx --test src/storage/lan-bundle-inbox.test.ts",
     "test:lan-bundle-import": "tsx --test src/storage/lan-bundle-import.test.ts",
     "test:route-policy": "tsx --test src/auth/route-policy.test.ts",
