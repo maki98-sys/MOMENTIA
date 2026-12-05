@@ -14,6 +14,7 @@ describe('environmentSchema', () => {
     expect(result.value.PORT).toBe(3000);
     expect(result.value.DATABASE_POOL_MAX).toBe(10);
     expect(result.value.DATABASE_SSL).toBe(false);
+    expect(result.value.MEDIA_STORAGE_PROVIDER).toBe('local');
     expect(result.value.MOMENTIA_SESSION_SECRET).toBe('s'.repeat(32));
   });
 
@@ -89,10 +90,49 @@ describe('environmentSchema', () => {
     expect(result.error).toBeUndefined();
   });
 
+  it('requires a production identity provider, database TLS and durable S3 storage', () => {
+    const base = {
+      NODE_ENV: 'production',
+      DATABASE_URL: database,
+      DATABASE_SSL: true,
+      MEDIA_STORAGE_PROVIDER: 's3',
+      MEDIA_S3_BUCKET: 'momentia-prod-media',
+      FIREBASE_PROJECT_ID: 'momentia-prod-12345',
+      MOMENTIA_SESSION_SECRET: 's'.repeat(32),
+      MEDIA_WORKER_TOKEN: 'm'.repeat(32),
+      ACCOUNT_DELETION_WORKER_TOKEN: 'd'.repeat(32),
+      AUTH_SESSION_WORKER_TOKEN: 'a'.repeat(32),
+      NOTIFICATION_WORKER_TOKEN: 'n'.repeat(32),
+      EVENTS_WORKER_TOKEN: 'e'.repeat(32),
+      AUDIO_WORKER_TOKEN: 'u'.repeat(32),
+      BILLING_WORKER_TOKEN: 'b'.repeat(32),
+      METRICS_BEARER_TOKEN: 't'.repeat(32),
+      PUSH_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32).toString('base64'),
+    };
+    expect(environmentSchema.validate(base).error).toBeUndefined();
+
+    expect(environmentSchema.validate({ ...base, FIREBASE_PROJECT_ID: undefined }).error).toBeDefined();
+    expect(environmentSchema.validate({ ...base, DATABASE_SSL: false }).error).toBeDefined();
+    expect(environmentSchema.validate({ ...base, MEDIA_STORAGE_PROVIDER: 'local' }).error).toBeDefined();
+
+    const oidc = {
+      ...base,
+      FIREBASE_PROJECT_ID: undefined,
+      OIDC_ISSUER: 'https://id.example.test/',
+      OIDC_AUDIENCE: 'momentia-api',
+      OIDC_JWKS_URI: 'https://id.example.test/.well-known/jwks.json',
+    };
+    expect(environmentSchema.validate(oidc).error).toBeUndefined();
+  });
+
   it('requires every internal worker secret and push-token encryption key in production', () => {
     const base = {
       NODE_ENV: 'production',
       DATABASE_URL: database,
+      DATABASE_SSL: true,
+      MEDIA_STORAGE_PROVIDER: 's3',
+      MEDIA_S3_BUCKET: 'momentia-prod-media',
+      FIREBASE_PROJECT_ID: 'momentia-prod-12345',
       MOMENTIA_SESSION_SECRET: 's'.repeat(32),
       MEDIA_WORKER_TOKEN: 'm'.repeat(32),
       ACCOUNT_DELETION_WORKER_TOKEN: 'd'.repeat(32),
