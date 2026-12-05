@@ -4,7 +4,11 @@ export const environmentSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'test', 'staging', 'production').default('development'),
   PORT: Joi.number().port().default(3000),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).required(),
-  DATABASE_SSL: Joi.boolean().truthy('true').falsy('false').default(false),
+  DATABASE_SSL: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.boolean().valid(true).required(),
+    otherwise: Joi.boolean().truthy('true').falsy('false').default(false),
+  }),
   DATABASE_POOL_MAX: Joi.number().integer().min(1).max(50).default(10),
   DATABASE_STATEMENT_TIMEOUT_MS: Joi.number().integer().min(1000).max(180000).default(60000),
   DATABASE_QUERY_TIMEOUT_MS: Joi.number().integer().min(1000).max(240000).default(65000),
@@ -36,12 +40,20 @@ export const environmentSchema = Joi.object({
     then: Joi.string().min(32).required(),
     otherwise: Joi.string().min(32),
   }),
-  MEDIA_STORAGE_PROVIDER: Joi.string().valid('local','s3').default('local'),
+  MEDIA_STORAGE_PROVIDER: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().valid('s3').required(),
+    otherwise: Joi.string().valid('local', 's3').default('local'),
+  }),
   MEDIA_UPLOAD_STAGING_MAX_CONCURRENT: Joi.number().integer().min(1).max(32).default(4),
   MEDIA_UPLOAD_ASSEMBLY_MAX_CONCURRENT: Joi.number().integer().min(1).max(8).default(2),
   MEDIA_S3_BUCKET: Joi.when('MEDIA_STORAGE_PROVIDER',{is:'s3',then:Joi.string().min(3).required(),otherwise:Joi.string().allow('')}),
   MEDIA_S3_REGION: Joi.string().min(1).default('us-east-1'),
-  MEDIA_S3_ENDPOINT: Joi.string().uri({scheme:['http','https']}).allow(''),
+  MEDIA_S3_ENDPOINT: Joi.when('NODE_ENV', {
+    is: 'production',
+    then: Joi.string().uri({scheme:['https']}).allow(''),
+    otherwise: Joi.string().uri({scheme:['http','https']}).allow(''),
+  }),
   MEDIA_S3_ACCESS_KEY_ID: Joi.string().min(1).allow(''),
   MEDIA_S3_SECRET_ACCESS_KEY: Joi.string().min(1).allow(''),
   MEDIA_S3_FORCE_PATH_STYLE: Joi.boolean().truthy('true').falsy('false').default(false),
@@ -79,7 +91,14 @@ export const environmentSchema = Joi.object({
 }).and('OIDC_ISSUER', 'OIDC_AUDIENCE', 'OIDC_JWKS_URI')
   .nand('FIREBASE_PROJECT_ID', 'OIDC_ISSUER')
   .and('MEDIA_S3_ACCESS_KEY_ID', 'MEDIA_S3_SECRET_ACCESS_KEY')
+  .custom((value, helpers) => {
+    if (value.NODE_ENV === 'production' && !value.FIREBASE_PROJECT_ID && !value.OIDC_ISSUER) {
+      return helpers.error('object.missing');
+    }
+    return value;
+  })
   .messages({
     'object.and': 'OIDC_ISSUER, OIDC_AUDIENCE and OIDC_JWKS_URI must be configured together.',
     'object.nand': 'Configure either FIREBASE_PROJECT_ID or the generic OIDC settings, not both.',
+    'object.missing': 'Production requires FIREBASE_PROJECT_ID or a complete OIDC issuer/audience/JWKS configuration.',
   });
