@@ -40,6 +40,8 @@ jobs:
         run: npm run test:media-upload
       - name: Bounded multi-photo selection tests
         run: npm run test:media-selection
+      - name: Offline queue stale recovery tests
+        run: npm run test:offline-queue-recovery
       - name: LAN cryptography tests
         run: npm run test:lan-crypto
       - name: LAN stream framing tests
