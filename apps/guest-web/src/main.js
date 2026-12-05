@@ -182,6 +182,13 @@ if (!pendingToken) status("No encontramos un código de invitación en este enla
 if (!isConfigured()) warningBox.hidden = false;
 renderMode();
 
+window.addEventListener("pagehide", () => {
+  if (sessionActive) {
+    sessionActive = false;
+    void closeSession().catch(() => undefined);
+  }
+});
+
 if ("serviceWorker" in navigator && window.isSecureContext) {
   window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => undefined));
 }
