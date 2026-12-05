@@ -64,11 +64,27 @@ export function attachLanSecureChannelToSocket(
 ): LanTcpSecureConnection {
   const decoder = new LanStreamFrameDecoder();
   let closed = false;
+  let blocked = false;
+  const queuedWrites: Buffer[] = [];
+  let queuedBytes = 0;
+  const MAX_QUEUED_WRITE_BYTES = 8 * 1024 * 1024 + 256 * 1024;
+
+  const flushWrites = () => {
+    if (closed || blocked) return;
+    while (queuedWrites.length > 0) {
+      const next = queuedWrites.shift()!;
+      queuedBytes -= next.length;
+      blocked = !socket.write(next);
+      if (blocked) return;
+    }
+  };
 
   const close = () => {
     if (closed) return;
     closed = true;
     decoder.close();
+    queuedWrites.length = 0;
+    queuedBytes = 0;
     channel.close();
     socket.destroy();
     onClose?.();
@@ -89,6 +105,11 @@ export function attachLanSecureChannelToSocket(
     }
   });
 
+  socket.on('drain', () => {
+    blocked = false;
+    flushWrites();
+  });
+
   socket.on('error', () => close());
   socket.on('close', () => {
     if (closed) return;
@@ -104,7 +125,16 @@ export function attachLanSecureChannelToSocket(
       try {
         const envelope: LanSecureEnvelope = channel.encrypt(type, payload);
         const framed = encodeLanStreamFrame(envelope);
-        socket.write(Buffer.from(framed.buffer, framed.byteOffset, framed.byteLength));
+        const data = Buffer.from(framed.buffer, framed.byteOffset, framed.byteLength);
+        if (blocked || queuedWrites.length > 0) {
+          if (queuedBytes + data.length > MAX_QUEUED_WRITE_BYTES) {
+            throw new Error('La cola de envío TCP LAN superó el límite de memoria.');
+          }
+          queuedWrites.push(data);
+          queuedBytes += data.length;
+          return;
+        }
+        blocked = !socket.write(data);
       } catch (error) {
         close();
         throw error;
