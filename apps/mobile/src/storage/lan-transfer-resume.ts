@@ -201,3 +201,71 @@ export async function readLanResumableChunks(
   }
   return output;
 }
+
+
+/** Reassembles a complete durable transfer and verifies the whole-payload digest. */
+export async function assembleLanResumableTransfer(
+  db: SQLite.SQLiteDatabase,
+  transferId: string,
+  scope: LanAuthorizationScope,
+): Promise<{ value: unknown; result: { transferId: string; byteLength: number; sha256: string } }> {
+  const state = await getLanResumableTransferState(db, transferId, scope);
+  if (state.missingIndexes.length !== 0) {
+    throw new Error('La transferencia LAN todavía contiene fragmentos pendientes.');
+  }
+  const stored = await readLanResumableChunks(
+    db, transferId, scope, state.receivedIndexes,
+  );
+  const parts = stored.map(item => decodeChunk(item.data));
+  const bytes = new Uint8Array(state.session.byteLength);
+  let offset = 0;
+  try {
+    for (const part of parts) {
+      if (offset + part.length > bytes.length) {
+        throw new Error('Los fragmentos LAN exceden el tamaño declarado.');
+      }
+      bytes.set(part, offset);
+      offset += part.length;
+    }
+    if (offset !== state.session.byteLength || encodeHash(bytes) !== state.session.sha256) {
+      throw new Error('La integridad SHA-256 del paquete LAN reanudado no coincide.');
+    }
+    let value: unknown;
+    try {
+      value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      throw new Error('El paquete LAN reanudado no contiene JSON UTF-8 válido.');
+    }
+    return {
+      value,
+      result: {
+        transferId: state.session.transferId,
+        byteLength: state.session.byteLength,
+        sha256: state.session.sha256,
+      },
+    };
+  } finally {
+    bytes.fill(0);
+    for (const part of parts) part.fill(0);
+  }
+}
+
+/** Marks a receiver session staged only after its bundle has been durably accepted. */
+export async function markLanResumableTransferStaged(
+  db: SQLite.SQLiteDatabase,
+  transferId: string,
+  scope: LanAuthorizationScope,
+): Promise<void> {
+  if (!UUID.test(transferId) || !validScope(scope)) {
+    throw new Error('La transición de estado de la transferencia LAN no es válida.');
+  }
+  const result = await db.runAsync(
+    `UPDATE lan_transfer_sessions SET state='STAGED',updated_at=?
+     WHERE transfer_id=? AND scope_type=? AND scope_id=?
+       AND state='RECEIVING' AND received_count=chunk_count`,
+    [new Date().toISOString(), transferId, scope.type, scope.id],
+  );
+  if (result.changes !== 1) {
+    throw new Error('La transferencia LAN no está completa o ya fue finalizada.');
+  }
+}
