@@ -219,7 +219,7 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     expect(objects.get(`parts/${userId}/${uploadId}/0-${sha256(first)}`)).toEqual(first);
 
     await expect(service.completeResumableUpload(userId, uploadId))
-      .rejects.toThrow('Upload parts are incomplete.');
+      .rejects.toThrow('Received parts do not match the declared file size.');
     const interrupted = await pool.query(
       'SELECT state,bytes_received FROM media_uploads WHERE id=$1',
       [uploadId],
