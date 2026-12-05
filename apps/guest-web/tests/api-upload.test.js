@@ -1,0 +1,93 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash, webcrypto } from "node:crypto";
+import { File } from "node:buffer";
+import { closeSession, signIn, uploadGuestPhoto } from "../src/api.js";
+
+test("uploads a photo in 8 MB parts, retries a transient failure, and completes it", async () => {
+  const previous = {
+    window: globalThis.window,
+    fetch: globalThis.fetch,
+    crypto: globalThis.crypto,
+    File: globalThis.File
+  };
+  globalThis.window = {
+    MOMENTIA_CONFIG: {
+      apiUrl: "https://api.momentia.test/api/v1",
+      firebaseApiKey: "test-web-key"
+    }
+  };
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  globalThis.File = File;
+
+  const calls = [];
+  const partAttempts = new Map();
+  const uploadId = "123e4567-e89b-42d3-a456-426614174000";
+  const mediaAssetId = "123e4567-e89b-42d3-a456-426614174001";
+  const json = (value, status = 200) => new Response(JSON.stringify(value), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method ?? "GET";
+    calls.push({ url, method, options });
+
+    if (url.includes("accounts:signInWithPassword")) return json({ idToken: "firebase-id-token" });
+    if (url.includes("accounts:lookup")) return json({ users: [{ emailVerified: true }] });
+    if (url.endsWith("/auth/sessions") && method === "POST") {
+      return json({ accessToken: "momentia-access", refreshToken: "momentia-refresh" });
+    }
+    if (url.endsWith("/auth/sessions/current") && method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/media/uploads") && method === "POST") {
+      return json({ id: uploadId, media_asset_id: mediaAssetId });
+    }
+    if (url.includes("/media/uploads/" + uploadId + "/parts/")) {
+      const partNumber = Number(url.split("/").at(-1));
+      const attempts = (partAttempts.get(partNumber) ?? 0) + 1;
+      partAttempts.set(partNumber, attempts);
+      if (partNumber === 0 && attempts === 1) return json({ message: "Temporary overload" }, 503);
+      const bytes = Buffer.from(options.body);
+      const checksum = createHash("sha256").update(bytes).digest("hex");
+      assert.equal(options.headers["X-Part-SHA256"], checksum);
+      return json({ received: true, partNumber });
+    }
+    if (url.endsWith("/media/uploads/" + uploadId + "/complete") && method === "POST") {
+      return json({ state: "uploaded" });
+    }
+    if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
+      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId });
+    }
+    throw new Error("Unexpected request: " + method + " " + url);
+  };
+
+  try {
+    await signIn("guest@example.test", "correct-horse-battery");
+    const bytes = new Uint8Array(8 * 1024 * 1024 + 4);
+    bytes.fill(7);
+    const file = new File([bytes], "event-photo.jpg", { type: "image/jpeg" });
+    const progress = [];
+    const result = await uploadGuestPhoto(file, message => progress.push(message));
+
+    assert.equal(result, mediaAssetId);
+    assert.equal(partAttempts.get(0), 2);
+    assert.equal(partAttempts.get(1), 1);
+    const partCalls = calls.filter(call => call.url.includes("/parts/"));
+    assert.equal(partCalls.length, 3);
+    assert.equal(partCalls.filter(call => call.url.endsWith("/0")).length, 2);
+    assert.equal(partCalls.filter(call => call.url.endsWith("/1")).length, 1);
+    assert.equal(Buffer.from(partCalls.find(call => call.url.endsWith("/0")).options.body).length, 8 * 1024 * 1024);
+    assert.equal(Buffer.from(partCalls.find(call => call.url.endsWith("/1")).options.body).length, 4);
+    assert.ok(calls.some(call => call.url.endsWith("/complete")));
+    assert.ok(progress.some(message => message.includes("100%")));
+  } finally {
+    await closeSession().catch(() => undefined);
+    globalThis.window = previous.window;
+    globalThis.fetch = previous.fetch;
+    globalThis.File = previous.File;
+    Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
+  }
+});
