@@ -87,7 +87,7 @@ test('persists verified chunks and reports missing indexes after reconnect', asy
   const manifest = { transferId:TRANSFER_ID, scope:SCOPE, byteLength:bytes.length, chunkCount:1, sha256:digest };
   const initial = await beginLanResumableTransfer(database, manifest);
   assert.deepEqual(initial.missingIndexes, [0]);
-  await persistLanResumableChunk(database, TRANSFER_ID, SCOPE, 0, data);
+  await assert.rejects(\n    persistLanResumableChunk(database, TRANSFER_ID, OTHER_SCOPE, 0, data),\n    /No existe una sesión LAN reanudable/,\n  );\n  await persistLanResumableChunk(database, TRANSFER_ID, SCOPE, 0, data);
   const resumed = await getLanResumableTransferState(database, TRANSFER_ID, SCOPE);
   assert.deepEqual(resumed.receivedIndexes, [0]);
   assert.deepEqual(resumed.missingIndexes, []);
