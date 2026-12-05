@@ -440,3 +440,26 @@ No se publicará un porcentaje global hasta que cada requisito tenga:
 Solo los requisitos con criterios de aceptación cumplidos reciben crédito completo. Implementación sin test, test sin integración y configuración sin entorno real se contabilizan por separado.
 
 **Línea base nueva:** auditoría completa del HEAD `3505f34`. El 35.18% histórico queda retirado como cifra de avance actual. La próxima cifra se calculará desde la matriz, no desde memoria, número de archivos o líneas de código.
+
+
+---
+
+## 20. Addendum de trabajo posterior al corte
+
+La línea base estática anterior conserva el HEAD `3505f34caf77c409f22541f88c71e5120271bc94`. Después de ese corte se registran estas validaciones y entregas sin alterar retroactivamente el inventario:
+
+### Documentación y baseline — PR #285
+- Se creó este informe integral y se corrigieron README raíz y de base de datos.
+- Se marcó el 35.18% anterior como histórico/no vigente.
+- El workflow especializado `database-check` pasó en el head documental `6ea9107f2084e3d0be39cf77d7aa0614216d06c2`, verificando migraciones, idempotencia, ledger, constraints, seeds, query plans, smoke de 10k, backup/restore, SQLite y concurrencia.
+- La comprobación API para ese mismo head estaba en ejecución al momento de este addendum; no se marca aprobada hasta que GitHub publique el resultado final.
+
+### Captura múltiple móvil — PR #286
+- Integrada en `main` mediante squash: `ff0fa31a9973cfd6104b9af12ec4963c6b09c4a5`.
+- La galería ahora permite seleccionar hasta 20 imágenes por operación; la cámara conserva captura individual.
+- Cada imagen se guarda secuencialmente como borrador local. Si una falla, las demás que ya se guardaron permanecen disponibles.
+- Se añadieron pruebas de selección limitada y CI móvil aprobó en el head exacto de la PR.
+- La validación de la interfaz de selección en dispositivos Android/iOS reales sigue pendiente.
+
+### Siguiente ejecución
+La primera implementación de producto posterior a la auditoría amplía captura por lotes, pero no cierra por sí sola el recorrido de álbum colaborativo. El siguiente bloque sigue siendo integración multiusuario y validación física de captura → multipart → ready → álbum → segundo miembro.
