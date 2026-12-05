@@ -634,3 +634,60 @@ Backend completo aún no certificado; no se asigna porcentaje global de implemen
 - Revisar secretos, rate limiting y controles de workers.
 
 No se declara terminado el backend completo. PR #2 sigue abierto y sin fusionar.
+
+
+---
+
+## 10. Auditoría de repositorio y plan combinado — 2026-12-05
+
+**Head de `main` al corte:** `a5ed75e91dc7b78f4986cb1d12616d572a373290`  
+**Importante:** la tabla ponderada de la sección 2 y el 27% corresponden al corte del 2026-11-18. No describen el estado actual y no deben reutilizarse como porcentaje vigente.
+
+### Inventario comprobado en el árbol de `main`
+
+Conteo de archivos versionados (no equivale a módulos terminados ni a cobertura funcional):
+
+| Área | Archivos |
+|---|---:|
+| Repositorio completo | 418 |
+| Aplicación móvil | 78 |
+| API | 211 |
+| Migraciones SQL | 70 |
+| Pruebas unitarias de API (`.spec.ts`) | 73 |
+| Pruebas E2E de API (`.e2e-spec.ts`) | 26 |
+| Pruebas móviles (`.test.ts`) | 8 |
+| Rutas/pantallas Expo Router (`.tsx`) | 17 |
+
+### Estado funcional observado en el código de `main`
+
+- **Aplicación móvil:** existen rutas para acceso/registro/recuperación, feed, audio, círculos, parejas, eventos, perfil, captura, composición, invitación, creación de espacios y álbumes.
+- **Autenticación:** el código actual contiene pantalla de acceso y flujos Firebase por correo, verificación de email, recuperación, registro de dispositivo e intercambio de sesión MOMENTIA. La configuración real del proyecto Firebase y las pruebas con credenciales de entorno siguen siendo externas.
+- **Eventos y comunidades:** existen módulos API de eventos, invitaciones, membresías, espacios y álbumes, además de pantallas móviles.
+- **Offline:** existen SQLite, cola persistente de operaciones, sincronización de medios, pull por cursor, snapshot autorizado y orquestador. La existencia de estos componentes no certifica aún todos los escenarios de conflicto, revocación, modo avión y sincronización entre dispositivos.
+- **Conexión local:** existen descubrimiento LAN, handshake autenticado, canal seguro, framing, transporte TCP, transferencia e importación de paquetes, con ocho suites móviles de prueba asociadas.
+- **Diario privado:** existe API de diario cifrado y migraciones de sobres de claves. No se certifica E2EE de extremo a extremo ni su recuperación/rotación/revocación completa.
+- **Social Audio:** existe coordinación de sesiones en API y pantalla móvil; faltan integración autorizada de catálogo/reproducción y pruebas en dispositivos reales.
+- **PWA de invitados:** no aparece una aplicación `apps/guest-web` en el árbol actual; sigue pendiente.
+- **Lanzamiento:** no se considera completado sin builds firmadas, pruebas de aceptación en Android/iOS, configuración de producción y publicación.
+
+### Integraciones recientes y trabajo en curso
+
+| PR | Estado en este corte | Resultado |
+|---|---|---|
+| #263 — limpieza de cargas de álbum abandonadas | Fusionado en `main` | Commit `a5ed75e`; evita que una carga obsoleta deje bloqueado el estado de álbum |
+| #264 — integridad de staging S3 | Abierto; CI API en ejecución | Reaplica el endurecimiento de staging sobre el `main` actual; no fusionar hasta que CI termine |
+| #265 — drenaje de colas offline grandes | Abierto; CI móvil en ejecución | Programa otra pasada si diez lotes consecutivos de 50 operaciones no vacían la cola |
+
+Las ramas antiguas #218 (multimedia S3) y #119 (Firebase) estaban muy detrás de `main` en la auditoría. No se integran directamente. Los cambios de staging útiles se están trasladando a #264; el código actual de Firebase ya está presente en `main`, por lo que #119 requiere comparación de funcionalidad y no una fusión ciega.
+
+### Ejecución combinada vigente
+
+1. **Móvil + eventos:** corregir estados de carga, permisos, navegación y recorridos de usuario conjuntamente.
+2. **Backend + datos:** revisar contratos, autorización, migraciones y pruebas E2E en una misma pasada.
+3. **Multimedia + offline/LAN:** validar staging, integridad, reintentos, cola, transferencia local y recuperación.
+4. **Funciones especiales:** cerrar brechas de diario privado, notificaciones y Social Audio sin inventar credenciales/proveedores.
+5. **Calidad e integración:** ejecutar typecheck, pruebas unitarias, E2E, builds y auditoría de seguridad sobre los cambios integrados.
+
+### Regla para los porcentajes a partir de este corte
+
+No convertir cantidad de archivos, pantallas o pruebas en porcentaje de avance. Cada bloque se cuantificará cuando exista inventario ponderado de tareas aceptadas y evidencia reproducible. Los PR abiertos cuentan como trabajo en revisión, no como código integrado ni como porcentaje terminado. La configuración externa y las pruebas físicas se reportarán separadamente.
