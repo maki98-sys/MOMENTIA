@@ -67,9 +67,9 @@ export function attachLanSecureChannelToSocket(
   let blocked = false;
   const queuedWrites: Buffer[] = [];
   let queuedBytes = 0;
-  // 8 MiB bundle cap expands by ~4/3 in Base64URL, plus JSON/envelope overhead.
-  // Keep a finite headroom above the largest valid encoded transfer.
-  const MAX_QUEUED_WRITE_BYTES = 12 * 1024 * 1024 + 512 * 1024;
+  // Bundle chunks use Base64URL, then the encrypted envelope is Base64URL too.
+  // 8 MiB therefore expands by roughly (4/3)^2 before framing; keep bounded headroom.
+  const MAX_QUEUED_WRITE_BYTES = 15 * 1024 * 1024 + 256 * 1024;
 
   const flushWrites = () => {
     if (closed || blocked) return;
