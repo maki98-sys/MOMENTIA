@@ -150,7 +150,8 @@ export class AlbumsService {
          JOIN users viewer ON viewer.id=sm.user_id AND viewer.status='active'
          WHERE a.id=$2 AND a.space_id=$3 FOR UPDATE`,[userId,albumId,spaceId]);
       if(!album.rowCount) throw new NotFoundException('Album not found.');
-      if(album.rows[0].role==='guest') throw new NotFoundException('Album not found.');
+      // Invited guests may contribute their own media to member-visible albums.
+      // Admin-only albums remain restricted to moderators and administrators.
       if(album.rows[0].visibility==='admins'&&!['owner','admin','moderator'].includes(String(album.rows[0].role))) throw new NotFoundException('Album not found.');
       const media=await client.query(`SELECT id FROM media_assets WHERE id=$1 AND owner_id=$2 AND status='ready'`,[v.mediaAssetId,userId]);
       if(!media.rowCount) throw new NotFoundException('Ready media asset not found.');
