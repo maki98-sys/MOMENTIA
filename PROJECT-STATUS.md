@@ -724,3 +724,22 @@ La cifra de 26.84% (27%) y el inventario de esta sección fueron calculados el 2
 - Las tareas de credenciales reales, pruebas físicas Android/iOS, proveedores externos, builds firmadas y publicación no se contabilizan como completadas.
 
 El porcentaje actualizado es conservador y estimado por fase según el alcance y la evidencia observada; no debe interpretarse como porcentaje de pantallas, líneas de código ni funcionalidades disponibles. Para ver bloqueos, alcance y pruebas exactas, consultar el informe de auditoría fechado.
+
+
+---
+
+## Addendum de estado — 2026-12-05, posterior a auditoría
+
+La estimación global histórica de **35.18%** se conserva como línea base direccional; no se recalcula con commits aislados ni con el número de archivos. La siguiente actualización global requiere una matriz de requisitos ponderados y evidencias por requisito.
+
+Entregas posteriores integradas en `main`:
+- **PR #282** — auditoría técnica de los apartados 4.2–4.6, 5.2, 6.1–6.2, 7, 8 y 10; validación fail-fast de producción para proveedor de identidad, TLS de PostgreSQL y almacenamiento durable S3; tests de configuración.
+- **PR #283** — carga móvil multipart reanudable en fragmentos de 4 MiB, SHA-256 incremental, reconciliación de partes y ensamblado final en servidor.
+
+Estado del trabajo:
+- 5.2: implementación multipart móvil integrada y CI aprobado; faltan pruebas físicas Android/iOS.
+- 7: hardening de configuración productiva integrado y CI aprobado; faltan pruebas externas/DAST/pentest y validación del entorno real.
+- 4.2–4.6, 6.1–6.2 y 8: conservan los pendientes y criterios descritos en la auditoría técnica; no se declaran cerrados.
+- No se han configurado credenciales reales, proveedores productivos, Redis, cuentas de tienda ni publicación.
+- HEAD de referencia posterior a las PRs: `228743c79da8367edcde7fdc917426219c711358`.
+
