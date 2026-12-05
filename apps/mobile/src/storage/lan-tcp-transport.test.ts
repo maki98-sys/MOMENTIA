@@ -10,6 +10,7 @@ class FakeSocket {
   listeners = new Map<string, ((...args: unknown[]) => void)[]>();
   writes: Uint8Array[] = [];
   destroyed = false;
+  writeReturns = true;
   on(event: string, listener: (...args: unknown[]) => void) {
     const current = this.listeners.get(event) ?? [];
     current.push(listener);
@@ -18,7 +19,7 @@ class FakeSocket {
   }
   write(data: Uint8Array) {
     this.writes.push(new Uint8Array(data));
-    return true;
+    return this.writeReturns;
   }
   destroy() {
     this.destroyed = true;
@@ -98,4 +99,20 @@ test('socket close releases decoder and secure channel exactly once', () => {
   connection.close();
   assert.equal(closes, 1);
   assert.equal(socket.destroyed, false);
+});
+
+
+test('queues subsequent frames while TCP backpressure is active and flushes on drain', () => {
+  const socket = new FakeSocket();
+  const connection = attachLanSecureChannelToSocket(socket, secureChannel(), () => {});
+  socket.writeReturns = false;
+  connection.send('sync', new Uint8Array([1]));
+  assert.equal(socket.writes.length, 1);
+  connection.send('sync', new Uint8Array([2]));
+  connection.send('sync', new Uint8Array([3]));
+  assert.equal(socket.writes.length, 1, 'must not write more data while the socket is blocked');
+  socket.writeReturns = true;
+  socket.emit('drain');
+  assert.equal(socket.writes.length, 3, 'queued frames flush in order after drain');
+  connection.close();
 });
