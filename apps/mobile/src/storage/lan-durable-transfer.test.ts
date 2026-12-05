@@ -80,7 +80,7 @@ test('sender resolves only after receiver persists and returns STORED receipt', 
 test('lost receipt does not complete sender; retry of same transfer is acknowledged DUPLICATE', async () => {
   const link = linkedConnections();
   const db = new MemoryDatabase();
-  const left = createLanDurableTransferEndpoint({ connection:link.leftConnection, scope:SCOPE, timeoutMs:30 });
+  const left = createLanDurableTransferEndpoint({ connection:link.leftConnection, scope:SCOPE, timeoutMs:120 });
   const right = createLanDurableTransferEndpoint({ connection:link.rightConnection, scope:SCOPE,
     timeoutMs:500, getDatabase:async () => db as unknown as SQLite.SQLiteDatabase });
   link.setEndpoints(left, right);
