@@ -9,6 +9,7 @@ const MAX_CHUNKS = Math.ceil(MAX_TRANSFER_BYTES / CHUNK_BYTES);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const HASH = /^[A-Za-z0-9_-]{43}$/;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
+const MAX_CHUNK_BASE64URL_CHARS = Math.ceil(CHUNK_BYTES * 4 / 3);
 
 export type LanResumeManifest = {
   transferId: string;
@@ -34,7 +35,9 @@ function validScope(scope: LanAuthorizationScope): boolean {
 }
 
 function decodeChunk(value: string): Uint8Array {
-  if (!value || !BASE64URL.test(value)) throw new Error('El fragmento LAN no tiene formato Base64URL.');
+  if (!value || value.length > MAX_CHUNK_BASE64URL_CHARS || !BASE64URL.test(value)) {
+    throw new Error('El fragmento LAN no tiene formato Base64URL o supera el tamaño máximo.');
+  }
   const base64 = value.replaceAll('-', '+').replaceAll('_', '/');
   return toByteArray(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
 }
