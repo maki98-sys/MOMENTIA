@@ -178,10 +178,22 @@ export class S3MediaWorkerStorage extends MediaWorkerStorage {
     if (!checksumSha256 || !/^[a-f0-9]{64}$/i.test(checksumSha256)) {
       throw new Error('A SHA-256 checksum is required before committing a media object');
     }
-    const info = await stat(localPath);
+    const source = resolve(localPath);
+    if (!source.startsWith(this.stageRoot + '/')) {
+      throw new Error('S3 media staging path escapes configured root');
+    }
+    await assertNoSymlinkPath(this.stageRoot, source);
+    const info = await stat(source);
+    if (!info.isFile()) throw new Error('Media staging path must be a regular file');
+    if (info.size > MAX_MEDIA_OBJECT_BYTES) throw new Error('Staged media object exceeds the worker size limit');
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(source)) hash.update(chunk as Buffer);
+    if (hash.digest('hex') !== checksumSha256.toLowerCase()) {
+      throw new Error('Staged media object failed SHA-256 verification');
+    }
     const expectedChecksum = Buffer.from(checksumSha256, 'hex').toString('base64');
     await this.client.send(new PutObjectCommand({
-      Bucket: this.bucket, Key: storageKey, Body: createReadStream(localPath), ContentLength: info.size,
+      Bucket: this.bucket, Key: storageKey, Body: createReadStream(source), ContentLength: info.size,
       ChecksumSHA256: expectedChecksum,
       ...s3EncryptionParams(),
     }));
