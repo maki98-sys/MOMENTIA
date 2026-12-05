@@ -36,7 +36,15 @@ class MemoryDatabase {
       });
       return { changes: 1 };
     }
-    if (sql.includes("SET state='STAGED'")) {\n      const [updatedAt, id, scopeType, scopeId] = params as [string,string,string,string];\n      const session = this.sessions.get(id);\n      if (!session || session.scope_type !== scopeType || session.scope_id !== scopeId\n        || session.state !== 'RECEIVING' || session.received_count !== session.chunk_count) return { changes: 0 };\n      session.state = 'STAGED'; session.updated_at = updatedAt;\n      return { changes: 1 };\n    }\n    if (sql.includes('UPDATE lan_transfer_sessions')) {
+    if (sql.includes("SET state='STAGED'")) {
+      const [updatedAt, id, scopeType, scopeId] = params as [string,string,string,string];
+      const session = this.sessions.get(id);
+      if (!session || session.scope_type !== scopeType || session.scope_id !== scopeId
+        || session.state !== 'RECEIVING' || session.received_count !== session.chunk_count) return { changes: 0 };
+      session.state = 'STAGED'; session.updated_at = updatedAt;
+      return { changes: 1 };
+    }
+    if (sql.includes('UPDATE lan_transfer_sessions')) {
       const [id, updatedAt, transferId] = params as [string,string,string];
       const session = this.sessions.get(transferId);
       if (session) { session.received_count = [...this.chunks.values()].filter(row => row.transfer_id === id).length; session.updated_at = updatedAt; }
