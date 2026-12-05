@@ -213,7 +213,9 @@ export default function SpaceAlbumsScreen() {
         method: 'PATCH',
         body: JSON.stringify({ name: cleanName, description: editDescription.trim() || null, visibility: editVisibility, sortMode: editSortMode }),
       });
-      setSelected({ ...selected, ...updated });
+      const nextSelected = { ...selected, ...updated };
+      selectedAlbumRef.current = nextSelected;
+      setSelected(nextSelected);
       setShowEdit(false);
       await loadAlbums();
       Alert.alert('Álbum actualizado', 'Los cambios se guardaron correctamente.');
