@@ -8,18 +8,19 @@ import { tokenStore } from '../auth/token-store';
 import { apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
 import { listPendingMediaDrafts, MediaDraft } from './media-drafts';
+import {
+  getUploadPartCount,
+  getUploadPartRange,
+  matchesReceivedUploadPart,
+  MOBILE_UPLOAD_PART_BYTES,
+  type ReceivedUploadPart,
+} from './media-upload-parts';
 
 type CreateUploadResponse = {
   id?: string;
   upload_id?: string;
   media_asset_id?: string;
   state: string;
-};
-
-type ReceivedPart = {
-  partNumber: number;
-  sizeBytes: number;
-  checksumSha256: string;
 };
 
 type UploadResponse = {
@@ -29,7 +30,7 @@ type UploadResponse = {
   asset_status: string;
   size_bytes: number;
   checksum_sha256: string;
-  received_parts?: ReceivedPart[];
+  received_parts?: ReceivedUploadPart[];
 };
 
 export type MediaSyncResult = {
@@ -39,7 +40,6 @@ export type MediaSyncResult = {
 };
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
-const UPLOAD_PART_BYTES = 4 * 1024 * 1024;
 let syncInFlight: Promise<MediaSyncResult[]> | null = null;
 
 function mimeForDraft(draft: MediaDraft): string {
@@ -91,27 +91,13 @@ async function readChunk(localUri: string, position: number, length: number): Pr
 
 async function checksumFile(localUri: string, sizeBytes: number): Promise<string> {
   const hash = sha256.create();
-  for (let position = 0; position < sizeBytes; position += UPLOAD_PART_BYTES) {
-    const length = Math.min(UPLOAD_PART_BYTES, sizeBytes - position);
+  for (let position = 0; position < sizeBytes; position += MOBILE_UPLOAD_PART_BYTES) {
+    const length = Math.min(MOBILE_UPLOAD_PART_BYTES, sizeBytes - position);
     const bytes = await readChunk(localUri, position, length);
     hash.update(bytes);
     bytes.fill(0);
   }
   return bytesToHex(hash.digest());
-}
-
-function matchingReceivedPart(
-  parts: ReceivedPart[],
-  partNumber: number,
-  sizeBytes: number,
-  checksumSha256: string,
-): boolean {
-  const existing = parts.find(part => part.partNumber === partNumber);
-  if (!existing) return false;
-  if (existing.sizeBytes !== sizeBytes || existing.checksumSha256.toLowerCase() !== checksumSha256) {
-    throw new Error('El servidor conserva una parte diferente para este número. Se detuvo la carga para evitar mezclar archivos.');
-  }
-  return true;
 }
 
 async function uploadPart(
@@ -220,14 +206,13 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     }
 
     const receivedParts = remote.received_parts ?? [];
-    const partCount = Math.ceil(sizeBytes / UPLOAD_PART_BYTES);
+    const partCount = getUploadPartCount(sizeBytes);
     for (let partNumber = 0; partNumber < partCount; partNumber += 1) {
-      const position = partNumber * UPLOAD_PART_BYTES;
-      const length = Math.min(UPLOAD_PART_BYTES, sizeBytes - position);
+      const { position, length } = getUploadPartRange(sizeBytes, partNumber);
       const bytes = await readChunk(draft.local_uri, position, length);
       try {
         const partChecksum = bytesToHex(sha256(bytes));
-        if (matchingReceivedPart(receivedParts, partNumber, length, partChecksum)) continue;
+        if (matchesReceivedUploadPart(receivedParts, partNumber, length, partChecksum)) continue;
         await uploadPart(uploadId, partNumber, bytes, partChecksum, token);
       } finally {
         bytes.fill(0);
