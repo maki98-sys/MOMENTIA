@@ -133,12 +133,12 @@ export async function getMediaBlob(assetId) {
 export async function closeSession() {
   if (!activeSession?.accessToken) return;
   const settings = config();
-  try {
-    const response = await authenticatedFetch("/auth/sessions/current", { method: "DELETE" });
-    if (!response.ok && response.status !== 401) throw new Error("No se pudo cerrar la sesión.");
-  } finally {
+  const response = await authenticatedFetch("/auth/sessions/current", { method: "DELETE", keepalive: true });
+  if (response.ok || response.status === 401) {
     activeSession = null;
+    return;
   }
+  throw new Error("No se pudo cerrar la sesión.");
 }
 
 export function isConfigured() {
