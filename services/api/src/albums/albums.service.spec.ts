@@ -88,10 +88,23 @@ describe('AlbumsService',()=>{
  });
 
 
- it('denies guests from adding media to a collaborative album',async()=>{
+ it('allows an invited guest to add their own ready media to a member-visible album',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rows:[],rowCount:0})
-   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'guest'}],rowCount:1});
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'guest'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'m1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'item1'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1})
+   .mockResolvedValueOnce({rows:[],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.addItem('guest','s1','a1',{mediaAssetId:'m1'})).resolves.toMatchObject({id:'item1'});
+  expect(clientQuery.mock.calls[2][0]).toContain("owner_id=$2 AND status='ready'");
+  expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO timeline_entries');
+ });
+ it('denies invited guests from adding media to admin-only albums',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'a1',visibility:'admins',role:'guest'}],rowCount:1});
   transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
   await expect(service.addItem('guest','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(NotFoundException);
   expect(clientQuery).toHaveBeenCalledTimes(2);
