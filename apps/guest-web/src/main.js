@@ -140,24 +140,39 @@ async function renderAlbums(spaceId) {
         uploadButton.disabled = true;
         fileInput.disabled = true;
         captionInput.disabled = true;
+        let sharedCount = 0;
+        let failure = null;
         try {
           for (let index = 0; index < files.length; index++) {
             const file = files[index];
             uploadStatus.textContent = `Fotografía ${index + 1} de ${files.length}: preparando…`;
-            const assetId = await uploadGuestPhoto(file, message => {
-              uploadStatus.textContent = `Fotografía ${index + 1} de ${files.length}: ${message}`;
-            });
-            await addPhotoToAlbum(spaceId, album.id, assetId, captionInput.value);
+            try {
+              const assetId = await uploadGuestPhoto(file, message => {
+                uploadStatus.textContent = `Fotografía ${index + 1} de ${files.length}: ${message}`;
+              });
+              await addPhotoToAlbum(spaceId, album.id, assetId, captionInput.value);
+              sharedCount++;
+              uploadStatus.textContent = `Compartidas ${sharedCount} de ${files.length} fotografías…`;
+            } catch (error) {
+              failure = error instanceof Error ? error.message : "No se pudo compartir esta fotografía.";
+              break;
+            }
           }
-          uploadStatus.textContent = "Fotografías compartidas en el álbum.";
-          fileInput.value = "";
-          gallery.replaceChildren();
-          state.cursor = null;
-          state.hasMore = true;
-          await appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback);
-        } catch (error) {
-          uploadStatus.textContent = error instanceof Error ? error.message : "No se pudieron compartir las fotografías.";
+          if (!failure) {
+            uploadStatus.textContent = `Se compartieron ${sharedCount} fotografías correctamente.`;
+            fileInput.value = "";
+          } else if (sharedCount > 0) {
+            uploadStatus.textContent = `Se compartieron ${sharedCount} de ${files.length} fotografías. La siguiente falló: ${failure} Puedes volver a seleccionar solo las que faltan.`;
+          } else {
+            uploadStatus.textContent = failure;
+          }
         } finally {
+          if (sharedCount > 0) {
+            gallery.replaceChildren();
+            state.cursor = null;
+            state.hasMore = true;
+            await appendAlbumPage(spaceId, album.id, gallery, state, loadButton, feedback);
+          }
           uploadButton.disabled = false;
           fileInput.disabled = false;
           captionInput.disabled = false;
