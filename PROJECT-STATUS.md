@@ -151,7 +151,7 @@ Los pesos de esta tabla se usan para distribuir el avance dentro de cada fase; n
 | Offline y sincronización | Esquema SQLite y outbox; falta motor móvil | Pendiente |
 | Social Audio | API inicial de sesiones, participantes, cola, votación y control host; CI API #44238927772 verde; nueva verificación tras ajuste de índice parcial pendiente; faltan WebSocket, heartbeat, SDK/proveedor autorizado y app móvil | En verificación |
 | Notificaciones | API de bandeja, lectura individual/masiva y paginación; ejecución API #44238927772 pasó typecheck, unit tests, build y Docker; CI posterior tras ajuste sigue pendiente | En verificación |
-| PWA de invitados | No iniciado | 0% |
+| PWA de invitados | Implementada en alcance de invitaciones, álbumes autorizados y subida multipart; quedan limitaciones de sesión reanudable tras reinicio, vídeo y herramientas de miembro | Parcial; no equivale a app móvil completa |
 | Moderación y administración | Esquema de datos; falta API y flujos | Pendiente |
 | Monetización y cuotas | Esquema de datos; faltan billing core y proveedores | Pendiente |
 
