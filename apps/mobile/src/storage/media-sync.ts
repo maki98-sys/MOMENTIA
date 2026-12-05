@@ -7,7 +7,7 @@ import { env } from '../config/env';
 import { tokenStore } from '../auth/token-store';
 import { apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
-import { listMediaDrafts, MediaDraft } from './media-drafts';
+import { listPendingMediaDrafts, MediaDraft } from './media-drafts';
 
 type CreateUploadResponse = {
   id?: string;
@@ -138,38 +138,25 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
 }
 
 async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
-  const drafts = await listMediaDrafts();
   const network = await Network.getNetworkStateAsync();
   if (network.isConnected === false || network.isInternetReachable === false) {
-    return drafts
-      .filter(draft => draft.sync_state !== 'SYNCED')
-      .map(draft => ({
-        draftId: draft.draft_id,
-        state: 'SKIPPED' as const,
-        message: 'Sin conexión a Internet. La fotografía permanece guardada en este dispositivo.',
-      }));
+    const pending = await listPendingMediaDrafts(50);
+    return pending.map(draft => ({
+      draftId: draft.draft_id,
+      state: 'SKIPPED' as const,
+      message: 'Sin conexión a Internet. La fotografía permanece guardada en este dispositivo.',
+    }));
   }
 
-  const now = Date.now();
-  const pending: MediaDraft[] = [];
-  const deferred: MediaSyncResult[] = [];
-  for (const draft of drafts) {
-    if (draft.sync_state === 'SYNCED') continue;
-    if (draft.next_retry_at) {
-      const retryTime = Date.parse(draft.next_retry_at);
-      if (Number.isFinite(retryTime) && retryTime > now) {
-        deferred.push({
-          draftId: draft.draft_id,
-          state: 'SKIPPED',
-          message: `Reintento programado para ${new Date(retryTime).toLocaleString()}.`,
-        });
-        continue;
-      }
-    }
-    pending.push(draft);
+  const results: MediaSyncResult[] = [];
+  // Process bounded pages of the oldest due drafts. Successful or deferred
+  // rows leave the due set, allowing later drafts to make progress.
+  for (let batch = 0; batch < 10; batch += 1) {
+    const pending = await listPendingMediaDrafts(50, true);
+    if (!pending.length) break;
+    for (const draft of pending) results.push(await uploadOne(draft));
+    if (pending.length < 50) break;
   }
-  const results: MediaSyncResult[] = [...deferred];
-  for (const draft of pending) results.push(await uploadOne(draft));
   return results;
 }
 
