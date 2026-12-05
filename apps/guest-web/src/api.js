@@ -160,3 +160,58 @@ export async function closeSession() {
 export function isConfigured() {
   try { config(); return true; } catch { return false; }
 }
+
+export async function uploadGuestPhoto(file, onProgress = () => {}) {
+  if (!(file instanceof File) || !["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"].includes(file.type)) {
+    throw new Error("Selecciona una fotografía JPEG, PNG, WebP o HEIC.");
+  }
+  if (file.size < 1 || file.size > 200 * 1024 * 1024) {
+    throw new Error("La fotografía debe pesar menos de 200 MB.");
+  }
+  if (!globalThis.crypto?.subtle || !globalThis.crypto?.randomUUID) {
+    throw new Error("Este navegador necesita una conexión segura para subir fotografías.");
+  }
+  onProgress("Verificando fotografía…");
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const checksumSha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+  const idempotencyKey = crypto.randomUUID();
+  const upload = await authorizedJson("/media/uploads", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify({
+      fileName: file.name,
+      mimeType: file.type,
+      sizeBytes: file.size,
+      checksumSha256
+    })
+  });
+  if (!upload?.id || !upload?.media_asset_id) throw new Error("El servidor no creó una carga válida.");
+  onProgress("Subiendo fotografía…");
+  const response = await authenticatedFetch("/media/uploads/" + encodeURIComponent(upload.id) + "/content", {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: bytes
+  });
+  const uploaded = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(uploaded?.message ?? "No se pudo subir la fotografía.");
+  onProgress("Procesando y verificando fotografía…");
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const current = await authorizedJson("/media/uploads/" + encodeURIComponent(upload.id));
+    if (current.asset_status === "ready" && ["completed", "processing", "uploaded"].includes(current.state)) {
+      return current.media_asset_id;
+    }
+    if (["failed", "cancelled"].includes(current.state) || ["rejected", "deleted"].includes(current.asset_status)) {
+      throw new Error("La fotografía no superó el procesamiento de Momentia.");
+    }
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  throw new Error("La fotografía sigue procesándose. Vuelve a intentarlo en unos momentos.");
+}
+
+export async function addPhotoToAlbum(spaceId, albumId, mediaAssetId, caption = "") {
+  return authorizedJson(
+    "/spaces/" + encodeURIComponent(spaceId) + "/albums/" + encodeURIComponent(albumId) + "/items",
+    { method: "POST", body: JSON.stringify({ mediaAssetId, caption: caption.trim() || null }) }
+  );
+}
