@@ -3,7 +3,7 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de trabajo:** `docs/arquitectura-y-alcance-v1`  
-**Estado al 2026-11-18:** backend modular parcial; aplicación Expo móvil con captura y subida manual de fotografías; sincronización offline, experiencia de producto y lanzamiento todavía incompletos.
+**Auditoría actualizada:** 2026-12-05. Main incluye avances móviles y PWA posteriores al corte anterior; el avance global ponderado recalculado es 35.18% (estimación conservadora, ver auditoría fechada).
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -21,19 +21,19 @@
 
 Los pesos globales suman 100%. El porcentaje se recalculó el 2026-11-18 con evidencia de código y CI, y es una estimación ponderada conservadora: una fase parcial no equivale a producto listo para usuarios.
 
-| Fase | Peso global | Avance estimado de fase | Aporte global |
+| Fase | Peso global | Avance estimado al 2026-12-05 | Aporte global |
 |---|---:|---:|---:|
-| 0. Arquitectura y especificación | 8% | 35% | 2.80% |
+| 0. Arquitectura y especificación | 8% | 45% | 3.60% |
 | 1. Modelo y diseño de datos | 8% | 90% | 7.20% |
-| 2. Backend | 22% | 42% | 9.24% |
-| 3. Frontend móvil y web | 20% | 12% | 2.40% |
-| 4. Offline y sincronización | 14% | 10% | 1.40% |
-| 5. Integración end-to-end | 10% | 20% | 2.00% |
-| 6. Calidad y seguridad | 12% | 15% | 1.80% |
-| 7. Lanzamiento | 6% | 0% | 0.00% |
-| **Total global ponderado** | **100%** | | **26.84% ≈ 27%** |
+| 2. Backend | 22% | 48% | 10.56% |
+| 3. Frontend móvil y web | 20% | 27% | 5.40% |
+| 4. Offline y sincronización | 14% | 20% | 2.80% |
+| 5. Integración end-to-end | 10% | 25% | 2.50% |
+| 6. Calidad y seguridad | 12% | 25% | 3.00% |
+| 7. Lanzamiento | 6% | 2% | 0.12% |
+| **Total global ponderado** | **100%** | | **35.18% ≈ 35%** |
 
-**Cómo interpretar el 27%:** representa el avance del trabajo técnico ponderado, no una aplicación terminada ni un porcentaje de funcionalidades disponibles para el público. La mayor parte del avance está en datos y backend. El frontend sigue siendo temprano: existe navegación base, captura y subida manual, pero no hay todavía feed funcional conectado ni flujos completos de las cinco experiencias.
+**Cómo interpretar el 35.18%:** representa una estimación ponderada del trabajo técnico aceptado o presente en `main`, no una aplicación terminada ni un porcentaje de funcionalidades disponibles al público. La actualización incorpora la PWA invitada, la carga reanudable y de memoria acotada, avances de LAN y protección de rutas. El frontend aún no tiene los recorridos integrales de las experiencias principales; el motor offline, la integración móvil y el lanzamiento siguen siendo los mayores vacíos. Los criterios y límites están detallados en `docs/audits/project-audit-2026-12-05.md`.
 
 **Criterio:** el avance de cada fase se estima a partir de entregables presentes, cobertura funcional y evidencia de pruebas. Los módulos documentados, pendientes de proveedor o sin prueba se mantienen parciales o en cero. La cifra se recalculará cuando nuevas entregas pasen CI.
 
@@ -709,3 +709,18 @@ No convertir cantidad de archivos, pantallas o pruebas en porcentaje de avance. 
 **PWA de invitados — dependencia confirmada:** el endpoint actual de canje de enlaces de evento exige una identidad autenticada y una cuenta activa. El rol `guest` limita permisos de membresía, pero no crea por sí solo una sesión anónima de navegador. Antes de implementar acceso web sin instalación se necesita diseñar y probar una sesión web de invitado de alcance limitado, con expiración, revocación y autorización por evento. No se debe exponer el contenido de álbumes mediante una ruta pública que solo valide el token del enlace.
 
 **Porcentajes:** estos PRs aumentan la implementación integrada de multimedia y sincronización, pero no se publica un nuevo porcentaje global sin actualizar el inventario ponderado de aceptación. Los jobs CI comprueban código y suites concretas; no certifican el comportamiento en dispositivos físicos ni la configuración de proveedores externos.
+
+
+## 10. Auditoría de actualización — 2026-12-05
+
+La cifra de 26.84% (27%) y el inventario de esta sección fueron calculados el 2026-11-18 y quedan como referencia histórica, no como estado actual. La auditoría del 2026-12-05 los sustituye para seguimiento. Se incorpora como evidencia nueva en `main`:
+
+- PR #279 integrada: reanudación de cargas interrumpidas al volver a seleccionar el mismo archivo y reconocer partes previamente recibidas.
+- PR #280 integrada: cálculo SHA-256 incremental por fragmentos para reducir memoria durante la verificación de fotografías.
+- PR #281 integrada: política central de rutas móviles y bloqueo visual de rutas privadas hasta validar el token; CI móvil pasó typecheck, pruebas de política de rutas y suites LAN.
+- La PWA de invitados ya existe en `apps/guest-web`, con invitaciones, autenticación Firebase, listado de álbumes autorizados y subida multipart de imágenes; aún no es una app móvil completa ni conserva la sesión de carga al reiniciar el navegador.
+- La app móvil tiene pantallas y módulos iniciales, pero Eventos, Pareja y Círculos no están demostrados como flujos de producto completos; la pantalla/feed y la subida móvil hasta álbum/timeline requieren integración.
+- Las PR #119 (cliente Firebase móvil) y #218 (integridad S3) permanecen abiertas y no se contabilizan como integradas. #119 tiene además bloqueo de integración/dependencia; #218 está en conflicto con main.
+- Las tareas de credenciales reales, pruebas físicas Android/iOS, proveedores externos, builds firmadas y publicación no se contabilizan como completadas.
+
+El porcentaje actualizado es conservador y estimado por fase según el alcance y la evidencia observada; no debe interpretarse como porcentaje de pantallas, líneas de código ni funcionalidades disponibles. Para ver bloqueos, alcance y pruebas exactas, consultar el informe de auditoría fechado.
