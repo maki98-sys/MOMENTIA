@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
@@ -64,6 +64,7 @@ export default function SpaceAlbumsScreen() {
   const [nextCursor, setNextCursor] = useState<Page['nextCursor']>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingAlbumId, setLoadingAlbumId] = useState<string | null>(null);
+  const loadingAlbumRef = useRef(false);
   const [approvedMedia, setApprovedMedia] = useState<UploadedMedia[]>([]);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [addingAssetId, setAddingAssetId] = useState<string | null>(null);
@@ -109,7 +110,8 @@ export default function SpaceAlbumsScreen() {
   }, []);
 
   const loadItems = useCallback(async (album: Album) => {
-    if (loadingAlbumId) return;
+    if (loadingAlbumRef.current) return;
+    loadingAlbumRef.current = true;
     setLoadingAlbumId(album.id);
     try {
       const result = await apiRequest<Page>(
@@ -120,9 +122,10 @@ export default function SpaceAlbumsScreen() {
       setSelected(album);
       await loadApprovedMedia();
     } finally {
+      loadingAlbumRef.current = false;
       setLoadingAlbumId(null);
     }
-  }, [spaceId, loadApprovedMedia, loadingAlbumId]);
+  }, [spaceId, loadApprovedMedia]);
 
   const loadMoreItems = async () => {
     if (!selected || !nextCursor || loadingMore) return;
