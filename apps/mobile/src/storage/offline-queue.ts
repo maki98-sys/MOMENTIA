@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import { ApiError, apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
+import { recoverStaleUploadingOperations } from './offline-queue-recovery';
 
 export const SYNC_OPERATION_TYPES = [
   'post.create',
@@ -218,12 +219,7 @@ async function runSync(): Promise<SyncQueueResult[]> {
   const now = new Date().toISOString();
   // Recover only stale claims; another app process may still be uploading.
   const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-  await db.runAsync(
-    `UPDATE sync_operations SET state='FAILED_RETRYABLE',next_retry_at=NULL,
-     last_error='Sincronización interrumpida; se reintentará con la misma clave idempotente.',updated_at=?
-     WHERE state='UPLOADING' AND updated_at<=?`,
-    [now,staleBefore],
-  );
+  await recoverStaleUploadingOperations(db, now, staleBefore);
 
   const batch = await prepareReadyBatch();
   if (!batch.length) return [];
