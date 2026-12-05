@@ -32,6 +32,7 @@ type AlbumItem = {
 };
 type Page = { items: AlbumItem[]; nextCursor: { createdAt: string; id: string } | null };
 type UploadedMedia = { media_asset_id: string; asset_status: string; size_bytes: number; created_at: string };
+type SpaceMembership = { id: string; type: 'EVENT' | 'CIRCLE' | 'COUPLE'; name: string; role: string; status: string };
 
 function AlbumPhoto({ assetId, token }: { assetId: string; token: string }) {
   const [useOriginal, setUseOriginal] = useState(false);
@@ -49,11 +50,13 @@ function AlbumPhoto({ assetId, token }: { assetId: string; token: string }) {
 }
 
 export default function SpaceAlbumsScreen() {
-  const params = useLocalSearchParams<{ spaceId: string; name?: string; type?: string; role?: string }>();
+  const params = useLocalSearchParams<{ spaceId: string }>();
   const router = useRouter();
   const spaceId = String(params.spaceId ?? '');
-  const spaceName = String(params.name ?? 'Espacio compartido');
-  const role = String(params.role ?? '');
+  const [space, setSpace] = useState<SpaceMembership | null>(null);
+  const spaceName = space?.name ?? 'Espacio compartido';
+  const role = space?.role ?? '';
+  const spaceType = space?.type ?? '';
   const canManage = ['owner', 'admin', 'moderator'].includes(role);
   const [albums, setAlbums] = useState<Album[]>([]);
   const [selected, setSelected] = useState<Album | null>(null);
@@ -82,6 +85,12 @@ export default function SpaceAlbumsScreen() {
   const [sortMode, setSortMode] = useState<'captured_at' | 'uploaded_at' | 'added_at'>('captured_at');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+
+  const loadSpace = useCallback(async () => {
+    if (!spaceId) return;
+    const result = await apiRequest<SpaceMembership>(`/spaces/${encodeURIComponent(spaceId)}`);
+    setSpace(result);
+  }, [spaceId]);
 
   const loadAlbums = useCallback(async () => {
     if (!spaceId) return;
@@ -146,6 +155,7 @@ export default function SpaceAlbumsScreen() {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
+      await loadSpace();
       await loadAlbums();
       if (selected) await loadItems(selected);
       setError('');
@@ -155,7 +165,7 @@ export default function SpaceAlbumsScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [loadAlbums, loadItems, selected]);
+  }, [loadSpace, loadAlbums, loadItems, selected]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -272,11 +282,11 @@ export default function SpaceAlbumsScreen() {
       <Pressable onPress={() => { if (selected) { setSelected(null); setItems([]); } else router.back(); }} style={styles.back}>
         <Text style={styles.backText}>‹  {selected ? 'Álbumes' : 'Volver'}</Text>
       </Pressable>
-      <Text style={styles.eyebrow}>MOMENTIA / {String(params.type ?? 'ESPACIO')}</Text>
+      <Text style={styles.eyebrow}>MOMENTIA / {spaceType || 'ESPACIO'}</Text>
       <Text style={styles.title}>{selected ? selected.name : spaceName}</Text>
       <Text style={styles.subtitle}>{selected ? 'Contenido autorizado de este álbum compartido.' : 'Álbumes colaborativos del espacio. Solo los miembros activos pueden acceder.'}</Text>
 
-      {!selected && String(params.type ?? '') === 'EVENT' && canManage ? <EventInviteLinkManager spaceId={spaceId} /> : null}
+      {!selected && spaceType === 'EVENT' && canManage ? <EventInviteLinkManager spaceId={spaceId} /> : null}
 
       {loading ? <ActivityIndicator color={colors.accent} style={styles.loader} /> : null}
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
@@ -380,7 +390,7 @@ export default function SpaceAlbumsScreen() {
         {nextCursor ? <Pressable disabled={loadingMore} onPress={() => void loadMoreItems()} style={[styles.createToggle, loadingMore && styles.disabled]}>
           {loadingMore ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.createToggleText}>Cargar más fotografías</Text>}
         </Pressable> : null}
-        {role !== 'guest' ? <View style={styles.pickerSection}>
+        {role && role !== 'guest' ? <View style={styles.pickerSection}>
           <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
           <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
           {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).map(media => (
