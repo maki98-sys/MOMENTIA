@@ -23,7 +23,9 @@ Edit `config.js` at deployment time:
 
 The Firebase Web API key is public browser configuration, not a server secret. Restrict it to the deployed web origin in Google Cloud. Never put server secrets in this file.
 
-Set `EXPO_PUBLIC_GUEST_WEB_URL` to the deployed PWA origin when building the mobile app; event QR codes and shared invite links will then open this browser flow. If it is unset, the app keeps using the `momentia://` deep link.\n\nThe API deployment must include the PWA origin in `CORS_ORIGINS`. Firebase email/password authentication and email verification must be enabled in the Firebase project. Existing API configuration and production credentials are still required before deployment.
+Set `EXPO_PUBLIC_GUEST_WEB_URL` to the deployed PWA origin when building the mobile app; event QR codes and shared invite links will then open this browser flow. If it is unset, the app keeps using the `momentia://` deep link.
+
+The API deployment must include the PWA origin in `CORS_ORIGINS`. Firebase email/password authentication and email verification must be enabled in the Firebase project. Existing API configuration and production credentials are still required before deployment.
 
 ## Hosting
 
