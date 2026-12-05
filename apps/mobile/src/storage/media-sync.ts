@@ -1,6 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
-import { toByteArray } from 'base64-js';
+import { fromByteArray, toByteArray } from 'base64-js';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { env } from '../config/env';
@@ -8,6 +8,13 @@ import { tokenStore } from '../auth/token-store';
 import { apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
 import { listPendingMediaDrafts, MediaDraft } from './media-drafts';
+import {
+  getUploadPartCount,
+  getUploadPartRange,
+  matchesReceivedUploadPart,
+  MOBILE_UPLOAD_PART_BYTES,
+  type ReceivedUploadPart,
+} from './media-upload-parts';
 
 type CreateUploadResponse = {
   id?: string;
@@ -21,6 +28,9 @@ type UploadResponse = {
   state: string;
   media_asset_id: string;
   asset_status: string;
+  size_bytes: number;
+  checksum_sha256: string;
+  received_parts?: ReceivedUploadPart[];
 };
 
 export type MediaSyncResult = {
@@ -29,6 +39,7 @@ export type MediaSyncResult = {
   message: string;
 };
 
+const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 let syncInFlight: Promise<MediaSyncResult[]> | null = null;
 
 function mimeForDraft(draft: MediaDraft): string {
@@ -64,21 +75,95 @@ async function setDraftState(
   );
 }
 
+async function readChunk(localUri: string, position: number, length: number): Promise<Uint8Array> {
+  const encoded = await FileSystem.readAsStringAsync(localUri, {
+    encoding: FileSystem.EncodingType.Base64,
+    position,
+    length,
+  });
+  const bytes = toByteArray(encoded);
+  if (bytes.length !== length) {
+    bytes.fill(0);
+    throw new Error('No se pudo leer un fragmento completo de la fotografía.');
+  }
+  return bytes;
+}
+
+async function checksumFile(localUri: string, sizeBytes: number): Promise<string> {
+  const hash = sha256.create();
+  for (let position = 0; position < sizeBytes; position += MOBILE_UPLOAD_PART_BYTES) {
+    const length = Math.min(MOBILE_UPLOAD_PART_BYTES, sizeBytes - position);
+    const bytes = await readChunk(localUri, position, length);
+    hash.update(bytes);
+    bytes.fill(0);
+  }
+  return bytesToHex(hash.digest());
+}
+
+async function uploadPart(
+  uploadId: string,
+  partNumber: number,
+  bytes: Uint8Array,
+  checksumSha256: string,
+  token: string,
+): Promise<void> {
+  const root = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+  if (!root) throw new Error('El almacenamiento temporal no está disponible.');
+  const directory = root + 'momentia-upload-parts/';
+  const partUri = directory + uploadId + '-' + partNumber + '.bin';
+  await FileSystem.makeDirectoryAsync(directory, { intermediates: true }).catch(() => undefined);
+  await FileSystem.deleteAsync(partUri, { idempotent: true }).catch(() => undefined);
+
+  let base64 = fromByteArray(bytes);
+  try {
+    await FileSystem.writeAsStringAsync(partUri, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } finally {
+    base64 = '';
+  }
+
+  try {
+    const result = await FileSystem.uploadAsync(
+      `${env.apiUrl}/media/uploads/${encodeURIComponent(uploadId)}/parts/${partNumber}`,
+      partUri,
+      {
+        httpMethod: 'PUT',
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/octet-stream',
+          'X-Part-SHA256': checksumSha256,
+          Accept: 'application/json',
+        },
+      },
+    );
+    if (result.status < 200 || result.status >= 300) {
+      let message = 'El servidor no pudo recibir una parte de la fotografía.';
+      try {
+        const body = JSON.parse(result.body) as { message?: string };
+        message = body.message ?? message;
+      } catch { /* Keep the safe fallback message. */ }
+      throw new Error(message);
+    }
+  } finally {
+    await FileSystem.deleteAsync(partUri, { idempotent: true }).catch(() => undefined);
+  }
+}
+
 async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
   try {
     if (!draft.local_uri) throw new Error('No existe el archivo local.');
     const info = await FileSystem.getInfoAsync(draft.local_uri);
-    if (!info.exists || !info.size || info.size > 50 * 1024 * 1024) {
-      throw new Error('El archivo no existe o supera el límite de 50 MB.');
+    if (!info.exists || !info.size || info.size > MAX_UPLOAD_BYTES) {
+      throw new Error('El archivo no existe o supera el límite de 200 MiB.');
     }
+    const sizeBytes = info.size;
     const mimeType = mimeForDraft(draft);
-    const base64 = await FileSystem.readAsStringAsync(draft.local_uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const bytes = toByteArray(base64);
-    if (bytes.length !== info.size) throw new Error('No se pudo leer el archivo completo.');
-    const checksumSha256 = bytesToHex(sha256(bytes));
 
+    // Two bounded passes avoid materializing the full media file in memory:
+    // pass one calculates the whole-file digest; pass two transfers 4 MiB parts.
+    const checksumSha256 = await checksumFile(draft.local_uri, sizeBytes);
     const token = await tokenStore.get();
     if (!token) throw new Error('Inicia sesión para subir tus fotografías.');
 
@@ -89,7 +174,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
       body: JSON.stringify({
         fileName: draft.file_name,
         mimeType,
-        sizeBytes: bytes.length,
+        sizeBytes,
         checksumSha256,
         ...(draft.captured_at ? { capturedAt: draft.captured_at } : {}),
         gpsConsent: false,
@@ -97,35 +182,54 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     });
     const uploadId = created.upload_id ?? created.id;
     if (!uploadId) throw new Error('El servidor no devolvió el identificador de carga.');
-    await setDraftState(draft.draft_id, 'UPLOADING', { uploadId });
+    await setDraftState(draft.draft_id, 'UPLOADING', {
+      uploadId,
+      ...(created.media_asset_id ? { assetId: created.media_asset_id } : {}),
+    });
 
-    const result = await FileSystem.uploadAsync(
-      `${env.apiUrl}/media/uploads/${uploadId}/content`,
-      draft.local_uri,
-      {
-        httpMethod: 'PUT',
-        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/octet-stream',
-          Accept: 'application/json',
-        },
-      },
-    );
-    if (result.status < 200 || result.status >= 300) {
-      let message = 'El servidor no pudo recibir la fotografía.';
-      try {
-        const body = JSON.parse(result.body) as { message?: string };
-        message = body.message ?? message;
-      } catch { /* Keep the safe fallback message. */ }
-      throw new Error(message);
+    const remote = await apiRequest<UploadResponse>(`/media/uploads/${encodeURIComponent(uploadId)}`);
+    if (Number(remote.size_bytes) !== sizeBytes || remote.checksum_sha256.toLowerCase() !== checksumSha256) {
+      throw new Error('La carga remota no coincide con el archivo local. Se detuvo la transferencia.');
     }
-    const response = JSON.parse(result.body) as UploadResponse;
-    await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId: response.media_asset_id });
+    if (['uploaded', 'processing', 'completed'].includes(remote.state)) {
+      const assetId = remote.media_asset_id || created.media_asset_id;
+      if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo recibido.');
+      await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId });
+      return {
+        draftId: draft.draft_id,
+        state: 'SYNCED',
+        message: 'Bytes confirmados; fotografía en cuarentena o procesamiento del servidor.',
+      };
+    }
+    if (!['created', 'uploading'].includes(remote.state)) {
+      throw new Error('El servidor no permite continuar esta carga en su estado actual.');
+    }
+
+    const receivedParts = remote.received_parts ?? [];
+    const partCount = getUploadPartCount(sizeBytes);
+    for (let partNumber = 0; partNumber < partCount; partNumber += 1) {
+      const { position, length } = getUploadPartRange(sizeBytes, partNumber);
+      const bytes = await readChunk(draft.local_uri, position, length);
+      try {
+        const partChecksum = bytesToHex(sha256(bytes));
+        if (matchesReceivedUploadPart(receivedParts, partNumber, length, partChecksum)) continue;
+        await uploadPart(uploadId, partNumber, bytes, partChecksum, token);
+      } finally {
+        bytes.fill(0);
+      }
+    }
+
+    const completed = await apiRequest<UploadResponse>(
+      `/media/uploads/${encodeURIComponent(uploadId)}/complete`,
+      { method: 'POST' },
+    );
+    const assetId = completed.media_asset_id || remote.media_asset_id || created.media_asset_id;
+    if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo completado.');
+    await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId });
     return {
       draftId: draft.draft_id,
       state: 'SYNCED',
-      message: 'Bytes enviados; fotografía en cuarentena para revisión del servidor.',
+      message: 'Bytes enviados y ensamblados; la fotografía permanece en cuarentena hasta su aprobación.',
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error inesperado al sincronizar.';

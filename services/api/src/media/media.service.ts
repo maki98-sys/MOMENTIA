@@ -538,7 +538,7 @@ export class MediaService {
   async getUpload(userId:string,uploadId:string) {
     const r=await this.db.query(
       `SELECT u.id,u.state,u.bytes_received,u.last_error_code,u.created_at,u.updated_at,
-              a.id media_asset_id,a.status asset_status,a.size_bytes,a.mime_type_detected,
+              a.id media_asset_id,a.status asset_status,a.size_bytes,a.mime_type_detected,a.checksum_sha256,
               COALESCE(parts.received_parts,'[]'::jsonb) received_parts
        FROM media_uploads u JOIN media_assets a ON a.id=u.media_asset_id
        LEFT JOIN LATERAL (
