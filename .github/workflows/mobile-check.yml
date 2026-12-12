@@ -44,6 +44,8 @@ jobs:
         run: npm run test:media-sync-coordinator
       - name: Media draft file cleanup tests
         run: npm run test:media-draft-file
+      - name: Media draft file cleanup against real SQLite
+        run: npm run test:media-draft-file-sqlite
       - name: Bounded multi-photo selection tests
         run: npm run test:media-selection
       - name: Offline queue stale recovery tests
