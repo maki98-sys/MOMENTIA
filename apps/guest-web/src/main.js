@@ -3,6 +3,7 @@ import {
   listEventAlbums, redeemInvite, signIn, uploadGuestPhoto
 } from "./api.js";
 import { extractInviteToken } from "./invite.js";
+import { releaseAlbumObjectUrls } from "./album-cleanup.js";
 
 const form = document.querySelector("#auth-form");
 const emailInput = document.querySelector("#email");
@@ -47,6 +48,11 @@ function renderMode() {
   switchButton.textContent = mode === "login" ? "Crear cuenta" : "Iniciar sesión";
 }
 
+function clearAlbumView() {
+  releaseAlbumObjectUrls(albumsList);
+  albumsList.replaceChildren();
+}
+
 function makeElement(tag, className, value) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -71,6 +77,10 @@ async function appendAlbumPage(spaceId, albumId, gallery, state, loadButton, fee
         return { item, url: null };
       }
     }));
+    if (!sessionActive) {
+      for (const entry of loaded) if (entry.url) URL.revokeObjectURL(entry.url);
+      return;
+    }
     for (const entry of loaded) {
       const figure = makeElement("figure", "album-item");
       if (entry.url) {
@@ -102,10 +112,12 @@ async function appendAlbumPage(spaceId, albumId, gallery, state, loadButton, fee
 }
 
 async function renderAlbums(spaceId) {
-  albumsList.replaceChildren(makeElement("p", "album-empty", "Cargando álbumes del evento…"));
+  clearAlbumView();
+  albumsList.append(makeElement("p", "album-empty", "Cargando álbumes del evento…"));
   albumsPanel.hidden = false;
   try {
     const albums = await listEventAlbums(spaceId);
+    if (!sessionActive) return;
     albumsList.replaceChildren();
     if (!Array.isArray(albums) || albums.length === 0) {
       albumsList.append(makeElement("p", "album-empty", "Este evento todavía no tiene álbumes compartidos contigo."));
@@ -168,6 +180,7 @@ async function renderAlbums(spaceId) {
           }
         } finally {
           if (sharedCount > 0) {
+            releaseAlbumObjectUrls(gallery);
             gallery.replaceChildren();
             state.cursor = null;
             state.hasMore = true;
@@ -193,6 +206,7 @@ async function renderAlbums(spaceId) {
       }
     }
   } catch (error) {
+    if (!sessionActive) return;
     albumsList.replaceChildren(makeElement("p", "album-error", error instanceof Error ? error.message : "No se pudieron cargar los álbumes."));
   }
 }
@@ -256,6 +270,7 @@ closeButton.addEventListener("click", async () => {
     await closeSession();
     sessionActive = false;
     albumsPanel.hidden = true;
+    clearAlbumView();
     status("Sesión cerrada. Para volver a entrar, inicia nuevamente desde Momentia.", "info");
   } catch {
     status("No se pudo cerrar la sesión. Inténtalo de nuevo.", "warning");
@@ -273,6 +288,7 @@ window.addEventListener("pagehide", () => {
     sessionActive = false;
     void closeSession().catch(() => undefined);
   }
+  clearAlbumView();
 });
 
 if ("serviceWorker" in navigator && window.isSecureContext) {
