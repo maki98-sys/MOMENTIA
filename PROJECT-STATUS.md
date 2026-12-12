@@ -873,7 +873,7 @@ Límites que siguen abiertos: no hay evidencia de ejecución garantizada cuando 
 
 ## Actualización de evidencia — 2026-12-12 (PR #343–#347)
 
-La integración actual de la rama principal es `d33ecef6c9a60eb3406af63b8c67b0265ceb0484`. Esta actualización no recalcula el porcentaje global: el último valor provisional comunicado fue 46.5%, pendiente de una nueva matriz ponderada. Las pruebas físicas y la disponibilidad del APK siguen separadas del porcentaje de código.
+La integración actual de la rama principal es `dd0b701225a83657d1393d4a5a03792830aaea56`. Esta actualización no recalcula el porcentaje global: el último valor provisional comunicado fue 46.5%, pendiente de una nueva matriz ponderada. Las pruebas físicas y la disponibilidad del APK siguen separadas del porcentaje de código.
 
 - PR #343: identificadores de carga coherentes al crear y recuperar; API y cobertura pasaron.
 - PR #344: PWA reutiliza cargas existentes y valida el manifiesto de partes; Guest Web Check post-merge pasó.
@@ -883,3 +883,8 @@ La integración actual de la rama principal es `d33ecef6c9a60eb3406af63b8c67b026
 - Merge commit #347: `d33ecef6c9a60eb3406af63b8c67b0265ceb0484`.
 
 La prueba de recuperación terminal usa SQLite de Node con archivo real y reinicio simulado; no equivale a Expo SQLite nativo ni a pruebas físicas. Sigue pendiente aceptación Android/iOS, ejecución completa con dos cuentas reales, despliegue de staging y validación LAN física. Ver `docs/audits/addendum-2026-12-12-pr343-347.md` para el detalle.
+
+
+## Actualización de evidencia — PR #349
+
+PR #349 añade una prueba PostgreSQL E2E del rechazo de moderación: el asset queda en cuarentena con `moderation_scan_status='rejected'`, no se crean variantes ni publicación, el upload no pasa a completed, el propietario ve el veredicto y el contenido no se puede descargar. API Check y cobertura pasaron antes y después del merge; el post-merge API Check `49031596583` y cobertura `49031596570` terminaron en success. Merge commit: `dd0b701225a83657d1393d4a5a03792830aaea56`. Esta prueba simula el veredicto del scanner; no ejecuta un antivirus real ni sustituye pruebas físicas. Ver `docs/audits/addendum-2026-12-12-pr349.md`.
