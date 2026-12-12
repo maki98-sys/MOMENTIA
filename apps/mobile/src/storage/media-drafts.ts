@@ -14,6 +14,7 @@ export type MediaDraft = {
   captured_at: string | null;
   created_at: string;
   sync_state: 'LOCAL_ONLY' | 'QUEUED' | 'UPLOADING' | 'SYNCED' | 'FAILED';
+  is_terminal: number;
   attempt_count: number;
   next_retry_at: string | null;
   upload_id?: string | null;
