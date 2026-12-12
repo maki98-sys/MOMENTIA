@@ -600,3 +600,10 @@ La misma regla de rango se aplica ahora en el cliente, API directa y sync offlin
 - `CachedSpacesScreen` recibe una clave de refresco opcional para volver a sincronizar y materializar la lista tras un cambio de membresía.
 - La rama también garantiza que un error transitorio del pull posterior a la aceptación no convierta una aceptación ya confirmada en un mensaje de fallo; se solicita refresco padre.
 - CI móvil de PR pendiente al documentar; no se considera integrado.
+
+
+## 26. Frescura de invitaciones y espacios — PR #309 integrada
+- `EventInvitationInbox` usa `useFocusEffect` para recargar invitaciones al volver a Eventos.
+- Tras aceptar una invitación, se ejecuta el pull de cambios y se notifica al contenedor, que refresca la lista local de espacios; si el pull falla temporalmente, la aceptación ya confirmada no se comunica como fallida y el contenedor intenta refrescar igualmente.
+- `CachedSpacesScreen` admite una clave de refresco opcional para releer el snapshot autorizado de `spaces`.
+- CI de PR `48971975048`: `success`. Merge commit `b089f705d06064ca773d6cf21ef25a502a1ad060`. Post-merge `48972044258` pendiente al documentar.
