@@ -13,6 +13,7 @@ import {
   getUploadPartCount,
   getUploadPartRange,
   matchesReceivedUploadPart,
+  validateReceivedUploadParts,
   MOBILE_UPLOAD_PART_BYTES,
   type ReceivedUploadPart,
 } from './media-upload-parts';
@@ -207,6 +208,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
 
     const receivedParts = remote.received_parts ?? [];
     const partCount = getUploadPartCount(sizeBytes);
+    validateReceivedUploadParts(receivedParts, partCount);
     for (let partNumber = 0; partNumber < partCount; partNumber += 1) {
       const { position, length } = getUploadPartRange(sizeBytes, partNumber);
       const bytes = await readChunk(draft.local_uri, position, length);
