@@ -607,3 +607,16 @@ La misma regla de rango se aplica ahora en el cliente, API directa y sync offlin
 - Tras aceptar una invitación, se ejecuta el pull de cambios y se notifica al contenedor, que refresca la lista local de espacios; si el pull falla temporalmente, la aceptación ya confirmada no se comunica como fallida y el contenedor intenta refrescar igualmente.
 - `CachedSpacesScreen` admite una clave de refresco opcional para releer el snapshot autorizado de `spaces`.
 - CI de PR `48971975048` y post-merge `48972044258`: ambos `success`. Merge commit `b089f705d06064ca773d6cf21ef25a502a1ad060`.
+
+
+## 27. Reanudación LAN con SQLite real — PR #310 integrada (2026-12-12)
+
+- PR #310: [test(mobile): validate LAN resume against real SQLite](https://github.com/maki98-sys/MOMENTIA/pull/310), integrada por squash en `main`.
+- Commit merge: `d9554dc334cf97c94bb12dbb2010738a9ffdfb8f`.
+- Se añade `apps/mobile/src/storage/lan-transfer-resume.sqlite.test.mjs`, con SQLite nativo de Node 22 y archivo temporal en disco. Se ejecuta el código productivo `lan-transfer-resume.ts` contra un adaptador compatible con la interfaz Expo SQLite.
+- Prueba de reinicio: persiste el primer fragmento, cierra la base, vuelve a abrir el mismo archivo y verifica `receivedIndexes=[0]`, `missingIndexes=[1]`; luego retransmite el faltante, reensambla el paquete, verifica SHA-256 y lo pasa a `STAGED`.
+- Casos adicionales: escritura idempotente, conflicto de contenido, aislamiento por scope, rechazo de metadatos incompatibles y rechazo de staging prematuro o fragmentos con longitud inválida.
+- Workflow CI de PR `48977150376` y `48977160216`: ambos `success`. Workflow post-merge `48977293169`: `success`; typecheck y todas las suites del workflow móvil terminaron correctamente.
+- **Qué queda demostrado:** las consultas SQL, constraints, transacciones, persistencia a disco y recuperación de fragmentos funcionan bajo el motor SQLite real de Node.
+- **Qué no queda demostrado:** compatibilidad completa con el driver nativo `expo-sqlite` dentro de Android/iOS; reinicio real de la app en dispositivos; dos teléfonos conectados por LAN; pérdida de Wi-Fi/ACK en hardware; ni experiencia de usuario de progreso/cancelación/reintento.
+- Por tanto, se reduce el riesgo de la capa de persistencia, pero LAN no se considera validada como función de producto. El siguiente gate sigue siendo Expo SQLite en dispositivos físicos y el flujo integrado de eventos/fotos. No se aumenta el porcentaje global con esta PR aislada.
