@@ -241,7 +241,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
   }
 }
 
-async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
+async function runPendingMediaSync(forceRetry = false): Promise<MediaSyncResult[]> {
   const network = await Network.getNetworkStateAsync();
   if (network.isConnected === false || network.isInternetReachable === false) {
     const pending = await listPendingMediaDrafts(50);
@@ -253,8 +253,18 @@ async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
   }
 
   const results: MediaSyncResult[] = [];
-  // Process bounded pages of the oldest due drafts. Successful or deferred
-  // rows leave the due set, allowing later drafts to make progress.
+  if (forceRetry) {
+    // A deliberate tap on Sync is an explicit request to retry now, even if
+    // exponential backoff has not elapsed. Snapshot the queue once so a failed
+    // draft cannot be selected repeatedly during this same manual attempt.
+    const pending = await listPendingMediaDrafts(50, false);
+    for (const draft of pending) results.push(await uploadOne(draft));
+    return results;
+  }
+
+  // Automatic/background callers process bounded pages of due drafts only.
+  // Failed rows leave the due set after backoff is scheduled, allowing later
+  // drafts to make progress without repeatedly retrying the same failure.
   for (let batch = 0; batch < 10; batch += 1) {
     const pending = await listPendingMediaDrafts(50, true);
     if (!pending.length) break;
@@ -264,9 +274,9 @@ async function runPendingMediaSync(): Promise<MediaSyncResult[]> {
   return results;
 }
 
-export function syncPendingMedia(): Promise<MediaSyncResult[]> {
+export function syncPendingMedia(options: { forceRetry?: boolean } = {}): Promise<MediaSyncResult[]> {
   if (syncInFlight) return syncInFlight;
-  syncInFlight = runPendingMediaSync().finally(() => {
+  syncInFlight = runPendingMediaSync(options.forceRetry === true).finally(() => {
     syncInFlight = null;
   });
   return syncInFlight;
