@@ -14,6 +14,7 @@ import {
   getUploadPartRange,
   matchesReceivedUploadPart,
   validateReceivedUploadParts,
+  assertUploadAssetNotRejected,
   MOBILE_UPLOAD_PART_BYTES,
   type ReceivedUploadPart,
 } from './media-upload-parts';
@@ -192,6 +193,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (Number(remote.size_bytes) !== sizeBytes || remote.checksum_sha256.toLowerCase() !== checksumSha256) {
       throw new Error('La carga remota no coincide con el archivo local. Se detuvo la transferencia.');
     }
+    assertUploadAssetNotRejected(remote.asset_status);
     if (['uploaded', 'processing', 'completed'].includes(remote.state)) {
       const assetId = remote.media_asset_id || created.media_asset_id;
       if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo recibido.');
@@ -225,6 +227,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
       `/media/uploads/${encodeURIComponent(uploadId)}/complete`,
       { method: 'POST' },
     );
+    assertUploadAssetNotRejected(completed.asset_status);
     const assetId = completed.media_asset_id || remote.media_asset_id || created.media_asset_id;
     if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo completado.');
     await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId });
