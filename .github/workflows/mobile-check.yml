@@ -62,6 +62,8 @@ jobs:
         run: npm run test:lan-durable-transfer
       - name: LAN resumable chunk persistence tests
         run: npm run test:lan-transfer-resume
+      - name: LAN resumable persistence against real SQLite
+        run: npm run test:lan-transfer-resume-sqlite
       - name: LAN resume control protocol tests
         run: npm run test:lan-resume-control
       - name: LAN durable bundle inbox tests
