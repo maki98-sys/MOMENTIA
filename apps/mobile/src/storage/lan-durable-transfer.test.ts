@@ -153,7 +153,7 @@ function bundle() {
 
 async function seedResumableCopy(
   database: MemoryDatabase | SenderMemoryDatabase,
-  value: ReturnType<typeof bundle>,
+  value: unknown,
   receivedIndexes: number[],
 ) {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
