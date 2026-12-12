@@ -7,7 +7,21 @@ import { MediaService } from './media.service';
 import { DatabaseService } from '../database/database.service';
 import { LocalMediaStorage } from './media-storage.service';
 
-describe('MediaService',()=>{
+describe('MediaService',()=>{\n it('serializes media authorization with membership revocation before resolving private content',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rowCount:1,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{
+    id:'123e4567-e89b-42d3-a456-426614174000',status:'ready',owner_id:'owner',
+    storage_key_original:'private/asset.jpg',storage_provider:'local',
+    mime_type_detected:'image/jpeg',original_filename:'asset.jpg',size_bytes:128,
+   }]});
+  transaction.mockImplementationOnce(async(work:(client:unknown)=>Promise<unknown>)=>work({query:clientQuery}));
+  await expect(service.getAssetContent('viewer','123e4567-e89b-42d3-a456-426614174000'))
+   .resolves.toMatchObject({storageKey:'private/asset.jpg',mimeType:'image/jpeg'});
+  expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
+ });
+
  const query=jest.fn(),transaction=jest.fn();
  const service=new MediaService({query,transaction} as unknown as DatabaseService, new LocalMediaStorage());
  beforeEach(()=>{query.mockReset();transaction.mockReset();});
