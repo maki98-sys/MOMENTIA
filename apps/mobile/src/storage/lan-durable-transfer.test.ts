@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import type * as SQLite from 'expo-sqlite';
 import type { LanSecureFrame } from './lan-secure-channel';
 import type { LanTcpSecureConnection } from './lan-tcp-transport';
+import { fromByteArray } from 'base64-js';
+import { sha256 } from '@noble/hashes/sha256';
 import { createLanDurableTransferEndpoint } from './lan-durable-transfer';
+import { beginLanResumableTransfer, persistLanResumableChunk } from './lan-transfer-resume';
 
 const SCOPE = { type: 'EVENT' as const, id: '33333333-3333-4333-8333-333333333333' };
 const TRANSFER_ID = '44444444-4444-4444-8444-444444444444';
@@ -115,12 +118,21 @@ function linkedConnections() {
   let left: ReturnType<typeof createLanDurableTransferEndpoint>;
   let right: ReturnType<typeof createLanDurableTransferEndpoint>;
   let dropRightControl = false;
+  let leftReceiveChain = Promise.resolve();
+  let rightReceiveChain = Promise.resolve();
   const make = (side: 'left' | 'right'): LanTcpSecureConnection => ({
     send(type, payload) {
-      if (side === 'right' && type === 'control' && dropRightControl) return;
+      if (side === 'right' && type === 'control' && dropRightControl) {
+        const controlText = new TextDecoder().decode(payload);
+        if (!controlText.includes('MOMENTIA-LAN-RESUME')) return;
+      }
       queueMicrotask(() => {
         const target = side === 'left' ? right : left;
-        void target.receive(frame(type === 'control' ? 'control' : 'sync', payload)).catch(() => {});
+        if (side === 'left') {
+          rightReceiveChain = rightReceiveChain.then(() => target.receive(frame(type === 'control' ? 'control' : 'sync', payload))).catch(() => {});
+        } else {
+          leftReceiveChain = leftReceiveChain.then(() => target.receive(frame(type === 'control' ? 'control' : 'sync', payload))).catch(() => {});
+        }
       });
     },
     close() {},
@@ -139,6 +151,30 @@ function bundle() {
     exportedAt:'2026-12-05T00:00:00.000Z',
     sections:{ spaces:[{id:SCOPE.id,type:'EVENT',status:'active',name:'Evento'}], posts:[], timeline:[], albums:[] },
   };
+}
+
+
+async function seedResumableCopy(
+  database: MemoryDatabase | SenderMemoryDatabase,
+  value: unknown,
+  receivedIndexes: number[],
+) {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  const digest = fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+  const chunkBytes = 180 * 1024;
+  const chunkCount = Math.ceil(bytes.length / chunkBytes);
+  const manifest = { transferId: TRANSFER_ID, scope: SCOPE, byteLength: bytes.length, chunkCount, sha256: digest };
+  const state = await beginLanResumableTransfer(database as unknown as SQLite.SQLiteDatabase, manifest);
+  for (let index = 0; index < chunkCount; index += 1) {
+    const start = index * chunkBytes;
+    const part = bytes.subarray(start, Math.min(bytes.length, start + chunkBytes));
+    const data = fromByteArray(part).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+    if (receivedIndexes.includes(index)) {
+      await persistLanResumableChunk(database as unknown as SQLite.SQLiteDatabase, TRANSFER_ID, SCOPE, index, data);
+    }
+  }
+  bytes.fill(0);
+  return { manifest, chunkCount, initialMissing: state.missingIndexes };
 }
 
 test('sender resolves only after receiver persists and returns STORED receipt', async () => {
@@ -176,5 +212,66 @@ test('lost receipt does not complete sender; retry of same transfer is acknowled
   const retry = await left.sendBundle(bundle(), async () => TRANSFER_ID);
   assert.equal(retry.receipt, 'DUPLICATE');
   assert.equal(db.rows.size, 1);
+  left.close(); right.close();
+});
+
+
+test('reconnect negotiates receiver bitmap and retransmits only missing LAN chunks', async () => {
+  const link = linkedConnections();
+  const receiverDb = new MemoryDatabase();
+  const senderDb = new SenderMemoryDatabase();
+  const largeBundle = {
+    ...bundle(),
+    sections: {
+      ...bundle().sections,
+      posts: [{ id: '66666666-6666-4666-8666-666666666666', space_id: SCOPE.id, body: 'x'.repeat(220_000) }],
+    },
+  };
+  const seededSender = await seedResumableCopy(senderDb, largeBundle, [0, 1]);
+  assert.equal(seededSender.chunkCount, 2);
+  await seedResumableCopy(receiverDb, largeBundle, [0]);
+
+  const left = createLanDurableTransferEndpoint({
+    connection: link.leftConnection, scope: SCOPE, timeoutMs: 1_000,
+    getDatabase: async () => senderDb as unknown as SQLite.SQLiteDatabase,
+  });
+  const right = createLanDurableTransferEndpoint({
+    connection: link.rightConnection, scope: SCOPE, timeoutMs: 1_000,
+    getDatabase: async () => receiverDb as unknown as SQLite.SQLiteDatabase,
+  });
+  link.setEndpoints(left, right);
+
+  const result = await left.resumeBundle(TRANSFER_ID);
+  assert.equal(result.receipt, 'STORED');
+  assert.equal(result.transferId, TRANSFER_ID);
+  assert.equal(receiverDb.rows.size, 1);
+  assert.equal(receiverDb.sessions.get(TRANSFER_ID)?.state, 'STAGED');
+  assert.equal(receiverDb.chunks.size, 2);
+  left.close(); right.close();
+});
+
+test('resumed transfer after a lost durable receipt is acknowledged as DUPLICATE', async () => {
+  const link = linkedConnections();
+  const receiverDb = new MemoryDatabase();
+  const senderDb = new SenderMemoryDatabase();
+  const value = bundle();
+  await seedResumableCopy(senderDb, value, [0]);
+  await seedResumableCopy(receiverDb, value, []);
+  const left = createLanDurableTransferEndpoint({
+    connection: link.leftConnection, scope: SCOPE, timeoutMs: 120,
+    getDatabase: async () => senderDb as unknown as SQLite.SQLiteDatabase,
+  });
+  const right = createLanDurableTransferEndpoint({
+    connection: link.rightConnection, scope: SCOPE, timeoutMs: 1_000,
+    getDatabase: async () => receiverDb as unknown as SQLite.SQLiteDatabase,
+  });
+  link.setEndpoints(left, right);
+  link.setDropRightControl(true);
+  await assert.rejects(left.resumeBundle(TRANSFER_ID), /No se recibió confirmación/);
+  assert.equal(receiverDb.rows.size, 1);
+  link.setDropRightControl(false);
+  const retry = await left.resumeBundle(TRANSFER_ID);
+  assert.equal(retry.receipt, 'DUPLICATE');
+  assert.equal(receiverDb.rows.size, 1);
   left.close(); right.close();
 });
