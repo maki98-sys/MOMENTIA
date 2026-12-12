@@ -531,6 +531,72 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     }
   });
 
+  it('keeps a moderation-rejected upload quarantined and prevents variants or publication', async () => {
+    await seedUpload();
+    const directory = await mkdtemp(join(tmpdir(), 'momentia-media-rejected-e2e-'));
+    const staged = join(directory, 'photo.bin');
+    await writeFile(staged, file);
+    try {
+      await service.receiveUploadFile(userId, uploadId, staged, file.length);
+      const workerId = 'media-rejected-pipeline-e2e';
+      const initialJobs = await processing.claim(workerId, 10);
+      expect(initialJobs.map(job => job.job_type).sort()).toEqual(['inspect', 'virus_scan']);
+
+      for (const job of initialJobs) {
+        await processing.complete(workerId, String(job.id), {
+          attempts: Number(job.attempts),
+          success: true,
+          ...(job.job_type === 'virus_scan' ? { scanVerdict: 'rejected' } : {}),
+        });
+      }
+
+      const asset = await pool.query(
+        'SELECT status,moderation_scan_status,processing_completed_at FROM media_assets WHERE id=$1',
+        [assetId],
+      );
+      expect(asset.rows[0]).toMatchObject({
+        status: 'quarantined',
+        moderation_scan_status: 'rejected',
+        processing_completed_at: null,
+      });
+
+      const upload = await pool.query('SELECT state FROM media_uploads WHERE id=$1', [uploadId]);
+      expect(upload.rows[0].state).toBe('uploaded');
+
+      const variants = await pool.query(
+        'SELECT 1 FROM media_variants WHERE media_asset_id=$1',
+        [assetId],
+      );
+      expect(variants.rowCount).toBe(0);
+
+      const jobs = await pool.query(
+        'SELECT job_type,status FROM media_processing_jobs WHERE media_asset_id=$1 ORDER BY job_type',
+        [assetId],
+      );
+      expect(jobs.rows).toEqual([
+        { job_type: 'inspect', status: 'completed' },
+        { job_type: 'virus_scan', status: 'completed' },
+      ]);
+      await expect(processing.claim(workerId, 10)).resolves.toHaveLength(0);
+
+      await expect(service.getUpload(userId, uploadId)).resolves.toMatchObject({
+        state: 'uploaded',
+        asset_status: 'quarantined',
+        moderation_scan_status: 'rejected',
+      });
+      await expect(service.listMine(userId, 100)).resolves.toEqual([
+        expect.objectContaining({
+          id: uploadId,
+          asset_status: 'quarantined',
+          moderation_scan_status: 'rejected',
+        }),
+      ]);
+      await expect(service.getAssetContent(userId, assetId)).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('processes an MP4 upload through clean scan, video poster registration and publication', async () => {
     const video = Buffer.from([
       0x00, 0x00, 0x00, 0x10, 0x66, 0x74, 0x79, 0x70,
