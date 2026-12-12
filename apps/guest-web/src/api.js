@@ -195,19 +195,27 @@ export function validateReceivedUploadParts(parts, partCount) {
   return received;
 }
 
+export function assertUploadNotRejected(upload) {
+  if (upload?.asset_status === "rejected" || upload?.asset_status === "deleted" || upload?.moderation_scan_status === "rejected") {
+    throw new Error("La fotografía no superó la revisión de seguridad de Momentia.");
+  }
+  return upload;
+}
+
 async function waitForUploadReady(uploadId, initialStatus = null) {
   let current = initialStatus;
   for (let attempt = 0; attempt < 40; attempt++) {
     if (!current) {
       current = await authorizedJson("/media/uploads/" + encodeURIComponent(uploadId));
     }
+    assertUploadNotRejected(current);
     if (current.asset_status === "ready" &&
         ["completed", "processing", "uploaded"].includes(current.state)) {
       if (!current.media_asset_id) throw new Error("El servidor no devolvió el archivo multimedia procesado.");
       return current.media_asset_id;
     }
     if (["failed", "cancelled"].includes(current.state) ||
-        ["rejected", "deleted"].includes(current.asset_status)) {
+        ["rejected", "deleted", "failed"].includes(current.asset_status)) {
       throw new Error("La fotografía no superó el procesamiento de Momentia.");
     }
     current = null;

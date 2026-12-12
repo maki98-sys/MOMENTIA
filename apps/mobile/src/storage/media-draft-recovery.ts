@@ -17,7 +17,7 @@ export function buildPendingMediaDraftQuery(
   if (dueOnly) {
     return {
       sql: `SELECT * FROM media_drafts
-       WHERE sync_state!='SYNCED'
+       WHERE sync_state!='SYNCED' AND COALESCE(is_terminal,0)=0
          AND (next_retry_at IS NULL OR next_retry_at<=?)
        ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
       params: [now, boundedLimit],
@@ -25,7 +25,7 @@ export function buildPendingMediaDraftQuery(
   }
   return {
     sql: `SELECT * FROM media_drafts
-     WHERE sync_state!='SYNCED'
+     WHERE sync_state!='SYNCED' AND COALESCE(is_terminal,0)=0
      ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
     params: [boundedLimit],
   };

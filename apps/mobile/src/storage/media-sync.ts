@@ -15,6 +15,9 @@ import {
   matchesReceivedUploadPart,
   validateReceivedUploadParts,
   assertUploadAssetNotRejected,
+  getMediaUploadSyncDecision,
+  MediaUploadRejectedError,
+  MediaUploadFailedError,
   MOBILE_UPLOAD_PART_BYTES,
   type ReceivedUploadPart,
 } from './media-upload-parts';
@@ -31,6 +34,7 @@ type UploadResponse = {
   state: string;
   media_asset_id: string;
   asset_status: string;
+  moderation_scan_status?: string | null;
   size_bytes: number;
   checksum_sha256: string;
   received_parts?: ReceivedUploadPart[];
@@ -62,7 +66,7 @@ function retryAt(attemptCount: number): string {
 async function setDraftState(
   draftId: string,
   state: string,
-  values: { uploadId?: string; assetId?: string; error?: string; retryAt?: string } = {},
+  values: { uploadId?: string; assetId?: string; error?: string; retryAt?: string; terminal?: boolean } = {},
 ) {
   const db = await getLocalDatabase();
   await db.runAsync(
@@ -70,10 +74,11 @@ async function setDraftState(
      SET sync_state=?, upload_id=COALESCE(?,upload_id),
          remote_media_asset_id=COALESCE(?,remote_media_asset_id), last_error=?,
          attempt_count=CASE WHEN ?='FAILED' THEN attempt_count+1 ELSE attempt_count END,
-         next_retry_at=CASE WHEN ?='FAILED' THEN ? ELSE NULL END
+         next_retry_at=CASE WHEN ? IN ('FAILED','UPLOADING') THEN ? ELSE NULL END,
+         is_terminal=?
      WHERE draft_id=?`,
     [state, values.uploadId ?? null, values.assetId ?? null, values.error ?? null,
-      state, state, values.retryAt ?? null, draftId],
+      state, state, values.retryAt ?? null, values.terminal === true ? 1 : 0, draftId],
   );
 }
 
@@ -193,16 +198,16 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (Number(remote.size_bytes) !== sizeBytes || remote.checksum_sha256.toLowerCase() !== checksumSha256) {
       throw new Error('La carga remota no coincide con el archivo local. Se detuvo la transferencia.');
     }
-    assertUploadAssetNotRejected(remote.asset_status);
+    assertUploadAssetNotRejected(remote.asset_status, remote.moderation_scan_status);
     if (['uploaded', 'processing', 'completed'].includes(remote.state)) {
       const assetId = remote.media_asset_id || created.media_asset_id;
       if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo recibido.');
+      if (getMediaUploadSyncDecision(remote.asset_status, remote.moderation_scan_status) !== 'READY') {
+        await setDraftState(draft.draft_id, 'UPLOADING', { uploadId, assetId, retryAt: new Date(Date.now() + 30_000).toISOString() });
+        return { draftId: draft.draft_id, state: 'SKIPPED', message: 'La fotografía llegó al servidor; sigue en revisión o procesamiento y se comprobará de nuevo automáticamente.' };
+      }
       await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId });
-      return {
-        draftId: draft.draft_id,
-        state: 'SYNCED',
-        message: 'Bytes confirmados; fotografía en cuarentena o procesamiento del servidor.',
-      };
+      return { draftId: draft.draft_id, state: 'SYNCED', message: 'Fotografía procesada y lista para el álbum.' };
     }
     if (!['created', 'uploading'].includes(remote.state)) {
       throw new Error('El servidor no permite continuar esta carga en su estado actual.');
@@ -227,20 +232,21 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
       `/media/uploads/${encodeURIComponent(uploadId)}/complete`,
       { method: 'POST' },
     );
-    assertUploadAssetNotRejected(completed.asset_status);
+    assertUploadAssetNotRejected(completed.asset_status, completed.moderation_scan_status);
     const assetId = completed.media_asset_id || remote.media_asset_id || created.media_asset_id;
     if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo completado.');
+    if (getMediaUploadSyncDecision(completed.asset_status, completed.moderation_scan_status) !== 'READY') {
+      await setDraftState(draft.draft_id, 'UPLOADING', { uploadId, assetId, retryAt: new Date(Date.now() + 30_000).toISOString() });
+      return { draftId: draft.draft_id, state: 'SKIPPED', message: 'La fotografía fue recibida y está pendiente de revisión o procesamiento; se volverá a comprobar automáticamente.' };
+    }
     await setDraftState(draft.draft_id, 'SYNCED', { uploadId, assetId });
-    return {
-      draftId: draft.draft_id,
-      state: 'SYNCED',
-      message: 'Bytes enviados y ensamblados; la fotografía permanece en cuarentena hasta su aprobación.',
-    };
+    return { draftId: draft.draft_id, state: 'SYNCED', message: 'Fotografía procesada y lista para el álbum.' };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error inesperado al sincronizar.';
+    const terminalRejection = error instanceof MediaUploadRejectedError || error instanceof MediaUploadFailedError;
     await setDraftState(draft.draft_id, 'FAILED', {
       error: message,
-      retryAt: retryAt(draft.attempt_count ?? 0),
+      ...(!terminalRejection ? { retryAt: retryAt(draft.attempt_count ?? 0) } : { terminal: true }),
     });
     return { draftId: draft.draft_id, state: 'FAILED', message };
   }

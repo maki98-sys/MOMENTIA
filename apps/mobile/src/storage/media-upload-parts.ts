@@ -70,9 +70,33 @@ export function validateReceivedUploadParts(
 }
 
 
-/** Prevent a rejected or deleted remote asset from being reported as synced. */
-export function assertUploadAssetNotRejected(assetStatus: string): void {
-  if (assetStatus === 'rejected' || assetStatus === 'deleted') {
-    throw new Error('The server rejected or deleted this media asset.');
+/** A terminal moderation rejection must never be retried as a successful upload. */
+export class MediaUploadRejectedError extends Error {
+  constructor() {
+    super('El servidor rechazó esta fotografía durante la revisión de seguridad.');
+    this.name = 'MediaUploadRejectedError';
   }
+}
+
+export class MediaUploadFailedError extends Error {
+  constructor() {
+    super('El procesamiento de esta fotografía terminó con error.');
+    this.name = 'MediaUploadFailedError';
+  }
+}
+
+/** Prevent rejected/deleted assets and moderation-rejected quarantined assets from syncing. */
+export function assertUploadAssetNotRejected(assetStatus: string, moderationScanStatus?: string | null): void {
+  if (assetStatus === 'rejected' || assetStatus === 'deleted' || moderationScanStatus === 'rejected') {
+    throw new MediaUploadRejectedError();
+  }
+  if (assetStatus === 'failed') {
+    throw new MediaUploadFailedError();
+  }
+}
+
+/** Only a fully processed asset may move the local draft into SYNCED. */
+export function getMediaUploadSyncDecision(assetStatus: string, moderationScanStatus?: string | null): 'READY' | 'PROCESSING' {
+  assertUploadAssetNotRejected(assetStatus, moderationScanStatus);
+  return assetStatus === 'ready' ? 'READY' : 'PROCESSING';
 }

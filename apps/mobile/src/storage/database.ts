@@ -139,6 +139,7 @@ export function getLocalDatabase() {
         ['last_error', 'TEXT'],
         ['attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
         ['next_retry_at', 'TEXT'],
+        ['is_terminal', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [name, type] of additions) {
         if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
