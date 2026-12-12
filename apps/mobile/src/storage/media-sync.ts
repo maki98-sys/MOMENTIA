@@ -17,6 +17,7 @@ import {
   assertUploadAssetNotRejected,
   getMediaUploadSyncDecision,
   MediaUploadRejectedError,
+  MediaUploadFailedError,
   MOBILE_UPLOAD_PART_BYTES,
   type ReceivedUploadPart,
 } from './media-upload-parts';
@@ -241,7 +242,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     return { draftId: draft.draft_id, state: 'SYNCED', message: 'Fotografía procesada y lista para el álbum.' };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Error inesperado al sincronizar.';
-    const terminalRejection = error instanceof MediaUploadRejectedError;
+    const terminalRejection = error instanceof MediaUploadRejectedError || error instanceof MediaUploadFailedError;
     await setDraftState(draft.draft_id, 'FAILED', {
       error: message,
       ...(!terminalRejection ? { retryAt: retryAt(draft.attempt_count ?? 0) } : {}),
