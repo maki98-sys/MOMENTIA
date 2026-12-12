@@ -55,7 +55,7 @@ describe('InvitationsService', () => {
   it('serializes invitation revocation with membership authorization changes', async () => {
     const clientQuery = jest.fn()
       .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'invite-1', space_id: 'space-1' }] })
-      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'invite-1', space_id: 'space-1' }] });
     transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.revoke('user-1', 'space-1', 'invite-1')).resolves.toEqual({ id: 'invite-1', space_id: 'space-1' });
     expect(clientQuery).toHaveBeenCalledTimes(2);
