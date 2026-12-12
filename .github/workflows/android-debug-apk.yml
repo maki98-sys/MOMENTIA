@@ -1,0 +1,83 @@
+name: android-debug-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Public HTTPS base URL for the MOMENTIA API (including /api/v1)
+        required: true
+        type: string
+      guest_web_url:
+        description: Optional public HTTPS URL for the guest web app
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
+      EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.MOMENTIA_FIREBASE_API_KEY }}
+      GUEST_WEB_URL_INPUT: ${{ inputs.guest_web_url }}
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/mobile/package.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Validate build configuration
+        run: |
+          node <<'NODE'
+          const api = new URL(process.env.EXPO_PUBLIC_API_URL);
+          if (api.protocol !== 'https:') {
+            throw new Error('The API URL must use public HTTPS; localhost and HTTP are not valid for a phone build.');
+          }
+          if (!process.env.EXPO_PUBLIC_FIREBASE_API_KEY) {
+            throw new Error('Add the GitHub Actions repository secret MOMENTIA_FIREBASE_API_KEY before building the authenticated APK.');
+          }
+          const guest = process.env.GUEST_WEB_URL_INPUT;
+          if (guest && new URL(guest).protocol !== 'https:') {
+            throw new Error('The guest web URL must use HTTPS.');
+          }
+          NODE
+          if [ -n "$GUEST_WEB_URL_INPUT" ]; then
+            echo "EXPO_PUBLIC_GUEST_WEB_URL=$GUEST_WEB_URL_INPUT" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install mobile dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Assemble debug APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: momentia-android-debug-${{ github.run_number }}
+          path: apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
