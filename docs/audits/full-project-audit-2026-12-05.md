@@ -551,7 +551,7 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 - Ambos workflows de la PR (`48939334644` y `48939330701`) terminaron `success`; el job móvil completó typecheck y las pruebas de políticas de rutas, selección múltiple, carga reanudable, cola offline, criptografía LAN, framing/TCP, handshake, autorización, recibos, persistencia reanudable, control de reanudación, inbox e importación.
 - El emisor solicita el estado remoto, retransmite solo los índices faltantes y envía la finalización. El receptor comprueba el manifiesto, ensambla/verifica el contenido, persiste el bundle, marca `STAGED` y confirma `STORED` o `DUPLICATE`.
 - Se añadieron pruebas de desconexión parcial/retransmisión selectiva y recuperación de recibo perdido.
-- **Validación posterior al merge:** el workflow `mobile-check` para el commit merge `48968923089` estaba en estado `queued` al registrar esta actualización; no se declara aprobado hasta que termine.
+- **Validación posterior al merge:** el workflow `mobile-check` `48968923089` para el commit merge terminó `success`; el job móvil y todos sus pasos finalizaron correctamente.
 - **Límites:** pruebas automatizadas con `MemoryDatabase`, no SQLite real ni dos teléfonos físicos. La API del endpoint ya expone reanudación, pero sigue pendiente comprobar su integración con una UX completa de descubrimiento, progreso, cancelación y recuperación al reiniciar la app.
 
 ### Estado y medición
