@@ -869,3 +869,17 @@ La matriz porcentual de las secciones históricas no se recalcula con esta actua
 - PR #341 merge commit: aa6da7722345d174ef5820750310e17b9db41798.
 
 Límites que siguen abiertos: no hay evidencia de ejecución garantizada cuando Android/iOS suspenden o matan la app; Node SQLite no sustituye pruebas con Expo SQLite nativo; falta validación física Android/iOS y transferencia LAN entre dispositivos. No se debe afirmar que la recuperación completa en segundo plano está resuelta.
+
+
+## Actualización de evidencia — 2026-12-12 (PR #343–#347)
+
+La integración actual de la rama principal es `d33ecef6c9a60eb3406af63b8c67b0265ceb0484`. Esta actualización no recalcula el porcentaje global: el último valor provisional comunicado fue 46.5%, pendiente de una nueva matriz ponderada. Las pruebas físicas y la disponibilidad del APK siguen separadas del porcentaje de código.
+
+- PR #343: identificadores de carga coherentes al crear y recuperar; API y cobertura pasaron.
+- PR #344: PWA reutiliza cargas existentes y valida el manifiesto de partes; Guest Web Check post-merge pasó.
+- PR #345: PWA compara tamaño y SHA-256 del archivo seleccionado con la carga recuperada; Guest Web Check post-merge pasó.
+- PR #346: móvil distingue assets rechazados/eliminados y no los marca como sincronizados; Mobile Check pasó.
+- PR #347: API expone el resultado de moderación; móvil solo marca `SYNCED` cuando el asset está `ready`; las fotos en procesamiento se reprograman y los rechazos/fallos terminales se excluyen de reintentos. Guest Web, Mobile, API y cobertura pasaron en el commit evaluado antes del merge.
+- Merge commit #347: `d33ecef6c9a60eb3406af63b8c67b0265ceb0484`.
+
+La prueba de recuperación terminal usa SQLite de Node con archivo real y reinicio simulado; no equivale a Expo SQLite nativo ni a pruebas físicas. Sigue pendiente aceptación Android/iOS, ejecución completa con dos cuentas reales, despliegue de staging y validación LAN física. Ver `docs/audits/addendum-2026-12-12-pr343-347.md` para el detalle.
