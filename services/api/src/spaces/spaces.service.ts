@@ -21,25 +21,32 @@ export class SpacesService {
   constructor(private readonly database: DatabaseService) {}
 
   async listMine(userId: string) {
-    const result = await this.database.query(
-      `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
-              s.created_at, sm.role, sm.joined_at,
-              (SELECT count(*)::int FROM space_memberships active
-               WHERE active.space_id = s.id AND active.state = 'active') AS member_count
-       FROM space_memberships sm
-       JOIN spaces s ON s.id = sm.space_id
-       WHERE sm.user_id = $1 AND sm.state = 'active' AND s.status IN ('active','archived')
-       ORDER BY s.updated_at DESC, s.created_at DESC
-       LIMIT 100`,
-      [userId],
-    );
-    return result.rows;
+    return this.database.transaction(async client => {
+      // Keep membership visibility consistent with concurrent revocation/leave.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
+        `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
+                s.created_at, sm.role, sm.joined_at,
+                (SELECT count(*)::int FROM space_memberships active
+                 WHERE active.space_id = s.id AND active.state = 'active') AS member_count
+         FROM space_memberships sm
+         JOIN spaces s ON s.id = sm.space_id
+         WHERE sm.user_id = $1 AND sm.state = 'active' AND s.status IN ('active','archived')
+         ORDER BY s.updated_at DESC, s.created_at DESC
+         LIMIT 100`,
+        [userId],
+      );
+      return result.rows;
+    });
   }
 
 
   async discoverPublicCircles(userId: string, search: unknown) {
     const term = typeof search === 'string' ? search.trim().slice(0, 80) : '';
-    const result = await this.database.query(
+    return this.database.transaction(async client => {
+      // Discovery filters by membership and block state; serialize that snapshot with changes.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
       `SELECT s.id, s.name, cir.description, cir.join_policy,
               (SELECT count(*)::int FROM space_memberships active
                WHERE active.space_id=s.id AND active.state='active') AS member_count,
@@ -71,8 +78,9 @@ export class SpacesService {
        ORDER BY s.updated_at DESC, s.created_at DESC
        LIMIT 40`,
       [userId, term],
-    );
-    return result.rows;
+      );
+      return result.rows;
+    });
   }
 
   async create(userId: string, input: CreateSpaceInput) {
@@ -362,27 +370,31 @@ export class SpacesService {
   }
 
   async getMine(userId: string, spaceId: string) {
-    const result = await this.database.query(
-      `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
-              s.settings, s.created_at, s.updated_at, sm.role,
-              ed.starts_at, ed.ends_at, ed.timezone, ed.moderation_mode, ed.download_policy,
-              cd.anniversary_date,
-              cir.description, cir.join_policy
-       FROM spaces s
-       JOIN space_memberships sm ON sm.space_id = s.id
-         AND sm.user_id = $1 AND sm.state = 'active'
-       LEFT JOIN event_details ed ON ed.space_id = s.id
-       LEFT JOIN couple_details cd ON cd.space_id = s.id
-       LEFT JOIN circle_details cir ON cir.space_id = s.id
-       WHERE s.id = $2 AND s.status IN ('active','archived')
-       LIMIT 1`,
-      [userId, spaceId],
-    );
-    if (!result.rowCount) {
-      // Do not reveal whether an inaccessible space exists.
-      throw new NotFoundException('Space was not found.');
-    }
-    return result.rows[0];
+    return this.database.transaction(async client => {
+      // Prevent membership revocation from racing this private space snapshot.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
+        `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
+                s.settings, s.created_at, s.updated_at, sm.role,
+                ed.starts_at, ed.ends_at, ed.timezone, ed.moderation_mode, ed.download_policy,
+                cd.anniversary_date,
+                cir.description, cir.join_policy
+         FROM spaces s
+         JOIN space_memberships sm ON sm.space_id = s.id
+           AND sm.user_id = $1 AND sm.state = 'active'
+         LEFT JOIN event_details ed ON ed.space_id = s.id
+         LEFT JOIN couple_details cd ON cd.space_id = s.id
+         LEFT JOIN circle_details cir ON cir.space_id = s.id
+         WHERE s.id = $2 AND s.status IN ('active','archived')
+         LIMIT 1`,
+        [userId, spaceId],
+      );
+      if (!result.rowCount) {
+        // Do not reveal whether an inaccessible space exists.
+        throw new NotFoundException('Space was not found.');
+      }
+      return result.rows[0];
+    });
   }
 
   validateCreateInput(value: unknown): CreateSpaceInput {
