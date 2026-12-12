@@ -1,6 +1,6 @@
 # MOMENTIA — MVP release gate
 
-**Baseline:** `main` at `d905831a4d1c2f7a4acbffbcfb824770421e52f2` (2026-12-12).  
+**Baseline:** `main` at `5bc065f66727c744ffafe7cdab840b61740143d1` (2026-12-12).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
 ## MVP product promise
@@ -68,8 +68,8 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 
 ## Current baseline notes
 
-- Latest observed main commit at the 2026-12-12 audit update: `037f75eeac82802cec17052043468fe8fbf479e8`.
-- December 12 integration evidence is recorded in `docs/audits/addendum-2026-12-12-pr314-322.md`; this addendum supplements, but does not replace, the release acceptance gates above.
+- Latest verified main commit after PR #323: `5bc065f66727c744ffafe7cdab840b61740143d1`.
+- December 12 integration evidence through PR #323 is recorded in `docs/audits/addendum-2026-12-12-pr314-322.md`; this addendum supplements, but does not replace, the release acceptance gates above.
 - The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
 - LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
