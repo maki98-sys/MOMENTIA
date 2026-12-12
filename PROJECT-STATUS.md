@@ -785,4 +785,4 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 ### PR #309 integrada — 2026-12-12
 - Commit merge: `b089f705d06064ca773d6cf21ef25a502a1ad060`.
 - La bandeja de invitaciones se recarga al recuperar foco; aceptar invitación notifica al listado de Eventos para refrescar la sección `spaces` desde el snapshot autorizado.
-- CI móvil de PR `48971975048`: `success`. Workflow post-merge `48972044258` aún `in_progress` al registrar esta actualización.
+- CI móvil de PR `48971975048`: `success`. Workflow post-merge `48972044258` terminó `success`.
