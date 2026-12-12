@@ -1149,4 +1149,26 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     }
   });
 
+
+  it('returns a durable, owner-scoped received-parts manifest for mobile resume', async () => {
+    await seedUpload();
+    const first = file.subarray(0, 4);
+    const checksum = sha256(first);
+    await service.receiveUploadPart(userId, uploadId, 0, first, checksum);
+
+    const status = await service.getUpload(userId, uploadId);
+    expect(status).toMatchObject({
+      id: uploadId,
+      state: 'uploading',
+      media_asset_id: assetId,
+      received_parts: [{
+        partNumber: 0,
+        sizeBytes: first.length,
+        checksumSha256: checksum,
+      }],
+    });
+
+    await expect(service.getUpload(otherUserId, uploadId)).rejects.toMatchObject({ status: 404 });
+  });
+
 });
