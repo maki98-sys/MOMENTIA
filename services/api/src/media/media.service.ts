@@ -564,8 +564,12 @@ export class MediaService {
   }
 
 
-  private async findViewableAsset(userId:string,assetId:string) {
-    const result=await this.db.query(
+  private async findViewableAsset(userId:string,assetId:string,options?:{variantType?:string;includeVariants?:boolean}): Promise<Record<string, any>> {
+    return this.db.transaction(async client => {
+      // Serialize the authorization snapshot with membership/block changes so a
+      // concurrent revocation cannot race this access decision.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result=await client.query(
       `SELECT a.id,a.status,a.owner_id,a.storage_key_original,a.storage_provider,a.mime_type_detected,
               a.original_filename,a.size_bytes,a.width,a.height,a.created_at,
               a.processing_completed_at,a.moderation_scan_status
@@ -631,28 +635,40 @@ export class MediaService {
            )
          )
        LIMIT 1`,[assetId,userId]);
-    if(!result.rowCount) throw new NotFoundException('Media asset not found.');
-    return result.rows[0] as Record<string,unknown>;
+      if(!result.rowCount) throw new NotFoundException('Media asset not found.');
+      const asset=result.rows[0] as Record<string,unknown>;
+      if(options?.variantType && options.variantType!=='original') {
+        const variant=await client.query(
+          `SELECT storage_key,mime_type,size_bytes,storage_provider FROM media_variants
+           WHERE media_asset_id=$1 AND variant_type=$2`,[assetId,options.variantType]);
+        if(!variant.rowCount) throw new NotFoundException('Media variant not found.');
+        return {...asset,requested_variant:variant.rows[0]};
+      }
+      if(options?.includeVariants) {
+        const variants=await client.query(
+          `SELECT variant_type,mime_type,size_bytes,width,height,created_at
+           FROM media_variants WHERE media_asset_id=$1 ORDER BY variant_type`,[assetId]);
+        return {...asset,variants:variants.rows};
+      }
+      return asset;
+    });
   }
 
   async getAssetContent(userId:string,assetId:string,variantType?:string) {
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) throw new BadRequestException('Invalid media asset id.');
     if(variantType!==undefined&&!['original','thumbnail','preview','display','video_poster'].includes(variantType)) throw new BadRequestException('Unsupported media variant.');
-    const asset=await this.findViewableAsset(userId,assetId);
+    const asset=await this.findViewableAsset(userId,assetId,{variantType});
     let storageKey=String(asset.storage_key_original);
     let mimeType=String(asset.mime_type_detected);
     let filename=String(asset.original_filename??'media');
     let sizeBytes=Number(asset.size_bytes);
     let storageProvider=String(asset.storage_provider);
     if(variantType&&variantType!=='original') {
-      const variant=await this.db.query(
-        `SELECT storage_key,mime_type,size_bytes,storage_provider FROM media_variants
-         WHERE media_asset_id=$1 AND variant_type=$2`,[assetId,variantType]);
-      if(!variant.rowCount) throw new NotFoundException('Media variant not found.');
-      storageKey=String(variant.rows[0].storage_key);
-      mimeType=String(variant.rows[0].mime_type);
-      sizeBytes=Number(variant.rows[0].size_bytes);
-      storageProvider=String(variant.rows[0].storage_provider);
+      const variant=(asset as any).requested_variant;
+      storageKey=String(variant.storage_key);
+      mimeType=String(variant.mime_type);
+      sizeBytes=Number(variant.size_bytes);
+      storageProvider=String(variant.storage_provider);
       filename=variantType+'.'+(mimeType==='image/webp'?'webp':'jpg');
     }
     return {storageKey,mimeType,filename,sizeBytes,storageProvider};
@@ -666,10 +682,7 @@ export class MediaService {
 
   async getAsset(userId:string,assetId:string) {
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) throw new BadRequestException('Invalid media asset id.');
-    const asset=await this.findViewableAsset(userId,assetId);
-    const variants=await this.db.query(
-      `SELECT variant_type,mime_type,size_bytes,width,height,created_at
-       FROM media_variants WHERE media_asset_id=$1 ORDER BY variant_type`,[assetId]);
+    const asset=await this.findViewableAsset(userId,assetId,{includeVariants:true});
     return {
       id:asset.id,
       status:asset.status,
@@ -682,7 +695,7 @@ export class MediaService {
       created_at:asset.created_at,
       processing_completed_at:asset.processing_completed_at,
       moderation_scan_status:asset.moderation_scan_status,
-      variants:variants.rows,
+      variants:(asset as any).variants,
     };
   }
 
