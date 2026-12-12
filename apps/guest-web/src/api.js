@@ -164,6 +164,49 @@ export function isConfigured() {
 
 const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 
+export function validateReceivedUploadParts(parts, partCount) {
+  if (!Number.isSafeInteger(partCount) || partCount < 1 || !Array.isArray(parts)) {
+    throw new Error("El servidor devolvió una lista de fragmentos inválida.");
+  }
+  const received = new Map();
+  for (const part of parts) {
+    const partNumber = Number(part?.partNumber);
+    const sizeBytes = Number(part?.sizeBytes);
+    const checksumSha256 = String(part?.checksumSha256 ?? "");
+    if (!Number.isSafeInteger(partNumber) || partNumber < 0 || partNumber >= partCount) {
+      throw new Error("El servidor devolvió un fragmento fuera del rango esperado.");
+    }
+    if (received.has(partNumber)) {
+      throw new Error("El servidor devolvió un fragmento duplicado.");
+    }
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 1 || !/^[0-9a-f]{64}$/i.test(checksumSha256)) {
+      throw new Error("El servidor devolvió metadatos inválidos para un fragmento.");
+    }
+    received.set(partNumber, { partNumber, sizeBytes, checksumSha256 });
+  }
+  return received;
+}
+
+async function waitForUploadReady(uploadId, initialStatus = null) {
+  let current = initialStatus;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (!current) {
+      current = await authorizedJson("/media/uploads/" + encodeURIComponent(uploadId));
+    }
+    if (current.asset_status === "ready" &&
+        ["completed", "processing", "uploaded"].includes(current.state)) {
+      return current.media_asset_id;
+    }
+    if (["failed", "cancelled"].includes(current.state) ||
+        ["rejected", "deleted"].includes(current.asset_status)) {
+      throw new Error("La fotografía no superó el procesamiento de Momentia.");
+    }
+    current = null;
+    if (attempt < 39) await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  throw new Error("La fotografía sigue procesándose. Vuelve a intentarlo en unos momentos.");
+}
+
 async function uploadPartWithRetry(uploadId, partNumber, bytes, checksum) {
   let lastError;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -224,17 +267,22 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
     upload.original_filename === file.name &&
     Number(upload.size_bytes) === file.size &&
     String(upload.checksum_sha256 ?? "").toLowerCase() === checksumSha256 &&
-    ["created", "uploading"].includes(upload.state)
+    ["created", "uploading", "uploaded", "processing", "completed"].includes(upload.state)
   );
 
   let upload;
   let receivedParts = new Map();
   if (matching?.id) {
     upload = await authorizedJson("/media/uploads/" + encodeURIComponent(matching.id));
-    receivedParts = new Map(
-      (Array.isArray(upload.received_parts) ? upload.received_parts : [])
-        .map(part => [Number(part.partNumber), part])
-    );
+    if (["uploaded", "processing", "completed"].includes(upload.state)) {
+      onProgress("La fotografía ya fue recibida; verificando su procesamiento…");
+      return waitForUploadReady(upload.id, upload);
+    }
+    if (!["created", "uploading"].includes(upload.state)) {
+      throw new Error("El servidor no permite reanudar esta carga en su estado actual.");
+    }
+    const partCount = Math.ceil(file.size / UPLOAD_PART_BYTES);
+    receivedParts = validateReceivedUploadParts(upload.received_parts ?? [], partCount);
     onProgress("Continuando una carga anterior…");
   } else {
     const idempotencyKey = crypto.randomUUID();
@@ -274,17 +322,7 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
     body: "{}"
   });
   onProgress("Procesando y verificando fotografía…");
-  for (let attempt = 0; attempt < 40; attempt++) {
-    const current = await authorizedJson("/media/uploads/" + encodeURIComponent(upload.id));
-    if (current.asset_status === "ready" && ["completed", "processing", "uploaded"].includes(current.state)) {
-      return current.media_asset_id;
-    }
-    if (["failed", "cancelled"].includes(current.state) || ["rejected", "deleted"].includes(current.asset_status)) {
-      throw new Error("La fotografía no superó el procesamiento de Momentia.");
-    }
-    await new Promise(resolve => setTimeout(resolve, 3000));
-  }
-  throw new Error("La fotografía sigue procesándose. Vuelve a intentarlo en unos momentos.");
+  return waitForUploadReady(upload.id);
 }
 
 export async function addPhotoToAlbum(spaceId, albumId, mediaAssetId, caption = "") {
