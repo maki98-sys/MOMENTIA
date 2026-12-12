@@ -26,6 +26,35 @@ export class DatabaseService implements OnApplicationShutdown {
     }
   }
 
+  async acquireAuthorizationReadLock(): Promise<{ client: PoolClient; release: () => Promise<void> }> {
+    const client = await this.pool.connect();
+    let acquired = false;
+    let released = false;
+    try {
+      // Session-level shared locks stay held after the query returns. The caller
+      // must release this lease when its protected stream finishes or is aborted.
+      await client.query("SELECT pg_advisory_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      acquired = true;
+      return {
+        client,
+        release: async () => {
+          if (released) return;
+          released = true;
+          try {
+            if (acquired) {
+              await client.query("SELECT pg_advisory_unlock_shared(hashtextextended('momentia.sync.authorization', 0))");
+            }
+          } finally {
+            client.release();
+          }
+        },
+      };
+    } catch (error) {
+      client.release();
+      throw error;
+    }
+  }
+
   async transaction<T>(operation: (client: PoolClient) => Promise<T>): Promise<T> {
     const startedAt = Date.now();
     let outcome: 'success' | 'error' = 'success';
