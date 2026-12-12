@@ -21,6 +21,7 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
         upload_id TEXT,
         remote_media_asset_id TEXT,
         next_retry_at TEXT,
+        is_terminal INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       );
     `);
@@ -36,6 +37,12 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
         'draft-backoff', 'file:///later.jpg', 'later.jpg', 'FAILED',
         '2026-12-12T18:00:00.000Z', '2026-12-12T16:01:00.000Z',
       );
+    db.prepare(`INSERT INTO media_drafts
+      (draft_id,local_uri,file_name,sync_state,next_retry_at,is_terminal,created_at)
+      VALUES(?,?,?,?,?,?,?)`).run(
+        'draft-rejected', 'file:///rejected.jpg', 'rejected.jpg', 'FAILED',
+        null, 1, '2026-12-12T16:02:00.000Z',
+      );
     db.close();
 
     // Simulate the app being killed and the local database being reopened.
@@ -43,6 +50,7 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
     const due = db.prepare(buildPendingMediaDraftQuery(50, true, now).sql)
       .all(...buildPendingMediaDraftQuery(50, true, now).params);
     assert.equal(due.length, 1);
+    assert.equal(due.some(row => row.draft_id === 'draft-rejected'), false);
     assert.equal(due[0].draft_id, 'draft-stopped-mid-transfer');
     assert.equal(due[0].upload_id, 'upload-existing');
     assert.equal(due[0].remote_media_asset_id, 'asset-existing');
@@ -55,6 +63,7 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
       'draft-stopped-mid-transfer',
       'draft-backoff',
     ]);
+    assert.equal(allPending.some(row => row.draft_id === 'draft-rejected'), false);
     db.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });
