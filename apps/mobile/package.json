@@ -29,7 +29,8 @@
     "test:lan-transfer-resume-sqlite": "node --import tsx --test src/storage/lan-transfer-resume.sqlite.test.mjs",
     "test:media-sync-coordinator": "tsx --test src/storage/media-sync-coordinator.test.ts",
     "test:media-draft-file": "tsx --test src/storage/media-draft-file.test.ts",
-    "test:media-draft-file-sqlite": "node --import tsx --test src/storage/media-draft-file.sqlite.test.mjs"
+    "test:media-draft-file-sqlite": "node --import tsx --test src/storage/media-draft-file.sqlite.test.mjs",
+    "test:media-draft-recovery-sqlite": "node --import tsx --test src/storage/media-draft-recovery.sqlite.test.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
