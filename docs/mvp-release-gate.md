@@ -68,8 +68,8 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 
 ## Current baseline notes
 
-- Latest verified main commit after PR #323: `5bc065f66727c744ffafe7cdab840b61740143d1`.
-- December 12 integration evidence through PR #323 is recorded in `docs/audits/addendum-2026-12-12-pr314-322.md`; this addendum supplements, but does not replace, the release acceptance gates above.
+- Latest verified main commit after PR #347: `d33ecef6c9a60eb3406af63b8c67b0265ceb0484`.
+- December 12 integration evidence through PR #347 is recorded in `docs/audits/addendum-2026-12-12-pr343-347.md`; the earlier addenda preserve the history and this addendum supplements, but does not replace, the release acceptance gates above.
 - The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
 - LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
@@ -85,3 +85,14 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 - Offline sync now listens for session changes after token set/refresh/clear and does not schedule retry polling while signed out (#341; Mobile Check passed before merge and post-merge run 49003228473 completed with success).
 
 These changes strengthen upload recovery and auth-triggered sync, but do not satisfy MVP-08 by themselves. Native Expo SQLite behavior, Android/iOS lifecycle tests, conflict/revocation acceptance, and two-device LAN transfer remain open. Background execution is not promised when the OS suspends the app.
+
+
+## Evidence update — 2026-12-12 (PR #343–#347)
+
+- Upload create/recovery responses now use consistent identifiers, and the regression test protects the idempotent resume contract (#343).
+- Guest PWA reuses uploads in progress, validates remote part manifests, and verifies the selected file's size and SHA-256 before recovering an upload (#344–#345).
+- Mobile upload state distinguishes byte transfer from moderation/processing completion. Only `ready` assets become locally `SYNCED`; rejected or failed assets become terminal and are excluded from retry queues (#346–#347).
+- The guest PWA and owner-scoped API expose and handle moderation rejection even when the asset remains quarantined (#347).
+- PR #347 pre-merge Mobile Check, API Check, API coverage and Guest Web Check all passed; the post-merge workflows are tracked separately on main.
+
+These changes close important client/server contract gaps, but do not complete MVP-03/MVP-04 acceptance by themselves. Native Expo SQLite behavior, physical Android/iOS acceptance, two-account event journey, and browser/device compatibility remain open.
