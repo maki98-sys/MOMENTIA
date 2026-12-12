@@ -1,0 +1,32 @@
+export type PendingMediaDraftQuery = {
+  sql: string;
+  params: Array<string | number>;
+};
+
+/**
+ * Builds the durable queue query used after app restarts.
+ * UPLOADING rows remain eligible: the server-side upload is idempotent by draft_id,
+ * so a restarted client can reconcile the same upload instead of creating a new one.
+ */
+export function buildPendingMediaDraftQuery(
+  limit = 50,
+  dueOnly = false,
+  now = new Date().toISOString(),
+): PendingMediaDraftQuery {
+  const boundedLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  if (dueOnly) {
+    return {
+      sql: `SELECT * FROM media_drafts
+       WHERE sync_state!='SYNCED'
+         AND (next_retry_at IS NULL OR next_retry_at<=?)
+       ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
+      params: [now, boundedLimit],
+    };
+  }
+  return {
+    sql: `SELECT * FROM media_drafts
+     WHERE sync_state!='SYNCED'
+     ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
+    params: [boundedLimit],
+  };
+}
