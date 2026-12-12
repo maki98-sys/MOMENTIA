@@ -49,6 +49,7 @@ export async function saveMediaDraft(asset: ImagePickerAsset): Promise<MediaDraf
         captured_at: asset.exif?.DateTimeOriginal ? String(asset.exif.DateTimeOriginal) : null,
         created_at: now,
         sync_state: 'LOCAL_ONLY',
+        is_terminal: 0,
         attempt_count: 0,
         next_retry_at: null,
       };
