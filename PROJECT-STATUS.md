@@ -764,6 +764,6 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 
 ### Corrección de fechas en eventos — 2026-12-12
 - Validación estricta de fecha/hora local integrada en `main`; fechas imposibles como 31 de febrero ya no se normalizan silenciosamente.
-- Añadidos 6 casos de prueba de fecha/rango y nuevo paso `test:event-dates` en `mobile-check`.
+- Añadidos 7 casos de prueba de fecha/rango y nuevo paso `test:event-dates` en `mobile-check`.
 - CI `48969194840` completó con `success`.
 - La PR #306 se cerró como redundante: el código ya estaba en main; no se fusionó dos veces.
