@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de referencia:** `main`  
-**Última actualización de estado:** 2026-12-12. PR #311–#334 integradas. HEAD funcional de #334: `9b712016ef638d0408594060ca1f105534d30209`; HEAD de documentación previo a esta corrección: `d5fa747b12ee9779ae124020ab0809cddb0710d2`. PR #333 cierra la revocación durante transferencias multimedia activas; PR #334 limita concurrencia para proteger el pool PostgreSQL. CI post-merge API y cobertura de ambas PR completado con `success` (API #334 run `48998171029`; coverage #334 run `48998171087`). Auditoría adicional de RSVP, álbumes, privacidad, social y sesiones documentada en el addendum. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
+**Última actualización de estado:** 2026-12-12. PR #335–#341 integradas. HEAD funcional actualizado tras PR #340: `0539199379d3958bc081167bb84db70bb5e1f03e`. PR #333 cierra la revocación durante transferencias multimedia activas; PR #334 limita concurrencia para proteger el pool PostgreSQL. CI post-merge API y cobertura de ambas PR completado con `success` (API #334 run `48998171029`; coverage #334 run `48998171087`). Auditoría adicional de RSVP, álbumes, privacidad, social y sesiones documentada en el addendum. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. El addendum de auditoría registra cambios posteriores en `main` hasta PR #334 y la verificación posterior de sus workflows. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
+> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda `docs/audits/addendum-2026-12-12-pr314-322.md` y `docs/audits/addendum-2026-12-12-pr337-341.md` registran cambios posteriores y sus workflows. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -854,3 +854,18 @@ El APK de debug no es un build de publicación. La ejecución requerirá una API
 - **Porcentaje global:** no publicado. Los porcentajes de las secciones históricas no se reutilizan. Se requiere construir la matriz ponderada por requisito antes de emitir una nueva cifra.
 - **Separación de pendientes:** (1) código y pruebas automatizables; (2) configuración/despliegue externo; (3) aceptación en Android/iOS y beta.
 
+
+
+## Actualización de evidencia — 2026-12-12 (PR #337–#341)
+
+La matriz porcentual de las secciones históricas no se recalcula con esta actualización documental. El último valor provisional comunicado en el seguimiento fue 46.5% de código; no se considera una auditoría ponderada nueva ni debe elevarse por cambios puntuales. Las pruebas de dispositivo, APK/descargas y aceptación física siguen separadas del porcentaje de código.
+
+- PR #337: PWA libera las URLs blob de medios privados y elimina los nodos de imagen al cerrar sesión/salir; Guest Web Check pasó.
+- PR #338: recuperación de borradores multimedia tras reinicio. La consulta compartida vuelve a seleccionar borradores no sincronizados elegibles; la prueba usa archivo SQLite de Node 22 con cierre y reapertura. Mobile Check pasó. No prueba SQLite nativo de Expo ni ejecución en background.
+- PR #339: valida el manifiesto de fragmentos remotos antes de omitir partes locales (índice, duplicados, tamaño y formato SHA-256). Mobile Check pasó.
+- PR #340: E2E PostgreSQL valida que el manifiesto received_parts contiene índice/tamaño/checksum de una parte persistida y que solo el propietario puede consultar el upload. API Check, cobertura, PostgreSQL E2E, build, contenedor y pruebas del worker/FFmpeg pasaron antes del merge.
+- PR #341: el almacenamiento de sesión notifica cambios después de guardar/renovar/limpiar tokens; el orquestador offline reacciona a esos cambios y evita reintentos mientras no haya sesión. Mobile Check pasó antes del merge y el post-merge run 49003228473 terminó con success.
+- PR #340 merge commit: 0539199379d3958bc081167bb84db70bb5e1f03e.
+- PR #341 merge commit: aa6da7722345d174ef5820750310e17b9db41798.
+
+Límites que siguen abiertos: no hay evidencia de ejecución garantizada cuando Android/iOS suspenden o matan la app; Node SQLite no sustituye pruebas con Expo SQLite nativo; falta validación física Android/iOS y transferencia LAN entre dispositivos. No se debe afirmar que la recuperación completa en segundo plano está resuelta.

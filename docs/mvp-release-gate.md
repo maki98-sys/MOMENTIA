@@ -1,6 +1,6 @@
 # MOMENTIA — MVP release gate
 
-**Baseline:** `main` at `905b8d005eb17b6ee7e5333ce98adeb6f874380d` (2026-12-12; after PR #325).  
+**Baseline:** `main` at `0539199379d3958bc081167bb84db70bb5e1f03e` (2026-12-12; after PR #340, with PR #341 also integrated).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
 ## MVP product promise
@@ -74,3 +74,14 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
 - LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
 - Firebase, production API/database/storage, Redis multi-instance, push credentials, physical-device validation and store signing are external release dependencies.
+
+
+## Evidence update — 2026-12-12 (PR #337–#341)
+
+- Guest PWA now releases private album blob URLs and removes rendered image nodes on session exit/page exit (#337; Guest Web Check passed).
+- Mobile media drafts eligible for retry are selected again after process restart; a Node 22 SQLite file test closes/reopens the database and checks retained upload identifiers (#338; Mobile Check passed). This is not Expo native SQLite or OS background execution evidence.
+- Mobile validates remote received-part manifests before skipping local chunks (#339; Mobile Check passed).
+- PostgreSQL E2E proves a persisted upload part is returned in the owner-scoped received_parts manifest with part number, byte size and SHA-256 checksum (#340; API Check, coverage, PostgreSQL E2E, production container and media worker/FFmpeg integration passed).
+- Offline sync now listens for session changes after token set/refresh/clear and does not schedule retry polling while signed out (#341; Mobile Check passed before merge and post-merge run 49003228473 completed with success).
+
+These changes strengthen upload recovery and auth-triggered sync, but do not satisfy MVP-08 by themselves. Native Expo SQLite behavior, Android/iOS lifecycle tests, conflict/revocation acceptance, and two-device LAN transfer remain open. Background execution is not promised when the OS suspends the app.
