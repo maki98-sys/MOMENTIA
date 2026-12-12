@@ -512,3 +512,51 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 - Alcance: recorrido automatizado de backend/worker y autorización multiusuario. Sigue pendiente integrar el flujo de captura/borrador del móvil en un E2E de extremo a extremo y probar dos dispositivos físicos.
 
 **Próximo bloque:** cubrir la interrupción y reanudación multipart con reconciliación de partes, enlazándola con el procesamiento y publicación ya probados. Después, cubrir reinicio/conflictos de la cola offline y ACK/reanudación LAN. No marcar como completadas las pruebas de dispositivo ni las configuraciones de proveedores hasta ejecutarlas.
+
+
+---
+
+## 22. Addendum de ejecución — 2026-12-12
+
+**HEAD de referencia para esta actualización:** `28e6c4d8693aa130a3e80a5c5c491baada8ce728` (merge de PR #304).  
+**Alcance:** cambios confirmados en `main` y evidencia CI disponible. Este addendum no sustituye una nueva inspección completa de todos los módulos ni una prueba física.
+
+### PR #295–#302 — transferencia LAN durable y reanudable
+
+- **#295:** contrato de recibo durable con `transferId`, alcance, tamaño, SHA-256 y estados `STORED/DUPLICATE`. Contrato probado; por sí solo no conectaba el ACK al transporte.
+- **#296:** cableado del endpoint durable a las sesiones TCP autenticadas, ACK tras persistencia SQLite, control de backpressure y serialización de recepción asíncrona.
+- **#297:** tablas locales para sesiones y fragmentos reanudables, con identidad de transferencia/alcance y persistencia idempotente.
+- **#298:** protocolo de control versionado para solicitud de reanudación, mapa de fragmentos recibidos/faltantes, retransmisión de fragmentos y finalización.
+- **#299:** ensamblaje de fragmentos, verificación de longitud y SHA-256 global, y transición condicional a `STAGED`.
+- **#300:** refuerzo del aislamiento por alcance; la persistencia exige que transferencia y scope coincidan.
+- **#301:** el emisor conserva en SQLite la copia completa de los fragmentos antes de transmitir.
+- **#302:** el receptor persiste manifiesto y fragmentos recibidos; permite reintentos idempotentes de una transferencia ya `STAGED` cuando se pierde el recibo.
+- **Límite común:** estas entregas incorporan pruebas con una base de datos simulada compatible con la interfaz SQLite. No acreditan todavía SQLite real bajo reinicio, dos dispositivos físicos, conectividad LAN real ni importación/merge de datos canónicos en la experiencia de usuario.
+
+### PR #303 — puerta de aceptación MVP
+
+- Añadió `docs/mvp-release-gate.md`, que define el alcance de una beta controlada y criterios de aceptación.
+- Es una definición de alcance y criterios, no evidencia de que el MVP ya esté listo ni desplegado.
+
+### PR #305 — corrección de shell cache PWA
+
+- Integrada en `main`; commit posterior observado: `a11eaa26299f0fc8ad8a88a60669662594e59f87`.
+- El service worker ahora precarga `config.js` y `src/sha256.js`, además de los módulos principales; se añadió una prueba que recorre imports JS locales y verifica su presencia en la shell cache.
+- Guest Web Check pasó en PR y tras el merge. Esto corrige un hueco de disponibilidad offline del shell, no certifica todas las funciones PWA sin conexión.
+
+### PR #304 — reanudación LAN conectada al endpoint durable
+
+- Integrada en `main` por squash merge: commit `28e6c4d8693aa130a3e80a5c5c491baada8ce728`.
+- Head validado: `0bc815482fbc72577c23efaa82ea631790abf104`.
+- Ambos workflows de la PR (`48939334644` y `48939330701`) terminaron `success`; el job móvil completó typecheck y las pruebas de políticas de rutas, selección múltiple, carga reanudable, cola offline, criptografía LAN, framing/TCP, handshake, autorización, recibos, persistencia reanudable, control de reanudación, inbox e importación.
+- El emisor solicita el estado remoto, retransmite solo los índices faltantes y envía la finalización. El receptor comprueba el manifiesto, ensambla/verifica el contenido, persiste el bundle, marca `STAGED` y confirma `STORED` o `DUPLICATE`.
+- Se añadieron pruebas de desconexión parcial/retransmisión selectiva y recuperación de recibo perdido.
+- **Validación posterior al merge:** el workflow `mobile-check` para el commit merge `48968923089` estaba en estado `queued` al registrar esta actualización; no se declara aprobado hasta que termine.
+- **Límites:** pruebas automatizadas con `MemoryDatabase`, no SQLite real ni dos teléfonos físicos. La API del endpoint ya expone reanudación, pero sigue pendiente comprobar su integración con una UX completa de descubrimiento, progreso, cancelación y recuperación al reiniciar la app.
+
+### Estado y medición
+
+- No se recalcula ni aumenta el porcentaje global por la suma de PRs pequeñas. La cifra vigente continúa **sin publicar** hasta construir una matriz trazable por requisito, peso, estado de implementación, pruebas y validación física/staging.
+- No se declara terminada la función LAN en términos de producto: se ha integrado el protocolo durable y la lógica de reanudación automatizada; la validación en SQLite real, Android/iOS físicos, red local real, UX e importación segura sigue pendiente.
+- No se cambia el alcance de la beta MVP: el recorrido prioritario continúa siendo evento → invitación/membresía → captura/subida → procesamiento → álbum compartido → acceso autorizado del segundo miembro. Parejas avanzado, Social Audio con proveedor autorizado, LAN física completa y monetización pueden seguir fuera del primer gate si bloquean la beta.
+- Próxima ejecución prioritaria: comprobar el workflow post-merge de #304; después, probar el almacenamiento reanudable contra SQLite real y enlazar el recorrido de evento/fotos del frontend móvil con los contratos API y estados de medios ya existentes. No duplicar la lógica de upload multipart ni los E2E de worker ya presentes.
