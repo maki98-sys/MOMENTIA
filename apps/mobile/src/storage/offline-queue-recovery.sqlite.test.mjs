@@ -22,6 +22,9 @@ function openDatabase(filename) {
       const result = sqlite.prepare(sql).run(...params);
       return { changes: Number(result.changes) };
     },
+    runSync(sql, ...params) {
+      return sqlite.prepare(sql).run(...params);
+    },
     getAll(sql) { return sqlite.prepare(sql).all(); },
     close() { sqlite.close(); },
   };
@@ -38,19 +41,11 @@ test('file-backed SQLite recovers only stale uploads and preserves idempotency a
   const queuedId = '33333333-3333-4333-8333-333333333333';
 
   try {
-    const insert = db.getAll.bind(db);
-    void insert;
-    const sqlite = new DatabaseSync(filename);
-    try {
-      sqlite.prepare(`INSERT INTO sync_operations(operation_id,state,next_retry_at,last_error,updated_at)
-        VALUES(?,?,?,?,?)`).run(staleId, 'UPLOADING', '2026-12-12T14:00:00.000Z', null, '2026-12-12T13:20:00.000Z');
-      sqlite.prepare(`INSERT INTO sync_operations(operation_id,state,next_retry_at,last_error,updated_at)
-        VALUES(?,?,?,?,?)`).run(recentId, 'UPLOADING', null, null, '2026-12-12T13:29:00.000Z');
-      sqlite.prepare(`INSERT INTO sync_operations(operation_id,state,next_retry_at,last_error,updated_at)
-        VALUES(?,?,?,?,?)`).run(queuedId, 'QUEUED', null, null, '2026-12-12T13:20:00.000Z');
-    } finally {
-      sqlite.close();
-    }
+    const insert = `INSERT INTO sync_operations(operation_id,state,next_retry_at,last_error,updated_at)
+      VALUES(?,?,?,?,?)`;
+    db.runSync(insert, staleId, 'UPLOADING', '2026-12-12T14:00:00.000Z', null, '2026-12-12T13:20:00.000Z');
+    db.runSync(insert, recentId, 'UPLOADING', null, null, '2026-12-12T13:29:00.000Z');
+    db.runSync(insert, queuedId, 'QUEUED', null, null, '2026-12-12T13:20:00.000Z');
 
     const recovered = await recoverStaleUploadingOperations(db, now, staleBefore);
     assert.equal(recovered, 1);
@@ -58,26 +53,21 @@ test('file-backed SQLite recovers only stale uploads and preserves idempotency a
 
     // Reopen the same persistent file to verify the recovery was committed.
     db = openDatabase(filename);
-    const sqlite = new DatabaseSync(filename);
-    try {
-      const rows = sqlite.prepare('SELECT * FROM sync_operations ORDER BY operation_id').all();
-      const stale = rows.find(row => row.operation_id === staleId);
-      const recent = rows.find(row => row.operation_id === recentId);
-      const queued = rows.find(row => row.operation_id === queuedId);
+    const rows = db.getAll('SELECT * FROM sync_operations ORDER BY operation_id');
+    const stale = rows.find(row => row.operation_id === staleId);
+    const recent = rows.find(row => row.operation_id === recentId);
+    const queued = rows.find(row => row.operation_id === queuedId);
 
-      assert.equal(stale.state, 'FAILED_RETRYABLE');
-      assert.equal(stale.next_retry_at, null);
-      assert.equal(stale.updated_at, now);
-      assert.match(stale.last_error, /misma clave idempotente/);
-      assert.equal(stale.operation_id, staleId);
+    assert.equal(stale.state, 'FAILED_RETRYABLE');
+    assert.equal(stale.next_retry_at, null);
+    assert.equal(stale.updated_at, now);
+    assert.match(stale.last_error, /misma clave idempotente/);
+    assert.equal(stale.operation_id, staleId);
 
-      assert.equal(recent.state, 'UPLOADING');
-      assert.equal(recent.updated_at, '2026-12-12T13:29:00.000Z');
-      assert.equal(queued.state, 'QUEUED');
-      assert.equal(queued.updated_at, '2026-12-12T13:20:00.000Z');
-    } finally {
-      sqlite.close();
-    }
+    assert.equal(recent.state, 'UPLOADING');
+    assert.equal(recent.updated_at, '2026-12-12T13:29:00.000Z');
+    assert.equal(queued.state, 'QUEUED');
+    assert.equal(queued.updated_at, '2026-12-12T13:20:00.000Z');
   } finally {
     try { db.close(); } catch {}
     rmSync(directory, { recursive: true, force: true });
