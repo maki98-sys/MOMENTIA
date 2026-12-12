@@ -169,8 +169,8 @@ export class SpacesService {
       }
     }
     if(body.timezone===null) throw new BadRequestException('timezone cannot be null.');
-    if(body.startsAt!==undefined && body.endsAt!==undefined && body.startsAt!==null && body.endsAt!==null && Date.parse(String(body.endsAt))<Date.parse(String(body.startsAt))) {
-      throw new BadRequestException('endsAt cannot be earlier than startsAt.');
+    if(body.startsAt!==undefined && body.endsAt!==undefined && body.startsAt!==null && body.endsAt!==null && Date.parse(String(body.endsAt))<=Date.parse(String(body.startsAt))) {
+      throw new BadRequestException('endsAt must be later than startsAt.');
     }
     if(body.moderationMode!==undefined && !['host','approval','community'].includes(String(body.moderationMode))) {
       throw new BadRequestException('moderationMode is invalid.');
@@ -192,8 +192,8 @@ export class SpacesService {
       const current=access.rows[0] as Record<string,unknown>;
       const start=body.startsAt===undefined?current.starts_at:body.startsAt;
       const end=body.endsAt===undefined?current.ends_at:body.endsAt;
-      if(start!==null && end!==null && Date.parse(String(end))<Date.parse(String(start))) {
-        throw new BadRequestException('endsAt cannot be earlier than startsAt.');
+      if(start!==null && end!==null && Date.parse(String(end))<=Date.parse(String(start))) {
+        throw new BadRequestException('endsAt must be later than startsAt.');
       }
       const updated=await client.query(
         `UPDATE event_details SET starts_at=$2,ends_at=$3,timezone=$4,
@@ -433,8 +433,8 @@ export class SpacesService {
           throw new BadRequestException(`${key} must be a valid ISO date-time.`);
         }
       }
-      if (startsAt && endsAt && Date.parse(endsAt) < Date.parse(startsAt)) {
-        throw new BadRequestException('endsAt cannot be earlier than startsAt.');
+      if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) {
+        throw new BadRequestException('endsAt must be later than startsAt.');
       }
     }
     return {

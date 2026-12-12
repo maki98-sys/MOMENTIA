@@ -165,6 +165,48 @@ describe('SyncService', () => {
     expect(clientQuery.mock.calls[6][0]).toContain(payload.type==='EVENT'?'INSERT INTO event_details':'INSERT INTO circle_details');
   });
 
+  it('rejects an offline event whose end time is equal to its start time', async () => {
+    const payload = {
+      type: 'EVENT',
+      name: 'Offline event',
+      visibility: 'private',
+      startsAt: '2026-12-20T18:00:00.000Z',
+      endsAt: '2026-12-20T18:00:00.000Z',
+    };
+    const fingerprint = require('node:crypto').createHash('sha256')
+      .update(JSON.stringify({
+        payload: {
+          endsAt: payload.endsAt,
+          name: payload.name,
+          startsAt: payload.startsAt,
+          type: payload.type,
+          visibility: payload.visibility,
+        },
+        type: 'space.create',
+      })).digest('hex');
+
+    clientQuery
+      .mockResolvedValueOnce({ rows: [] }) // authorization lock
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'receipt-1' }] }); // initial receipt
+    query
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] }) // persist rejected receipt
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{
+        operation_type: 'space.create',
+        state: 'rejected',
+        error_code: 'INVALID_EVENT_RANGE',
+        request_hash: fingerprint,
+      }] }); // read rejected receipt
+
+    await expect(service.push('user-1', { operations: [{
+      operationId, type: 'space.create', payload,
+    }] })).resolves.toMatchObject({
+      accepted: 0,
+      rejected: 1,
+      results: [{ operationId, state: 'rejected', errorCode: 'INVALID_EVENT_RANGE' }],
+    });
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+  });
+
   it('dispatches every supported operation and persists invalid domain payloads as rejected receipts', async () => {
     const types = [
       'post.create', 'space.create', 'timeline.add', 'comment.create', 'comment.update', 'comment.remove',

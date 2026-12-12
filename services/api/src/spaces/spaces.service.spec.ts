@@ -41,6 +41,10 @@ describe('SpacesService', () => {
       endsAt: '2026-12-01T10:00:00Z',
     })).toThrow(BadRequestException);
     expect(() => service.validateCreateInput({
+      type: 'EVENT', name: 'Event', startsAt: '2026-12-02T10:00:00Z',
+      endsAt: '2026-12-02T10:00:00Z',
+    })).toThrow(BadRequestException);
+    expect(() => service.validateCreateInput({
       type: 'CIRCLE', name: 'Friends', isAdmin: true,
     })).toThrow(BadRequestException);
   });
@@ -49,6 +53,7 @@ describe('SpacesService', () => {
     await expect(service.updateEvent('user-1','event-1',{})).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.updateEvent('user-1','event-1',{downloadPolicy:'anyone'})).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.updateEvent('user-1','event-1',{startsAt:'2026-12-03T10:00:00Z',endsAt:'2026-12-02T10:00:00Z'})).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateEvent('user-1','event-1',{startsAt:'2026-12-02T10:00:00Z',endsAt:'2026-12-02T10:00:00Z'})).rejects.toBeInstanceOf(BadRequestException);
     expect(transaction).not.toHaveBeenCalled();
   });
 
