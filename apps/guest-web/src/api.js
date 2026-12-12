@@ -164,6 +164,14 @@ export function isConfigured() {
 
 const UPLOAD_PART_BYTES = 8 * 1024 * 1024;
 
+export function validateRecoveredUploadMetadata(upload, expected) {
+  if (!upload || Number(upload.size_bytes) !== expected.sizeBytes ||
+      String(upload.checksum_sha256 ?? "").toLowerCase() !== expected.checksumSha256.toLowerCase()) {
+    throw new Error("La carga recuperada no coincide con la fotografía seleccionada.");
+  }
+  return upload;
+}
+
 export function validateReceivedUploadParts(parts, partCount) {
   if (!Number.isSafeInteger(partCount) || partCount < 1 || !Array.isArray(parts)) {
     throw new Error("El servidor devolvió una lista de fragmentos inválida.");
@@ -195,6 +203,7 @@ async function waitForUploadReady(uploadId, initialStatus = null) {
     }
     if (current.asset_status === "ready" &&
         ["completed", "processing", "uploaded"].includes(current.state)) {
+      if (!current.media_asset_id) throw new Error("El servidor no devolvió el archivo multimedia procesado.");
       return current.media_asset_id;
     }
     if (["failed", "cancelled"].includes(current.state) ||
@@ -274,6 +283,10 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   let receivedParts = new Map();
   if (matching?.id) {
     upload = await authorizedJson("/media/uploads/" + encodeURIComponent(matching.id));
+    validateRecoveredUploadMetadata(upload, {
+      sizeBytes: file.size,
+      checksumSha256
+    });
     if (["uploaded", "processing", "completed"].includes(upload.state)) {
       onProgress("La fotografía ya fue recibida; verificando su procesamiento…");
       return waitForUploadReady(upload.id, upload);
