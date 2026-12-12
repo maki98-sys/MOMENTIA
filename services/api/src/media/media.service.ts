@@ -564,11 +564,12 @@ export class MediaService {
   }
 
 
-  private async findViewableAsset(userId:string,assetId:string,options?:{variantType?:string;includeVariants?:boolean}): Promise<Record<string, any>> {
-    return this.db.transaction(async client => {
-      // Serialize the authorization snapshot with membership/block changes so a
-      // concurrent revocation cannot race this access decision.
-      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+  private async findViewableAssetWithClient(
+    client: { query: (sql: string, values?: unknown[]) => Promise<any> },
+    userId: string,
+    assetId: string,
+    options?: { variantType?: string; includeVariants?: boolean },
+  ): Promise<Record<string, any>> {
       const result=await client.query(
       `SELECT a.id,a.status,a.owner_id,a.storage_key_original,a.storage_provider,a.mime_type_detected,
               a.original_filename,a.size_bytes,a.width,a.height,a.created_at,
@@ -651,6 +652,13 @@ export class MediaService {
         return {...asset,variants:variants.rows};
       }
       return asset;
+  }
+
+  private async findViewableAsset(userId:string,assetId:string,options?:{variantType?:string;includeVariants?:boolean}): Promise<Record<string, any>> {
+    return this.db.transaction(async client => {
+      // Transaction-scoped lock protects metadata-only authorization reads.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      return this.findViewableAssetWithClient(client,userId,assetId,options);
     });
   }
 
@@ -675,9 +683,35 @@ export class MediaService {
   }
 
   async openAssetContent(userId:string,assetId:string,variantType?:string) {
-    const asset=await this.getAssetContent(userId,assetId,variantType);
-    const stored=await this.storage.openReadStream(asset.storageKey,asset.sizeBytes,asset.storageProvider);
-    return {stream:stored.stream,mimeType:asset.mimeType,filename:asset.filename,sizeBytes:stored.sizeBytes};
+    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) throw new BadRequestException('Invalid media asset id.');
+    if(variantType!==undefined&&!['original','thumbnail','preview','display','video_poster'].includes(variantType)) throw new BadRequestException('Unsupported media variant.');
+    const lease=await this.db.acquireAuthorizationReadLock();
+    try {
+      // Keep the session-level lock and its dedicated pool connection until the
+      // HTTP stream ends, closes, or errors; revocations wait for active reads.
+      const asset=await this.findViewableAssetWithClient(lease.client,userId,assetId,{variantType});
+      let storageKey=String(asset.storage_key_original);
+      let mimeType=String(asset.mime_type_detected);
+      let filename=String(asset.original_filename??'media');
+      let sizeBytes=Number(asset.size_bytes);
+      let storageProvider=String(asset.storage_provider);
+      if(variantType&&variantType!=='original') {
+        const variant=(asset as any).requested_variant;
+        storageKey=String(variant.storage_key);
+        mimeType=String(variant.mime_type);
+        sizeBytes=Number(variant.size_bytes);
+        storageProvider=String(variant.storage_provider);
+        filename=variantType+'.'+(mimeType==='image/webp'?'webp':'jpg');
+      }
+      const stored=await this.storage.openReadStream(storageKey,sizeBytes,storageProvider);
+      return {
+        stream:stored.stream,mimeType,filename,sizeBytes:stored.sizeBytes,
+        releaseAuthorizationLock:lease.release,
+      };
+    } catch(error) {
+      await lease.release().catch(()=>undefined);
+      throw error;
+    }
   }
 
   async getAsset(userId:string,assetId:string) {

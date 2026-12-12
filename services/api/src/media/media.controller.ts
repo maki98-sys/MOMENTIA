@@ -106,6 +106,12 @@ export class MediaController {
  @Get('assets/:assetId/content')
  async getAssetContent(@Req() req:Request&AuthenticatedRequest,@Param('assetId') id:string,@Res({passthrough:true}) response:Response) {
   const file=await this.media.openAssetContent(req.userId!,id,'original');
+  let lockReleased=false;
+  const releaseLock=()=>{ if(lockReleased) return; lockReleased=true; void file.releaseAuthorizationLock?.().catch(()=>undefined); };
+  file.stream.once('end',releaseLock);
+  file.stream.once('close',releaseLock);
+  file.stream.once('error',releaseLock);
+  response.once('close',releaseLock);
   response.setHeader('Cache-Control','private, no-store, max-age=0');
   response.setHeader('Pragma','no-cache');
   response.setHeader('Expires','0');
@@ -121,6 +127,12 @@ export class MediaController {
  @Get('assets/:assetId/variants/:variantType/content')
  async getAssetVariant(@Req() req:Request&AuthenticatedRequest,@Param('assetId') id:string,@Param('variantType') variantType:string,@Res({passthrough:true}) response:Response) {
   const file=await this.media.openAssetContent(req.userId!,id,variantType);
+  let lockReleased=false;
+  const releaseLock=()=>{ if(lockReleased) return; lockReleased=true; void file.releaseAuthorizationLock?.().catch(()=>undefined); };
+  file.stream.once('end',releaseLock);
+  file.stream.once('close',releaseLock);
+  file.stream.once('error',releaseLock);
+  response.once('close',releaseLock);
   response.setHeader('Cache-Control','private, no-store, max-age=0');
   response.setHeader('Pragma','no-cache');
   response.setHeader('Expires','0');

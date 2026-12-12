@@ -3,6 +3,36 @@ import { DatabaseService } from './database.service';
 const createMetrics = () => ({ recordDatabaseOperation: jest.fn() });
 
 describe('DatabaseService',()=>{
+  it('holds a session-level shared authorization lock until the returned lease is released',async()=>{
+    const query=jest.fn().mockResolvedValue({rows:[],rowCount:1});
+    const release=jest.fn();
+    const client={query,release};
+    const pool={connect:jest.fn().mockResolvedValue(client),query:jest.fn(),end:jest.fn()};
+    const db=new DatabaseService(pool as any,createMetrics() as any);
+    const lease=await db.acquireAuthorizationReadLock();
+    expect(query).toHaveBeenCalledWith("SELECT pg_advisory_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+    expect(release).not.toHaveBeenCalled();
+    await lease.release();
+    expect(query).toHaveBeenLastCalledWith("SELECT pg_advisory_unlock_shared(hashtextextended('momentia.sync.authorization', 0))");
+    expect(release).toHaveBeenCalledTimes(1);
+    await lease.release();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a connection when releasing a session-level authorization lock fails',async()=>{
+    const failure=new Error('unlock failed');
+    const query=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockRejectedValueOnce(failure);
+    const release=jest.fn();
+    const client={query,release};
+    const pool={connect:jest.fn().mockResolvedValue(client),query:jest.fn(),end:jest.fn()};
+    const db=new DatabaseService(pool as any,createMetrics() as any);
+    const lease=await db.acquireAuthorizationReadLock();
+    await expect(lease.release()).rejects.toBe(failure);
+    expect(release).toHaveBeenCalledWith(failure);
+  });
+
   it('commits a successful transaction and returns its result',async()=>{
     const query=jest.fn().mockResolvedValue({rows:[],rowCount:0});
     const release=jest.fn();

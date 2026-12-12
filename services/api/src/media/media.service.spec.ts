@@ -3,6 +3,7 @@ import { createHash } from 'crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { Readable } from 'stream';
 import { MediaService } from './media.service';
 import { DatabaseService } from '../database/database.service';
 import { LocalMediaStorage } from './media-storage.service';
@@ -23,9 +24,32 @@ describe('MediaService',()=>{
   expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
  });
 
- const query=jest.fn(),transaction=jest.fn();
- const service=new MediaService({query,transaction} as unknown as DatabaseService, new LocalMediaStorage());
- beforeEach(()=>{query.mockReset();transaction.mockReset();});
+ const query=jest.fn(),transaction=jest.fn(),acquireAuthorizationReadLock=jest.fn();
+ const service=new MediaService({query,transaction,acquireAuthorizationReadLock} as unknown as DatabaseService, new LocalMediaStorage());
+ it('retains the authorization lock lease until the protected asset stream is released',async()=>{
+  const assetId='123e4567-e89b-42d3-a456-426614174000';
+  const clientQuery=jest.fn().mockResolvedValueOnce({rowCount:1,rows:[{
+   id:assetId,status:'ready',owner_id:'owner',storage_key_original:'private/asset.jpg',
+   storage_provider:'local',mime_type_detected:'image/jpeg',original_filename:'asset.jpg',size_bytes:12,
+  }]});
+  const release=jest.fn().mockResolvedValue(undefined);
+  const stream=Readable.from([Buffer.from('private-file')]);
+  const openReadStream=jest.fn().mockResolvedValue({stream,sizeBytes:12});
+  acquireAuthorizationReadLock.mockResolvedValue({client:{query:clientQuery},release});
+  const streamingService=new MediaService(
+   {acquireAuthorizationReadLock} as unknown as DatabaseService,
+   {openReadStream} as any,
+  );
+  const opened=await streamingService.openAssetContent('viewer',assetId,'original');
+  expect(clientQuery).toHaveBeenCalledTimes(1);
+  expect(clientQuery.mock.calls[0][0]).toContain("sm.state='active'");
+  expect(openReadStream).toHaveBeenCalledWith('private/asset.jpg',12,'local');
+  expect(release).not.toHaveBeenCalled();
+  await opened.releaseAuthorizationLock();
+  expect(release).toHaveBeenCalledTimes(1);
+ });
+
+ beforeEach(()=>{query.mockReset();transaction.mockReset();acquireAuthorizationReadLock.mockReset();});
  it('requires idempotency key',async()=>{
   await expect(service.createUpload('u',{fileName:'photo.jpg',sizeBytes:100,checksumSha256:'a'.repeat(64)},'')).rejects.toBeInstanceOf(BadRequestException);
  });
@@ -649,15 +673,21 @@ describe('MediaService asset read contracts',()=>{
 
  it('opens the authorized original stream using its exact storage provider and size',async()=>{
   const stream={marker:'readable-stream'};
-  const query=jest.fn();
-  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
-  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row([asset]));
+  const releaseAuthorizationLock=jest.fn().mockResolvedValue(undefined);
+  const acquireAuthorizationReadLock=jest.fn().mockResolvedValue({
+   client:{query:clientQuery},release:releaseAuthorizationLock,
+  });
   const openReadStream=jest.fn().mockResolvedValueOnce({stream,sizeBytes:4096});
-  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream} as any);
+  const media=new MediaService({acquireAuthorizationReadLock} as unknown as DatabaseService,{openReadStream} as any);
   await expect(media.openAssetContent('viewer',assetId)).resolves.toEqual({
    stream,mimeType:'image/jpeg',filename:'memory.jpg',sizeBytes:4096,
+   releaseAuthorizationLock,
   });
+  expect(clientQuery).toHaveBeenCalledTimes(1);
+  expect(clientQuery.mock.calls[0][0]).toContain("a.status='ready'");
   expect(openReadStream).toHaveBeenCalledWith('original/asset.jpg',4096,'s3');
+  expect(releaseAuthorizationLock).not.toHaveBeenCalled();
  });
 
  it('returns public asset metadata and variants without internal storage identifiers',async()=>{
