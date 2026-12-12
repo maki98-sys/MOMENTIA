@@ -3,7 +3,7 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de referencia:** `main`  
-**Última actualización de estado:** 2026-12-12. Estado documental actualizado hasta PR #325; HEAD verificado al corte: `905b8d005eb17b6ee7e5333ce98adeb6f874380d`. PR #311–#325 integradas. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
+**Última actualización de estado:** 2026-12-12. Auditoría y addendum actualizados hasta PR #332; HEAD funcional verificado: `ed48b7f49014ebbbf38849cf4c17abdc6d41ce96` (posteriormente se añadió una actualización documental). PR #311–#332 integradas. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente. Los controles CI pre-merge de PR #331 y #332 pasaron; CI post-merge de #332 estaba en ejecución al último corte.
 
 
 > **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main` hasta PR #324; PR #325 consolidó el estado y no añadió funcionalidad. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
