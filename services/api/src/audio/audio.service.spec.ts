@@ -36,6 +36,18 @@ describe('AudioService', () => {
     expect(clientQuery).toHaveBeenCalledTimes(4);
   });
 
+  it('checks active audio participation under the shared authorization lock', async () => {
+    const sessionId='11111111-1111-4111-8111-111111111111';
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.isActiveParticipant('user-1',sessionId)).resolves.toBe(true);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][0]).toContain('space_memberships');
+  });
+
   it('rejects malformed space identifiers before database access', async () => {
     await expect(service.createSession('user-1', 'bad-id', 'external')).rejects.toBeInstanceOf(BadRequestException);
     expect(query).not.toHaveBeenCalled();
