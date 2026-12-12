@@ -151,3 +151,69 @@ test("resumes a matching interrupted upload without retransmitting saved parts",
     Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
   }
 });
+
+
+test("does not create a duplicate when a matching upload is already processing", async () => {
+  const previous = { window: globalThis.window, fetch: globalThis.fetch, crypto: globalThis.crypto, File: globalThis.File };
+  globalThis.window = { MOMENTIA_CONFIG: { apiUrl: "https://api.momentia.test/api/v1", firebaseApiKey: "test-web-key" } };
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  globalThis.File = File;
+
+  const uploadId = "123e4567-e89b-42d3-a456-426614174000";
+  const mediaAssetId = "123e4567-e89b-42d3-a456-426614174001";
+  const bytes = Buffer.from("already-uploaded-photo");
+  const file = new File([bytes], "processing.jpg", { type: "image/jpeg" });
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const calls = [];
+  let statusReads = 0;
+  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method ?? "GET";
+    calls.push({ url, method });
+    if (url.includes("accounts:signInWithPassword")) return json({ idToken: "firebase-id-token" });
+    if (url.includes("accounts:lookup")) return json({ users: [{ emailVerified: true }] });
+    if (url.endsWith("/auth/sessions") && method === "POST") return json({ accessToken: "momentia-access", refreshToken: "momentia-refresh" });
+    if (url.endsWith("/auth/sessions/current") && method === "DELETE") return new Response(null, { status: 204 });
+    if (url.endsWith("/media/uploads?limit=100")) return json([{
+      id: uploadId, state: "processing", original_filename: file.name, size_bytes: file.size,
+      checksum_sha256: checksum, media_asset_id: mediaAssetId
+    }]);
+    if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
+      statusReads += 1;
+      if (statusReads === 1) return json({ id: uploadId, state: "processing", asset_status: "quarantined", media_asset_id: mediaAssetId });
+      return json({ id: uploadId, state: "completed", asset_status: "ready", media_asset_id: mediaAssetId });
+    }
+    if (url.endsWith("/media/uploads") && method === "POST") throw new Error("Must not create a duplicate upload.");
+    if (url.endsWith("/complete") || url.includes("/parts/")) throw new Error("Must not upload or complete an already received file.");
+    throw new Error("Unexpected request: " + method + " " + url);
+  };
+
+  try {
+    await signIn("guest@example.test", "correct-horse-battery");
+    const result = await uploadGuestPhoto(file);
+    assert.equal(result, mediaAssetId);
+    assert.equal(calls.some(call => call.url.endsWith("/media/uploads") && call.method === "POST"), false);
+    assert.equal(calls.some(call => call.url.endsWith("/complete")), false);
+    assert.equal(calls.some(call => call.url.includes("/parts/")), false);
+    assert.equal(statusReads, 2);
+  } finally {
+    await closeSession().catch(() => undefined);
+    globalThis.window = previous.window;
+    globalThis.fetch = previous.fetch;
+    globalThis.File = previous.File;
+    Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
+  }
+});
+
+test("rejects malformed guest upload part manifests", async () => {
+  const { validateReceivedUploadParts } = await import("../src/api.js");
+  const valid = { partNumber: 0, sizeBytes: 5, checksumSha256: "a".repeat(64) };
+  assert.equal(validateReceivedUploadParts([valid], 2).get(0).sizeBytes, 5);
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, partNumber: 2 }], 2));
+  assert.throws(() => validateReceivedUploadParts([valid, valid], 2));
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, sizeBytes: 0 }], 2));
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, checksumSha256: "invalid" }], 2));
+  assert.throws(() => validateReceivedUploadParts([], 0));
+});
