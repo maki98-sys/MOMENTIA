@@ -78,13 +78,20 @@ export class MediaUploadRejectedError extends Error {
   }
 }
 
+export class MediaUploadFailedError extends Error {
+  constructor() {
+    super('El procesamiento de esta fotografía terminó con error.');
+    this.name = 'MediaUploadFailedError';
+  }
+}
+
 /** Prevent rejected/deleted assets and moderation-rejected quarantined assets from syncing. */
 export function assertUploadAssetNotRejected(assetStatus: string, moderationScanStatus?: string | null): void {
   if (assetStatus === 'rejected' || assetStatus === 'deleted' || moderationScanStatus === 'rejected') {
     throw new MediaUploadRejectedError();
   }
   if (assetStatus === 'failed') {
-    throw new Error('El procesamiento de esta fotografía terminó con error.');
+    throw new MediaUploadFailedError();
   }
 }
 
