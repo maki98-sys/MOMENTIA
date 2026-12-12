@@ -82,6 +82,6 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 - Mobile media drafts eligible for retry are selected again after process restart; a Node 22 SQLite file test closes/reopens the database and checks retained upload identifiers (#338; Mobile Check passed). This is not Expo native SQLite or OS background execution evidence.
 - Mobile validates remote received-part manifests before skipping local chunks (#339; Mobile Check passed).
 - PostgreSQL E2E proves a persisted upload part is returned in the owner-scoped received_parts manifest with part number, byte size and SHA-256 checksum (#340; API Check, coverage, PostgreSQL E2E, production container and media worker/FFmpeg integration passed).
-- Offline sync now listens for session changes after token set/refresh/clear and does not schedule retry polling while signed out (#341; Mobile Check passed before merge; post-merge Mobile Check was still running at documentation time).
+- Offline sync now listens for session changes after token set/refresh/clear and does not schedule retry polling while signed out (#341; Mobile Check passed before merge and post-merge run 49003228473 completed with success).
 
 These changes strengthen upload recovery and auth-triggered sync, but do not satisfy MVP-08 by themselves. Native Expo SQLite behavior, Android/iOS lifecycle tests, conflict/revocation acceptance, and two-device LAN transfer remain open. Background execution is not promised when the OS suspends the app.
