@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de trabajo:** `docs/arquitectura-y-alcance-v1`  
-**Auditoría actualizada:** 2026-12-05. Main incluye avances móviles y PWA posteriores al corte anterior; el avance global ponderado recalculado es 35.18% (estimación conservadora, ver auditoría fechada).
+**Última actualización de estado:** 2026-12-12. Addendum de PR #295–#305, incluida la reanudación LAN #304 y corrección PWA #305. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
 
 
-> **Aviso de vigencia — 2026-12-05:** los porcentajes y tablas de fases que aparecen más abajo son registros históricos y NO representan una medición actual validada. La auditoría integral nueva del HEAD `3505f34caf77c409f22541f88c71e5120271bc94` los sustituye como fuente de estado: [full-project-audit-2026-12-05.md](docs/audits/full-project-audit-2026-12-05.md). No reportar el 35.18% como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, pruebas y aceptación.
+> **Aviso de vigencia — 2026-12-12:** las tablas y porcentajes anteriores son históricos y NO representan una medición actual validada. La auditoría base del 2026-12-05 conserva su corte estático y sus addenda registran los cambios posteriores en `main`, incluido el merge #304 (`28e6c4d`). No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, pruebas, aceptación y validación física/staging.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -746,3 +746,17 @@ Estado del trabajo:
 - No se han configurado credenciales reales, proveedores productivos, Redis, cuentas de tienda ni publicación.
 - HEAD de referencia posterior a las PRs: `228743c79da8367edcde7fdc917426219c711358`.
 
+
+
+## 22. Actualización de entregas — 2026-12-12
+
+La auditoría base y el registro detallado de cambios se encuentran en [full-project-audit-2026-12-05.md](docs/audits/full-project-audit-2026-12-05.md), sección 22.
+
+- PR #295–#302: contratos, persistencia de fragmentos, aislamiento por scope, ensamblaje/hash y ACK durable de transferencias LAN.
+- PR #303: puerta de aceptación y alcance de beta MVP documentados; no equivale a MVP aceptado.
+- PR #305: shell cache PWA ampliada para incluir los módulos importados; Guest Web Check pasó post-merge.
+- PR #304: reanudación LAN integrada en main con commit `28e6c4d8693aa130a3e80a5c5c491baada8ce728`. Los dos workflows de PR pasaron. El workflow móvil post-merge `48968923089` estaba queued al momento de actualizar este archivo.
+- Límite de validación: tests de LAN usan MemoryDatabase; SQLite real, dos dispositivos Android/iOS, red LAN real y UX completa continúan pendientes.
+- No publicar porcentaje global hasta cerrar la matriz trazable por requisito. Los porcentajes antiguos de esta hoja son históricos.
+
+**Siguiente bloque:** validar CI post-merge; luego SQLite real y recorrido integrado móvil de evento/captura/subida/ready/álbum/segundo miembro, sin reimplementar multipart ni worker.
