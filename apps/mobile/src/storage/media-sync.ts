@@ -15,6 +15,7 @@ import {
   matchesReceivedUploadPart,
   validateReceivedUploadParts,
   assertUploadAssetNotRejected,
+  getMediaUploadSyncDecision,
   MediaUploadRejectedError,
   MOBILE_UPLOAD_PART_BYTES,
   type ReceivedUploadPart,
@@ -199,7 +200,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     if (['uploaded', 'processing', 'completed'].includes(remote.state)) {
       const assetId = remote.media_asset_id || created.media_asset_id;
       if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo recibido.');
-      if (remote.asset_status !== 'ready') {
+      if (getMediaUploadSyncDecision(remote.asset_status, remote.moderation_scan_status) !== 'READY') {
         await setDraftState(draft.draft_id, 'UPLOADING', { uploadId, assetId, retryAt: new Date(Date.now() + 30_000).toISOString() });
         return { draftId: draft.draft_id, state: 'SKIPPED', message: 'La fotografía llegó al servidor; sigue en revisión o procesamiento y se comprobará de nuevo automáticamente.' };
       }
@@ -232,7 +233,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     assertUploadAssetNotRejected(completed.asset_status, completed.moderation_scan_status);
     const assetId = completed.media_asset_id || remote.media_asset_id || created.media_asset_id;
     if (!assetId) throw new Error('El servidor no devolvió el identificador del archivo completado.');
-    if (completed.asset_status !== 'ready') {
+    if (getMediaUploadSyncDecision(completed.asset_status, completed.moderation_scan_status) !== 'READY') {
       await setDraftState(draft.draft_id, 'UPLOADING', { uploadId, assetId, retryAt: new Date(Date.now() + 30_000).toISOString() });
       return { draftId: draft.draft_id, state: 'SKIPPED', message: 'La fotografía fue recibida y está pendiente de revisión o procesamiento; se volverá a comprobar automáticamente.' };
     }
