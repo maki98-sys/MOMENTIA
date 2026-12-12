@@ -66,7 +66,7 @@ function retryAt(attemptCount: number): string {
 async function setDraftState(
   draftId: string,
   state: string,
-  values: { uploadId?: string; assetId?: string; error?: string; retryAt?: string } = {},
+  values: { uploadId?: string; assetId?: string; error?: string; retryAt?: string; terminal?: boolean } = {},
 ) {
   const db = await getLocalDatabase();
   await db.runAsync(
@@ -74,10 +74,11 @@ async function setDraftState(
      SET sync_state=?, upload_id=COALESCE(?,upload_id),
          remote_media_asset_id=COALESCE(?,remote_media_asset_id), last_error=?,
          attempt_count=CASE WHEN ?='FAILED' THEN attempt_count+1 ELSE attempt_count END,
-         next_retry_at=CASE WHEN ? IN ('FAILED','UPLOADING') THEN ? ELSE NULL END
+         next_retry_at=CASE WHEN ? IN ('FAILED','UPLOADING') THEN ? ELSE NULL END,
+         is_terminal=?
      WHERE draft_id=?`,
     [state, values.uploadId ?? null, values.assetId ?? null, values.error ?? null,
-      state, state, values.retryAt ?? null, draftId],
+      state, state, values.retryAt ?? null, values.terminal === true ? 1 : 0, draftId],
   );
 }
 
@@ -245,7 +246,7 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
     const terminalRejection = error instanceof MediaUploadRejectedError || error instanceof MediaUploadFailedError;
     await setDraftState(draft.draft_id, 'FAILED', {
       error: message,
-      ...(!terminalRejection ? { retryAt: retryAt(draft.attempt_count ?? 0) } : {}),
+      ...(!terminalRejection ? { retryAt: retryAt(draft.attempt_count ?? 0) } : { terminal: true }),
     });
     return { draftId: draft.draft_id, state: 'FAILED', message };
   }
