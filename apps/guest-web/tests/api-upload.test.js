@@ -60,7 +60,7 @@ test("uploads a photo in 8 MB parts, retries a transient failure, and completes 
       return json({ state: "uploaded" });
     }
     if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
-      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum });
+      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId });
     }
     throw new Error("Unexpected request: " + method + " " + url);
   };
