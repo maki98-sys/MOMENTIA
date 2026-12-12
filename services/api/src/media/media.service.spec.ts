@@ -437,8 +437,8 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
   await expect(media.getUpload('owner',uploadId)).resolves.toEqual(upload);
   expect(query.mock.calls[0][0]).toContain('a.checksum_sha256');
   expect(query.mock.calls[0][0]).toContain('a.moderation_scan_status');
-  expect(query.mock.calls[1][0]).toContain('a.moderation_scan_status');
   await expect(media.listMine('owner',1000)).resolves.toEqual([upload]);
+  expect(query.mock.calls[1][0]).toContain('a.moderation_scan_status');
   expect(query.mock.calls[1][1]).toEqual(['owner',100]);
  });
 
