@@ -22,6 +22,7 @@
     "test:media-upload": "tsx --test src/storage/media-upload-parts.test.ts",
     "test:media-selection": "tsx --test src/storage/media-selection.test.ts",
     "test:offline-queue-recovery": "tsx --test src/storage/offline-queue-recovery.test.ts",
+    "test:offline-queue-recovery-sqlite": "node --import tsx --test src/storage/offline-queue-recovery.sqlite.test.mjs",
     "test:lan-receipt": "tsx --test src/storage/lan-transfer-receipt.test.ts",
     "test:lan-durable-transfer": "tsx --test src/storage/lan-durable-transfer.test.ts",
     "test:event-dates": "tsx --test src/storage/event-dates.test.ts",
