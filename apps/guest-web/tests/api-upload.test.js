@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import { File } from "node:buffer";
-import { closeSession, signIn, uploadGuestPhoto } from "../src/api.js";
+import { assertUploadNotRejected, closeSession, signIn, uploadGuestPhoto } from "../src/api.js";
 
 test("uploads a photo in 8 MB parts, retries a transient failure, and completes it", async () => {
   const previous = {
@@ -279,4 +279,10 @@ test("stops recovery when the upload detail no longer matches the selected file"
     globalThis.File = previous.File;
     Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
   }
+});
+
+
+test("treats moderation rejection as terminal even while the asset remains quarantined", () => {
+  assert.throws(() => assertUploadNotRejected({ state: "processing", asset_status: "quarantined", moderation_scan_status: "rejected" }), /revisión de seguridad/);
+  assert.doesNotThrow(() => assertUploadNotRejected({ state: "processing", asset_status: "quarantined", moderation_scan_status: "pending" }));
 });
