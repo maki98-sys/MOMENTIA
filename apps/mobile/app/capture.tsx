@@ -23,7 +23,7 @@ export default function CaptureScreen() {
     try {
       setBusy(true);
       setSyncMessage('Preparando fotografías…');
-      const results = await syncPendingMedia();
+      const results = await syncPendingMedia({ forceRetry: true });
       const uploaded = results.filter(item => item.state === 'SYNCED').length;
       const failed = results.filter(item => item.state === 'FAILED').length;
       const skipped = results.filter(item => item.state === 'SKIPPED').length;
