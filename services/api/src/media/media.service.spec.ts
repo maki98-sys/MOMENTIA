@@ -20,7 +20,7 @@ describe('MediaService',()=>{
   await expect(service.getAssetContent('viewer','123e4567-e89b-42d3-a456-426614174000'))
    .resolves.toMatchObject({storageKey:'private/asset.jpg',mimeType:'image/jpeg'});
   expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
-  expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
+  expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
  });
 
  const query=jest.fn(),transaction=jest.fn();
@@ -271,16 +271,18 @@ describe('MediaService',()=>{
   expect(transaction).not.toHaveBeenCalled();
  });
  it('does not expose shared media owned by suspended accounts',async()=>{
-  query.mockResolvedValueOnce({rowCount:0,rows:[]});
+  const clientQuery=jest.fn().mockResolvedValueOnce({rowCount:1,rows:[]}).mockResolvedValueOnce({rowCount:0,rows:[]});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
   await expect((service as any).findViewableAsset('viewer-1','asset-1')).rejects.toBeInstanceOf(NotFoundException);
-  expect(query.mock.calls[0][0]).toContain("asset_owner.status='active'");
-  expect(query.mock.calls[0][0]).toContain("media_viewer.status='active'");
-  expect(query.mock.calls[0][0]).toContain("post_author.status='active'");
-  expect(query.mock.calls[0][0]).toContain("album_adder.status='active'");
-  expect(query.mock.calls[0][0]).toContain('b.blocked_id=i.added_by');
-  expect(query.mock.calls[0][0]).toContain("timeline_post.audience='space'");
-  expect(query.mock.calls[0][0]).toContain("timeline_post.status='published'");
-  expect(query.mock.calls[0][0]).toContain("album_space.status IN ('active','archived')");
+  const authorizationSql=clientQuery.mock.calls[1][0];
+  expect(authorizationSql).toContain("asset_owner.status='active'");
+  expect(authorizationSql).toContain("media_viewer.status='active'");
+  expect(authorizationSql).toContain("post_author.status='active'");
+  expect(authorizationSql).toContain("album_adder.status='active'");
+  expect(authorizationSql).toContain('b.blocked_id=i.added_by');
+  expect(authorizationSql).toContain("timeline_post.audience='space'");
+  expect(authorizationSql).toContain("timeline_post.status='published'");
+  expect(authorizationSql).toContain("album_space.status IN ('active','archived')");
  });
 
 });
@@ -607,22 +609,24 @@ describe('MediaService asset read contracts',()=>{
  const row=(rows:any[]=[])=>({rows,rowCount:rows.length});
 
  it('returns original asset metadata for an authorized viewer',async()=>{
-  const query=jest.fn().mockResolvedValueOnce(row([asset]));
+  const query=jest.fn();
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
   const storage={openReadStream:jest.fn()};
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,storage as any);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,storage as any);
   await expect(media.getAssetContent('viewer',assetId)).resolves.toEqual({
    storageKey:'original/asset.jpg',mimeType:'image/jpeg',filename:'memory.jpg',
    sizeBytes:4096,storageProvider:'s3',
   });
-  expect(query).toHaveBeenCalledTimes(1);
-  expect(query.mock.calls[0][0]).toContain("a.status='ready'");
+  expect(clientQuery).toHaveBeenCalledTimes(2);
+  expect(clientQuery.mock.calls[1][0]).toContain("a.status='ready'");
  });
 
  it('returns a requested variant with a safe derived filename',async()=>{
-  const query=jest.fn()
-   .mockResolvedValueOnce(row([asset]))
-   .mockResolvedValueOnce(row([{storage_key:'variants/preview.webp',mime_type:'image/webp',size_bytes:512,storage_provider:'s3'}]));
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  const query=jest.fn().mockResolvedValueOnce(row([{storage_key:'variants/preview.webp',mime_type:'image/webp',size_bytes:512,storage_provider:'s3'}]));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   await expect(media.getAssetContent('viewer',assetId,'preview')).resolves.toEqual({
    storageKey:'variants/preview.webp',mimeType:'image/webp',filename:'preview.webp',
    sizeBytes:512,storageProvider:'s3',
@@ -632,20 +636,25 @@ describe('MediaService asset read contracts',()=>{
 
  it('rejects unsupported or missing variants without exposing storage details',async()=>{
   const query=jest.fn();
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   await expect(media.getAssetContent('viewer','invalid-id')).rejects.toBeInstanceOf(BadRequestException);
   await expect(media.getAssetContent('viewer',assetId,'raw')).rejects.toBeInstanceOf(BadRequestException);
   expect(query).not.toHaveBeenCalled();
 
-  query.mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row());
+  clientQuery.mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  query.mockResolvedValueOnce(row());
   await expect(media.getAssetContent('viewer',assetId,'thumbnail')).rejects.toBeInstanceOf(NotFoundException);
  });
 
  it('opens the authorized original stream using its exact storage provider and size',async()=>{
   const stream={marker:'readable-stream'};
-  const query=jest.fn().mockResolvedValueOnce(row([asset]));
+  const query=jest.fn();
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
   const openReadStream=jest.fn().mockResolvedValueOnce({stream,sizeBytes:4096});
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream} as any);
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream} as any);
   await expect(media.openAssetContent('viewer',assetId)).resolves.toEqual({
    stream,mimeType:'image/jpeg',filename:'memory.jpg',sizeBytes:4096,
   });
@@ -654,8 +663,10 @@ describe('MediaService asset read contracts',()=>{
 
  it('returns public asset metadata and variants without internal storage identifiers',async()=>{
   const variants=[{variant_type:'thumbnail',mime_type:'image/webp',size_bytes:256,width:160,height:90}];
-  const query=jest.fn().mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row(variants));
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  const query=jest.fn().mockResolvedValueOnce(row(variants));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   const result=await media.getAsset('viewer',assetId);
   expect(result).toEqual({
    id:assetId,status:'ready',owner_id:'owner',mime_type_detected:'image/jpeg',
@@ -671,10 +682,12 @@ describe('MediaService asset read contracts',()=>{
  });
 
  it('does not return media that the viewer is not authorized to access',async()=>{
-  const query=jest.fn().mockResolvedValueOnce(row());
-  const media=new MediaService({query,transaction:jest.fn()} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
+  const query=jest.fn();
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row());
+  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   await expect(media.getAsset('viewer',assetId)).rejects.toBeInstanceOf(NotFoundException);
-  expect(query).toHaveBeenCalledTimes(1);
+  expect(clientQuery).toHaveBeenCalledTimes(2);
  });
 ;
 
