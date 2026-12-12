@@ -43,7 +43,7 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
         ),
         db.getFirstAsync<{ next_retry_at: string | null }>(
           `SELECT MIN(next_retry_at) AS next_retry_at FROM media_drafts
-           WHERE sync_state='FAILED' AND next_retry_at IS NOT NULL`,
+           WHERE sync_state IN ('FAILED','UPLOADING') AND next_retry_at IS NOT NULL`,
         ),
       ]);
       const dates = [operations?.next_retry_at,media?.next_retry_at]
