@@ -22,7 +22,7 @@ test("service worker precaches every local JavaScript module in the guest app im
       const resolved = resolve(dirname(resolve(root, path)), match[1]);
       const relative = resolved.slice(root.length + 1).split(sep).join("/");
       const url = "/" + relative;
-      assert.ok(cached.has(url), \`missing offline cache entry for \${url}\`);
+      assert.ok(cached.has(url), `missing offline cache entry for ${url}`);
       visit(relative);
     }
   };
