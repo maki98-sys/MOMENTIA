@@ -51,6 +51,17 @@ test('does not treat rejected or deleted media assets as successful uploads', as
   assert.throws(() => assertUploadAssetNotRejected('rejected'), /rejected or deleted/);
   assert.throws(() => assertUploadAssetNotRejected('deleted'), /rechazó esta fotografía/);
   assert.throws(() => assertUploadAssetNotRejected('quarantined', 'rejected'), /rechazó esta fotografía/);
+  assert.throws(() => assertUploadAssetNotRejected('failed'), /terminó con error/);
   assert.doesNotThrow(() => assertUploadAssetNotRejected('quarantined', 'pending'));
   assert.doesNotThrow(() => assertUploadAssetNotRejected('ready', 'clean'));
+});
+
+
+test('marks a mobile upload synced only after moderation and processing reach ready', async () => {
+  const { getMediaUploadSyncDecision } = await import('./media-upload-parts');
+  assert.equal(getMediaUploadSyncDecision('quarantined', 'pending'), 'PROCESSING');
+  assert.equal(getMediaUploadSyncDecision('processing', 'clean'), 'PROCESSING');
+  assert.equal(getMediaUploadSyncDecision('ready', 'clean'), 'READY');
+  assert.throws(() => getMediaUploadSyncDecision('quarantined', 'rejected'), /rechazó esta fotografía/);
+  assert.throws(() => getMediaUploadSyncDecision('failed'), /terminó con error/);
 });
