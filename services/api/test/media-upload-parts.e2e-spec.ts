@@ -1186,11 +1186,13 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     const first = await service.createUpload(userId, input, idempotencyKey);
     const retry = await service.createUpload(userId, input, idempotencyKey);
 
-    expect(retry).toMatchObject({
-      upload_id: first.upload_id,
-      media_asset_id: first.media_asset_id,
-      state: first.state,
-    });
+    const firstUploadId = first.upload_id ?? first.id;
+    const retryUploadId = retry.upload_id ?? retry.id;
+    expect(retryUploadId).toBe(firstUploadId);
+    expect(retry.id).toBe(firstUploadId);
+    expect(retry.upload_id).toBe(firstUploadId);
+    expect(retry.media_asset_id).toBe(first.media_asset_id);
+    expect(retry.state).toBe(first.state);
 
     const rows = await pool.query(
       'SELECT count(*)::int total FROM media_uploads WHERE uploader_id=$1 AND idempotency_key=$2',
