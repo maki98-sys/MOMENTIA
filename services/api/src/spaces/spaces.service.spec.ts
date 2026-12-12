@@ -100,11 +100,17 @@ describe('SpacesService', () => {
     await expect(service.changeLifecycle('owner-1','space-1','destroy')).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('lists only active memberships in active spaces', async () => {
-    query.mockResolvedValueOnce({ rows: [{ id: 'space-1', type: 'CIRCLE' }] });
+  it('lists only active memberships under the shared authorization lock', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 'space-1', type: 'CIRCLE' }], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.listMine('user-1')).resolves.toEqual([{ id: 'space-1', type: 'CIRCLE' }]);
-    expect(query.mock.calls[0][0]).toContain("sm.state = 'active'");
-    expect(query.mock.calls[0][0]).toContain("s.status IN ('active','archived')");
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('momentia.sync.authorization');
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
+    expect(clientQuery.mock.calls[1][0]).toContain("s.status IN ('active','archived')");
   });
 
   it('does not reveal spaces the user cannot access', async () => {
@@ -159,11 +165,15 @@ describe('SpacesService', () => {
     expect(clientQuery.mock.calls[5][0]).toContain('event_details');
   });
 
-  it('discovers only public approval circles and returns the caller pending state', async () => {
-    query.mockResolvedValueOnce({ rows: [{ id: 'circle-public', request_status: 'pending' }], rowCount: 1 });
+  it('discovers public approval circles under the shared authorization lock', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: 'circle-public', request_status: 'pending' }], rowCount: 1 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.discoverPublicCircles('user-1', '  hiking  '))
       .resolves.toEqual([{ id: 'circle-public', request_status: 'pending' }]);
-    const [sql, params] = query.mock.calls[0];
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    const [sql, params] = clientQuery.mock.calls[1];
     expect(sql).toContain("s.visibility='public'");
     expect(sql).toContain("cir.join_policy='approval'");
     expect(sql).toContain("mine.state IN ('active','banned')");
@@ -175,12 +185,14 @@ describe('SpacesService', () => {
   });
 
   it('bounds circle discovery search terms and defaults invalid search input to empty', async () => {
-    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    const clientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 1 }).mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.discoverPublicCircles('user-1', 'x'.repeat(100))).resolves.toEqual([]);
-    expect(query.mock.calls[0][1][1]).toHaveLength(80);
-    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    expect(clientQuery.mock.calls[1][1][1]).toHaveLength(80);
+    const nextClientQuery = jest.fn().mockResolvedValueOnce({ rows: [], rowCount: 1 }).mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: nextClientQuery }));
     await service.discoverPublicCircles('user-1', { unsafe: true });
-    expect(query.mock.calls[1][1][1]).toBe('');
+    expect(nextClientQuery.mock.calls[1][1][1]).toBe('');
   });
 
 });
