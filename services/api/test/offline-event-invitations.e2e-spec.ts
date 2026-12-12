@@ -47,6 +47,13 @@ describe('Offline direct event invitations (PostgreSQL)', () => {
     expect(accepted.results[0]).toMatchObject({state:'succeeded',result:{status:'accepted',spaceId}});
     const membership=await pool.query('SELECT role,state FROM space_memberships WHERE space_id=$1 AND user_id=$2',[spaceId,inviteeId]);
     expect(membership.rows).toEqual([{role:'member',state:'active'}]);
+
+    // Verify that the offline acceptance appears in the same authorized snapshot consumed by mobile.
+    const snapshot=await sync.snapshot(inviteeId,{sections:['spaces'],limit:50});
+    expect(snapshot.data.spaces).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:spaceId,type:'EVENT',role:'member',state:'active'}),
+    ]));
+
     const audit=await pool.query('SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2 ORDER BY occurred_at',[spaceId,invitationId]);
     expect(audit.rows.map((x:any)=>x.action)).toEqual(['event.invitation_created','event.invitation_accepted']);
   });
