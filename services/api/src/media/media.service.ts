@@ -69,7 +69,7 @@ export class MediaService {
     return this.db.transaction(async client=>{
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[userId+':'+idempotencyKey]);
       const prior=await client.query(
-        `SELECT u.id upload_id,u.state,u.created_at,u.request_fingerprint,
+        `SELECT u.id,u.id upload_id,u.state,u.created_at,u.request_fingerprint,
                 a.id media_asset_id,a.status
          FROM media_uploads u JOIN media_assets a ON a.id=u.media_asset_id
          WHERE u.uploader_id=$1 AND u.idempotency_key=$2`,[userId,idempotencyKey]);
@@ -126,7 +126,7 @@ export class MediaService {
         `INSERT INTO media_uploads(media_asset_id,uploader_id,state,idempotency_key,declared_mime_type,request_fingerprint)
          VALUES($1,$2,'created',$3,$4,$5)
          RETURNING id,state,created_at`,[assetId,userId,idempotencyKey,v.mimeType,requestFingerprint]);
-      return {...upload.rows[0],media_asset_id:asset.rows[0].id,asset_status:asset.rows[0].status,size_bytes:asset.rows[0].size_bytes};
+      return {...upload.rows[0],upload_id:upload.rows[0].id,media_asset_id:asset.rows[0].id,asset_status:asset.rows[0].status,size_bytes:asset.rows[0].size_bytes};
     });
   }
 
