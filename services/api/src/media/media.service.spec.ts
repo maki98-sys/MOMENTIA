@@ -673,15 +673,21 @@ describe('MediaService asset read contracts',()=>{
 
  it('opens the authorized original stream using its exact storage provider and size',async()=>{
   const stream={marker:'readable-stream'};
-  const query=jest.fn();
-  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
-  const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row([asset]));
+  const releaseAuthorizationLock=jest.fn().mockResolvedValue(undefined);
+  const acquireAuthorizationReadLock=jest.fn().mockResolvedValue({
+   client:{query:clientQuery},release:releaseAuthorizationLock,
+  });
   const openReadStream=jest.fn().mockResolvedValueOnce({stream,sizeBytes:4096});
-  const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream} as any);
+  const media=new MediaService({acquireAuthorizationReadLock} as unknown as DatabaseService,{openReadStream} as any);
   await expect(media.openAssetContent('viewer',assetId)).resolves.toEqual({
    stream,mimeType:'image/jpeg',filename:'memory.jpg',sizeBytes:4096,
+   releaseAuthorizationLock,
   });
+  expect(clientQuery).toHaveBeenCalledTimes(1);
+  expect(clientQuery.mock.calls[0][0]).toContain("a.status='ready'");
   expect(openReadStream).toHaveBeenCalledWith('original/asset.jpg',4096,'s3');
+  expect(releaseAuthorizationLock).not.toHaveBeenCalled();
  });
 
  it('returns public asset metadata and variants without internal storage identifiers',async()=>{
