@@ -122,7 +122,10 @@ function linkedConnections() {
   let rightReceiveChain = Promise.resolve();
   const make = (side: 'left' | 'right'): LanTcpSecureConnection => ({
     send(type, payload) {
-      if (side === 'right' && type === 'control' && dropRightControl) return;
+      if (side === 'right' && type === 'control' && dropRightControl) {
+        const controlText = new TextDecoder().decode(payload);
+        if (!controlText.includes('MOMENTIA-LAN-RESUME')) return;
+      }
       queueMicrotask(() => {
         const target = side === 'left' ? right : left;
         if (side === 'left') {
