@@ -564,7 +564,7 @@ export class MediaService {
   }
 
 
-  private async findViewableAsset(userId:string,assetId:string,options?:{variantType?:string;includeVariants?:boolean}) {
+  private async findViewableAsset(userId:string,assetId:string,options?:{variantType?:string;includeVariants?:boolean}): Promise<Record<string, any>> {
     return this.db.transaction(async client => {
       // Serialize the authorization snapshot with membership/block changes so a
       // concurrent revocation cannot race this access decision.
