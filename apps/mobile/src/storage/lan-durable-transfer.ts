@@ -252,8 +252,14 @@ export function createLanDurableTransferEndpoint(options: {
         }));
         return await receiptPromise;
       } catch (error) {
-        if (resumeStateWaiter?.transferId === transferId) {
-          clearTimeout(resumeStateWaiter.timer);
+        const activeWaiter = resumeStateWaiter as {
+          transferId: string;
+          resolve(value: LanResumeStateMessage): void;
+          reject(error: Error): void;
+          timer: ReturnType<typeof setTimeout>;
+        } | null;
+        if (activeWaiter?.transferId === transferId) {
+          clearTimeout(activeWaiter.timer);
           resumeStateWaiter = null;
         }
         rejectPending(error instanceof Error ? error : new Error('Falló la reanudación LAN.'));
