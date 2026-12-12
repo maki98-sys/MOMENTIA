@@ -38,5 +38,5 @@ test("runtime deployment configuration is never precached and always bypasses th
   assert.equal(cached.has("/config.js"), false);
   assert.match(worker, /url\.pathname === "\/config\.js"/);
   assert.match(worker, /fetch\(request, \{ cache: "no-store" \}\)/);
-  assert.match(worker, /if \(url\.pathname === "\/config\.js"\) \{[\s\S]*?event\.respondWith\(fetch\(request, \{ cache: "no-store" \}\)\);[\s\S]*?return;/);
+  assert.match(worker, /if \(url\\.pathname === "\\/config\\.js"\) \{[\\s\\S]*?event\\.respondWith\(fetch\(request, \{ cache: "no-store" \}\\s*\)\);[\\s\\S]*?return;/);
 });
