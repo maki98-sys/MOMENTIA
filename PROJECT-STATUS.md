@@ -2,11 +2,11 @@
 
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
-**Rama de trabajo:** `docs/arquitectura-y-alcance-v1`  
-**Última actualización de estado:** 2026-12-12. Addenda de PR #295–#320. Último corte aceptado: PR #311–#320 integradas; workflow Android Debug APK preparado, pendiente de URL de staging y secreto Firebase. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
+**Rama de referencia:** `main`  
+**Última actualización de estado:** 2026-12-12. Estado consolidado hasta PR #324; último HEAD verificado: `b9ecb6242de2e44d0425243519390fdb7696716a`. PR #311–#323 y corrección documental #324 integradas. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son el corte histórico del 2026-12-05, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main`, incluidos #311–#320. No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
+> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main` hasta PR #324. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -836,3 +836,21 @@ Este apartado prevalece sobre los estados históricos de módulos descritos en l
 | #320 | Workflow manual para generar un APK Android debug instalable como artefacto CI; documentación de requisitos y pasos | Workflow incorporado; no ejecutado porque falta API de staging HTTPS y secreto MOMENTIA_FIREBASE_API_KEY | Integrada como automatización; APK todavía no generado |
 
 El APK de debug no es un build de publicación. La ejecución requerirá una API de staging accesible desde el teléfono y la Firebase Web API key configurada como secreto de GitHub Actions. Las pruebas físicas se realizarán cuando el APK esté disponible y no se restan del avance de código automatizable.
+
+
+---
+
+## Estado consolidado — 2026-12-12 (PR #311–#324)
+
+**HEAD de referencia:** `b9ecb6242de2e44d0425243519390fdb7696716a`.
+
+- PR #311–#318: reintentos multimedia, coordinación de sincronización, limpieza de borradores, invitaciones/snapshot autorizado y persistencia SQLite probada con Node; ver addendum técnico de diciembre.
+- PR #319: separa el avance de código de la aceptación física.
+- PR #320–#321: workflow manual para APK Android debug integrado; no se ha generado APK porque faltan URL HTTPS de staging y secreto `MOMENTIA_FIREBASE_API_KEY`.
+- PR #322: prueba E2E PostgreSQL de idempotencia de operaciones offline.
+- PR #323: actualización documental del gate de MVP.
+- PR #324: corrige los SHA de referencia del gate y del addendum, que todavía mostraban commits anteriores.
+- La revisión del código de cola offline y de snapshot autorizado confirma que existen paginación por cursor, dependencias, recuperación de claims obsoletos y revalidación de permisos en snapshots; no se debe confundir esta evidencia automatizada con la aceptación en Expo SQLite nativo o dispositivos físicos.
+- **Porcentaje global:** no publicado. Los porcentajes de las secciones históricas no se reutilizan. Se requiere construir la matriz ponderada por requisito antes de emitir una nueva cifra.
+- **Separación de pendientes:** (1) código y pruebas automatizables; (2) configuración/despliegue externo; (3) aceptación en Android/iOS y beta.
+
