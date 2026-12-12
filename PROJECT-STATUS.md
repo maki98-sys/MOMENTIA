@@ -864,7 +864,7 @@ La matriz porcentual de las secciones históricas no se recalcula con esta actua
 - PR #338: recuperación de borradores multimedia tras reinicio. La consulta compartida vuelve a seleccionar borradores no sincronizados elegibles; la prueba usa archivo SQLite de Node 22 con cierre y reapertura. Mobile Check pasó. No prueba SQLite nativo de Expo ni ejecución en background.
 - PR #339: valida el manifiesto de fragmentos remotos antes de omitir partes locales (índice, duplicados, tamaño y formato SHA-256). Mobile Check pasó.
 - PR #340: E2E PostgreSQL valida que el manifiesto received_parts contiene índice/tamaño/checksum de una parte persistida y que solo el propietario puede consultar el upload. API Check, cobertura, PostgreSQL E2E, build, contenedor y pruebas del worker/FFmpeg pasaron antes del merge.
-- PR #341: el almacenamiento de sesión notifica cambios después de guardar/renovar/limpiar tokens; el orquestador offline reacciona a esos cambios y evita reintentos mientras no haya sesión. Mobile Check pasó antes del merge; la ejecución post-merge debe registrarse cuando termine.
+- PR #341: el almacenamiento de sesión notifica cambios después de guardar/renovar/limpiar tokens; el orquestador offline reacciona a esos cambios y evita reintentos mientras no haya sesión. Mobile Check pasó antes del merge y el post-merge run 49003228473 terminó con success.
 - PR #340 merge commit: 0539199379d3958bc081167bb84db70bb5e1f03e.
 - PR #341 merge commit: aa6da7722345d174ef5820750310e17b9db41798.
 
