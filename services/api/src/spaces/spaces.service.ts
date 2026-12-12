@@ -21,25 +21,32 @@ export class SpacesService {
   constructor(private readonly database: DatabaseService) {}
 
   async listMine(userId: string) {
-    const result = await this.database.query(
-      `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
-              s.created_at, sm.role, sm.joined_at,
-              (SELECT count(*)::int FROM space_memberships active
-               WHERE active.space_id = s.id AND active.state = 'active') AS member_count
-       FROM space_memberships sm
-       JOIN spaces s ON s.id = sm.space_id
-       WHERE sm.user_id = $1 AND sm.state = 'active' AND s.status IN ('active','archived')
-       ORDER BY s.updated_at DESC, s.created_at DESC
-       LIMIT 100`,
-      [userId],
-    );
-    return result.rows;
+    return this.database.transaction(async client => {
+      // Keep membership visibility consistent with concurrent revocation/leave.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
+        `SELECT s.id, s.type, s.name, s.visibility, s.status, s.owner_id,
+                s.created_at, sm.role, sm.joined_at,
+                (SELECT count(*)::int FROM space_memberships active
+                 WHERE active.space_id = s.id AND active.state = 'active') AS member_count
+         FROM space_memberships sm
+         JOIN spaces s ON s.id = sm.space_id
+         WHERE sm.user_id = $1 AND sm.state = 'active' AND s.status IN ('active','archived')
+         ORDER BY s.updated_at DESC, s.created_at DESC
+         LIMIT 100`,
+        [userId],
+      );
+      return result.rows;
+    });
   }
 
 
   async discoverPublicCircles(userId: string, search: unknown) {
     const term = typeof search === 'string' ? search.trim().slice(0, 80) : '';
-    const result = await this.database.query(
+    return this.database.transaction(async client => {
+      // Discovery filters by membership and block state; serialize that snapshot with changes.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
       `SELECT s.id, s.name, cir.description, cir.join_policy,
               (SELECT count(*)::int FROM space_memberships active
                WHERE active.space_id=s.id AND active.state='active') AS member_count,
@@ -71,8 +78,9 @@ export class SpacesService {
        ORDER BY s.updated_at DESC, s.created_at DESC
        LIMIT 40`,
       [userId, term],
-    );
-    return result.rows;
+      );
+      return result.rows;
+    });
   }
 
   async create(userId: string, input: CreateSpaceInput) {
