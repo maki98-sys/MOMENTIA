@@ -127,7 +127,8 @@ export class MediaController {
  @Get('assets/:assetId/variants/:variantType/content')
  async getAssetVariant(@Req() req:Request&AuthenticatedRequest,@Param('assetId') id:string,@Param('variantType') variantType:string,@Res({passthrough:true}) response:Response) {
   const file=await this.media.openAssetContent(req.userId!,id,variantType);
-  const releaseLock=()=>{ void file.releaseAuthorizationLock?.().catch(()=>undefined); };
+  let lockReleased=false;
+  const releaseLock=()=>{ if(lockReleased) return; lockReleased=true; void file.releaseAuthorizationLock?.().catch(()=>undefined); };
   file.stream.once('end',releaseLock);
   file.stream.once('close',releaseLock);
   file.stream.once('error',releaseLock);
