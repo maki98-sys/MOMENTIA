@@ -1,6 +1,6 @@
 # MOMENTIA — MVP release gate
 
-**Baseline:** `main` at `5bc065f66727c744ffafe7cdab840b61740143d1` (2026-12-12).  
+**Baseline:** `main` at `905b8d005eb17b6ee7e5333ce98adeb6f874380d` (2026-12-12; after PR #325).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
 ## MVP product promise
