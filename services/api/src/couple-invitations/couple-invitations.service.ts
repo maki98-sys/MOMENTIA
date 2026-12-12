@@ -59,17 +59,22 @@ export class CoupleInvitationsService {
   }
 
   async list(userId:string) {
-    const result=await this.db.query(
-      `SELECT i.id,i.inviter_user_id,i.invitee_user_id,i.expires_at,i.accepted_at,i.revoked_at,i.created_at,
-              CASE WHEN i.invitee_user_id=$1 THEN 'incoming' ELSE 'outgoing' END AS direction
-       FROM couple_space_invitations i
-       WHERE (i.inviter_user_id=$1 OR i.invitee_user_id=$1)
-       ORDER BY i.created_at DESC LIMIT 100`,[userId]);
-    return result.rows;
+    return this.db.transaction(async client=>{
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result=await client.query(
+        `SELECT i.id,i.inviter_user_id,i.invitee_user_id,i.expires_at,i.accepted_at,i.revoked_at,i.created_at,
+                CASE WHEN i.invitee_user_id=$1 THEN 'incoming' ELSE 'outgoing' END AS direction
+         FROM couple_space_invitations i
+         WHERE (i.inviter_user_id=$1 OR i.invitee_user_id=$1)
+         ORDER BY i.created_at DESC LIMIT 100`,[userId]);
+      return result.rows;
+    });
   }
 
   async revoke(userId:string,invitationId:string) {
     return this.db.transaction(async client=>{
+      // Serialize revocation with accept and other authorization-changing operations.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const result=await client.query(
         `UPDATE couple_space_invitations SET revoked_at=now()
          WHERE id=$2 AND inviter_user_id=$1 AND accepted_at IS NULL

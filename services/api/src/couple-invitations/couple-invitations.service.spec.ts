@@ -19,6 +19,27 @@ describe('CoupleInvitationsService',()=>{
   expect(cq).toHaveBeenCalledTimes(2);
   expect(cq.mock.calls[1][0]).toContain('user_blocks');
  });
+ it('lists couple invitations under the shared authorization lock',async()=>{
+  const cq=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'i1',direction:'incoming'}]});
+  transaction.mockImplementationOnce(async(work:(client:unknown)=>Promise<unknown>)=>work({query:cq}));
+  await expect(service.list('00000000-0000-4000-8000-000000000002')).resolves.toEqual([{id:'i1',direction:'incoming'}]);
+  expect(cq).toHaveBeenCalledTimes(2);
+  expect(cq.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(cq.mock.calls[1][0]).toContain('couple_space_invitations');
+ });
+ it('serializes couple invitation revocation with acceptance',async()=>{
+  const cq=jest.fn()
+   .mockResolvedValueOnce({rowCount:0,rows:[]})
+   .mockResolvedValueOnce({rowCount:1,rows:[{id:'i1',invitee_user_id:'00000000-0000-4000-8000-000000000002',revoked_at:new Date()}]})
+   .mockResolvedValueOnce({rowCount:1,rows:[]});
+  transaction.mockImplementationOnce(async(work:(client:unknown)=>Promise<unknown>)=>work({query:cq}));
+  await expect(service.revoke('00000000-0000-4000-8000-000000000001','i1')).resolves.toMatchObject({id:'i1'});
+  expect(cq.mock.calls[0][0]).toContain('pg_advisory_xact_lock(');
+  expect(cq.mock.calls[1][0]).toContain('UPDATE couple_space_invitations');
+  expect(cq.mock.calls[2][0]).toContain('couple.invitation.revoked');
+ });
  it('creates the private couple space only after the invitee accepts',async()=>{
   const cq=jest.fn()
    .mockResolvedValueOnce({rowCount:0,rows:[]})
