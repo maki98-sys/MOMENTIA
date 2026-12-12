@@ -786,3 +786,13 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 - Commit merge: `b089f705d06064ca773d6cf21ef25a502a1ad060`.
 - La bandeja de invitaciones se recarga al recuperar foco; aceptar invitación notifica al listado de Eventos para refrescar la sección `spaces` desde el snapshot autorizado.
 - CI móvil de PR `48971975048`: `success`. Workflow post-merge `48972044258` terminó `success`.
+
+
+### Reanudación LAN verificada con SQLite real — PR #310 integrada (2026-12-12)
+- PR #310 integrada en `main`: [test(mobile): validate LAN resume against real SQLite](https://github.com/maki98-sys/MOMENTIA/pull/310).
+- Commit squash: `d9554dc334cf97c94bb12dbb2010738a9ffdfb8f`.
+- Se añadió una prueba de integración con SQLite nativo de Node 22 y archivo temporal persistente. La prueba cierra la conexión y abre el mismo archivo para simular terminación/reinicio del proceso; confirma que se conserva el fragmento ya guardado y se retransmite solo el faltante.
+- También se prueban idempotencia, aislamiento por scope, rechazo de contenido conflictivo y bloqueo de `STAGED` hasta completar todos los fragmentos.
+- CI de PR: workflows `48977150376` y `48977160216`, ambos `success`. CI post-merge en `main`: `48977293169`, `success`; typecheck y los 24 pasos móviles finalizaron correctamente.
+- **Límite explícito:** usa el motor SQLite real, pero a través del adaptador de test y Node.js. No sustituye la comprobación con `expo-sqlite` en runtime Android/iOS, ni las pruebas con dos teléfonos, Wi-Fi/LAN real, suspensión/cierre de app o UX de recuperación.
+- No se modifica el porcentaje global por esta entrega aislada. La siguiente prioridad es validar el recorrido integrado de Eventos → invitación/membresía → captura → upload → worker → álbum → segundo miembro, y luego ejecutar pruebas físicas Android/iOS.
