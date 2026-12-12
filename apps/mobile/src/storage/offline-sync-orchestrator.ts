@@ -1,6 +1,7 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import * as Network from 'expo-network';
 import { tokenStore } from '../auth/token-store';
+import { subscribeToSessionChanges } from '../auth/session-events';
 import { getLocalDatabase } from './database';
 import { syncPendingMedia } from './media-sync';
 import { syncPendingOperations } from './offline-queue';
@@ -17,6 +18,7 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let networkSubscription: ReturnType<typeof Network.addNetworkStateListener> | null = null;
   let appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
+  let sessionSubscription: (() => void) | null = null;
 
   const report = (error: unknown) => options.onError?.(error);
 
@@ -29,6 +31,9 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
     clearRetryTimer();
     if (stopped || AppState.currentState !== 'active') return;
     try {
+      // A signed-out app should wait for a session event, not poll expired retry deadlines.
+      const token = await tokenStore.get();
+      if (!token) return;
       const db = await getLocalDatabase();
       const [operations, media] = await Promise.all([
         db.getFirstAsync<{ next_retry_at: string | null }>(
@@ -112,6 +117,9 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
       void runPass();
     }
   });
+  sessionSubscription = subscribeToSessionChanges(() => {
+    void runPass();
+  });
   appStateSubscription = AppState.addEventListener('change',(state: AppStateStatus) => {
     if (state === 'active') void runPass();
     else clearRetryTimer();
@@ -125,7 +133,9 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
     clearRetryTimer();
     networkSubscription?.remove();
     appStateSubscription?.remove();
+    sessionSubscription?.();
     networkSubscription = null;
     appStateSubscription = null;
+    sessionSubscription = null;
   };
 }

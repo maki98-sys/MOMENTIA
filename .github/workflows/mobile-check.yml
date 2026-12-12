@@ -38,6 +38,8 @@ jobs:
         run: npm run test:event-dates
       - name: Mobile route policy tests
         run: npm run test:route-policy
+      - name: Authentication session event tests
+        run: npm run test:session-events
       - name: Resumable media upload part tests
         run: npm run test:media-upload
       - name: Manual media retry coordination tests
