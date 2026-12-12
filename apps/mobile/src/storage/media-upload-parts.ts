@@ -68,3 +68,11 @@ export function validateReceivedUploadParts(
     }
   }
 }
+
+
+/** Prevent a rejected or deleted remote asset from being reported as synced. */
+export function assertUploadAssetNotRejected(assetStatus: string): void {
+  if (assetStatus === 'rejected' || assetStatus === 'deleted') {
+    throw new Error('The server rejected or deleted this media asset.');
+  }
+}

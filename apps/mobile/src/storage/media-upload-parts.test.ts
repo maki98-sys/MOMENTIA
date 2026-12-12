@@ -41,3 +41,13 @@ test('rejects malformed received-part manifests before resuming an upload', asyn
   assert.throws(() => validateReceivedUploadParts([{ ...valid, checksumSha256: 'not-a-hash' }], 2));
   assert.throws(() => validateReceivedUploadParts([], 0));
 });
+
+
+test('does not treat rejected or deleted media assets as successful uploads', async () => {
+  const { assertUploadAssetNotRejected } = await import('./media-upload-parts');
+  assert.doesNotThrow(() => assertUploadAssetNotRejected('pending'));
+  assert.doesNotThrow(() => assertUploadAssetNotRejected('quarantined'));
+  assert.doesNotThrow(() => assertUploadAssetNotRejected('ready'));
+  assert.throws(() => assertUploadAssetNotRejected('rejected'), /rejected or deleted/);
+  assert.throws(() => assertUploadAssetNotRejected('deleted'), /rejected or deleted/);
+});
