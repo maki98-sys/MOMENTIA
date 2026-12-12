@@ -41,6 +41,28 @@ describe('InvitationsService', () => {
       .rejects.toBeInstanceOf(NotFoundException);
   });
 
+  it('lists invitations only under the shared authorization lock', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'invite-1', space_id: 'space-1' }] });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
+    await expect(service.list('user-1', 'space-1')).resolves.toEqual([{ id: 'invite-1', space_id: 'space-1' }]);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
+  });
+
+  it('serializes invitation revocation with membership authorization changes', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'invite-1', space_id: 'space-1' }] })
+      .mockResolvedValueOnce({ rowCount: 1, rows: [] });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
+    await expect(service.revoke('user-1', 'space-1', 'invite-1')).resolves.toEqual({ id: 'invite-1', space_id: 'space-1' });
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock(');
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
+  });
+
   it('rejects malformed invitation tokens before database access', async () => {
     await expect(service.accept('user-2', 'bad-token')).rejects.toBeInstanceOf(BadRequestException);
     expect(transaction).not.toHaveBeenCalled();
