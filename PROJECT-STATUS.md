@@ -772,5 +772,11 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 ### Integración de validación de fechas — 2026-12-12
 - PR #307 integrada en main: backend API y sync offline rechazan `endsAt <= startsAt`; CI API Check y API Coverage de PR aprobaron. Commit merge: `ae54297e6192b436ddf88ce1193a4e626ddc6469`. La ejecución API Check post-merge aún estaba en curso al registrar esta nota; API Coverage post-merge pasó.
 - PR #308 integrada en main: el formulario móvil usa `validateEventDateRange`, elimina el parser permisivo, y `mobile-check` ejecuta `test:event-dates`. Los siete casos específicos y toda la ejecución móvil de PR pasaron. Commit merge: `62483b79040f8c6b4d5faede4a3172dca073e8a3`.
-- Validación posterior al merge de #308: workflow móvil `48971744926` quedó queued al registrar esta nota; pendiente confirmar.
+- Validación posterior al merge de #308: workflow móvil `48971744926` terminó `success`.
 - Alcance: la validación de calendario/hora y rangos es coherente entre formulario móvil, API directa y sync offline. No equivale a pruebas visuales en dispositivos físicos.
+
+
+### Actualización de invitaciones de eventos — 2026-12-12
+- PR #309 abierta: recarga la bandeja al recuperar foco y refresca la lista local de eventos después de aceptar una invitación.
+- Se corrigió el manejo de fallo temporal del pull: la aceptación ya confirmada no se presenta como fallida; se notifica al padre para que reintente actualizar la lista autorizada.
+- CI móvil de PR pendiente para HEAD `a6a8df1afa52a2116430e895168283f6c5dc2881`; no fusionar hasta que pase.
