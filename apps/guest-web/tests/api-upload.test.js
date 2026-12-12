@@ -182,8 +182,8 @@ test("does not create a duplicate when a matching upload is already processing",
     }]);
     if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
       statusReads += 1;
-      if (statusReads === 1) return json({ id: uploadId, state: "processing", asset_status: "quarantined", media_asset_id: mediaAssetId });
-      return json({ id: uploadId, state: "completed", asset_status: "ready", media_asset_id: mediaAssetId });
+      if (statusReads === 1) return json({ id: uploadId, state: "processing", asset_status: "quarantined", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum });
+      return json({ id: uploadId, state: "completed", asset_status: "ready", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum });
     }
     if (url.endsWith("/media/uploads") && method === "POST") throw new Error("Must not create a duplicate upload.");
     if (url.endsWith("/complete") || url.includes("/parts/")) throw new Error("Must not upload or complete an already received file.");
@@ -216,4 +216,19 @@ test("rejects malformed guest upload part manifests", async () => {
   assert.throws(() => validateReceivedUploadParts([{ ...valid, sizeBytes: 0 }], 2));
   assert.throws(() => validateReceivedUploadParts([{ ...valid, checksumSha256: "invalid" }], 2));
   assert.throws(() => validateReceivedUploadParts([], 0));
+});
+
+
+test("rejects a recovered upload whose server checksum or size differs", async () => {
+  const { validateRecoveredUploadMetadata } = await import("../src/api.js");
+  const expected = { sizeBytes: 123, checksumSha256: "a".repeat(64) };
+  const valid = { size_bytes: 123, checksum_sha256: "A".repeat(64) };
+  assert.equal(validateRecoveredUploadMetadata(valid, expected), valid);
+  assert.throws(() => validateRecoveredUploadMetadata(
+    { ...valid, size_bytes: 124 }, expected
+  ));
+  assert.throws(() => validateRecoveredUploadMetadata(
+    { ...valid, checksum_sha256: "b".repeat(64) }, expected
+  ));
+  assert.throws(() => validateRecoveredUploadMetadata({}, expected));
 });
