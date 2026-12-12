@@ -7,7 +7,8 @@ import { MediaService } from './media.service';
 import { DatabaseService } from '../database/database.service';
 import { LocalMediaStorage } from './media-storage.service';
 
-describe('MediaService',()=>{\n it('serializes media authorization with membership revocation before resolving private content',async()=>{
+describe('MediaService',()=>{
+ it('serializes media authorization with membership revocation before resolving private content',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rowCount:1,rows:[]})
    .mockResolvedValueOnce({rowCount:1,rows:[{
