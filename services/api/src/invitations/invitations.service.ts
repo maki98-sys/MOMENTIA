@@ -60,22 +60,28 @@ export class InvitationsService {
     return { ...result, token };
   }
   async list(userId: string, spaceId: string) {
-    const result = await this.database.query(
-      `SELECT i.id, i.space_id, i.role, i.expires_at, i.max_uses, i.uses,
-              i.revoked_at, i.created_at
-       FROM space_invitations i
-       JOIN space_memberships sm ON sm.space_id = i.space_id
-         AND sm.user_id = $1 AND sm.state = 'active'
-         AND sm.role IN ('owner','admin')
-       WHERE i.space_id = $2
-       ORDER BY i.created_at DESC LIMIT 100`,
-      [userId, spaceId],
-    );
-    return result.rows;
+    return this.database.transaction(async client => {
+      // Invitation visibility depends on a current owner/admin membership.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
+        `SELECT i.id, i.space_id, i.role, i.expires_at, i.max_uses, i.uses,
+                i.revoked_at, i.created_at
+         FROM space_invitations i
+         JOIN space_memberships sm ON sm.space_id = i.space_id
+           AND sm.user_id = $1 AND sm.state = 'active'
+           AND sm.role IN ('owner','admin')
+         WHERE i.space_id = $2
+         ORDER BY i.created_at DESC LIMIT 100`,
+        [userId, spaceId],
+      );
+      return result.rows;
+    });
   }
 
   async revoke(userId: string, spaceId: string, invitationId: string) {
     return this.database.transaction(async client => {
+      // Serialize the permission check with membership role changes and revocation.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('momentia.sync.authorization', 0))");
       const result = await client.query(
         `UPDATE space_invitations i SET revoked_at=now()
          WHERE i.id=$3 AND i.space_id=$2 AND i.revoked_at IS NULL AND i.expires_at>now()
