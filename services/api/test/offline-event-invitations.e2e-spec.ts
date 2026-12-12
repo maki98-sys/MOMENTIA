@@ -78,4 +78,29 @@ describe('Offline direct event invitations (PostgreSQL)', () => {
     const outsiderCreate=await push(outsiderId,'event.invitation.create',{spaceId,inviteeUserId:inviteeId});
     expect(outsiderCreate.results[0]).toMatchObject({state:'rejected'});
   });
+
+  it('rejects idempotency-key reuse with a different payload or operation type without duplicating effects',async()=>{
+    const operationId=randomUUID();
+    const original=await push(ownerId,'event.invitation.create',{spaceId,inviteeUserId:inviteeId},operationId);
+    expect(original.results[0]).toMatchObject({state:'succeeded'});
+    const invitationId=(original.results[0] as any).result.id as string;
+
+    const changedPayload=await push(ownerId,'event.invitation.create',{spaceId,inviteeUserId:outsiderId},operationId);
+    expect(changedPayload.results[0]).toMatchObject({state:'rejected',errorCode:'IDEMPOTENCY_KEY_REUSED'});
+
+    const changedType=await push(ownerId,'event.invitation.cancel',{spaceId,invitationId},operationId);
+    expect(changedType.results[0]).toMatchObject({state:'rejected',errorCode:'IDEMPOTENCY_KEY_REUSED'});
+
+    const invitations=await pool.query(
+      'SELECT id,invitee_id,status FROM event_invitations WHERE space_id=$1 AND id=$2',
+      [spaceId,invitationId],
+    );
+    expect(invitations.rows).toEqual([{id:invitationId,invitee_id:inviteeId,status:'pending'}]);
+    const forOtherInvitee=await pool.query(
+      'SELECT id FROM event_invitations WHERE space_id=$1 AND invitee_id=$2',
+      [spaceId,outsiderId],
+    );
+    expect(forOtherInvitee.rows).toHaveLength(0);
+  });
+
 });
