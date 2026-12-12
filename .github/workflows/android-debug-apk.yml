@@ -24,7 +24,7 @@ jobs:
     env:
       EXPO_PUBLIC_API_URL: ${{ inputs.api_url }}
       EXPO_PUBLIC_FIREBASE_API_KEY: ${{ secrets.MOMENTIA_FIREBASE_API_KEY }}
-      EXPO_PUBLIC_GUEST_WEB_URL: ${{ inputs.guest_web_url }}
+      GUEST_WEB_URL_INPUT: ${{ inputs.guest_web_url }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -55,11 +55,14 @@ jobs:
           if (!process.env.EXPO_PUBLIC_FIREBASE_API_KEY) {
             throw new Error('Add the GitHub Actions repository secret MOMENTIA_FIREBASE_API_KEY before building the authenticated APK.');
           }
-          const guest = process.env.EXPO_PUBLIC_GUEST_WEB_URL;
+          const guest = process.env.GUEST_WEB_URL_INPUT;
           if (guest && new URL(guest).protocol !== 'https:') {
             throw new Error('The guest web URL must use HTTPS.');
           }
           NODE
+          if [ -n "$GUEST_WEB_URL_INPUT" ]; then
+            echo "EXPO_PUBLIC_GUEST_WEB_URL=$GUEST_WEB_URL_INPUT" >> "$GITHUB_ENV"
+          fi
 
       - name: Install mobile dependencies
         run: npm install --no-audit --no-fund
