@@ -42,7 +42,7 @@ describe('AudioService', () => {
       .mockResolvedValueOnce({rows:[],rowCount:1})
       .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
     transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-    await expect(service.isActiveParticipant('user-1',sessionId)).resolves.toBe(true);
+    await expect(service.isActiveParticipant('11111111-1111-4111-8111-111111111111',sessionId)).resolves.toBe(true);
     expect(clientQuery).toHaveBeenCalledTimes(2);
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
     expect(clientQuery.mock.calls[1][0]).toContain('space_memberships');
@@ -184,14 +184,17 @@ describe('AudioService', () => {
   });
 
   it('requires an active account, membership and fresh heartbeat for socket participation', async () => {
-    query.mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await expect(service.isActiveParticipant(
       '11111111-1111-4111-8111-111111111111',
       '22222222-2222-4222-8222-222222222222',
     )).resolves.toBe(true);
-    expect(query.mock.calls[0][0]).toContain("u.status='active'");
-    expect(query.mock.calls[0][0]).toContain("sm.state='active'");
-    expect(query.mock.calls[0][0]).toContain('last_heartbeat_at');
+    expect(clientQuery.mock.calls[1][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[1][0]).toContain('last_heartbeat_at');
   });
 
 
