@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { EventInvitationsService } from '../src/spaces/event-invitations.service';
+import { SyncService } from '../src/sync/sync.service';
 
 describe('Direct event invitations (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -10,6 +11,7 @@ describe('Direct event invitations (PostgreSQL)', () => {
   const pool = new Pool({ connectionString: databaseUrl, max: 5 });
   const db = new DatabaseService(pool);
   const invitations = new EventInvitationsService(db);
+  const sync = new SyncService(db);
   let ownerId: string;
   let adminId: string;
   let inviteeId: string;
@@ -20,35 +22,35 @@ describe('Direct event invitations (PostgreSQL)', () => {
     const client = await pool.connect();
     await client.query('BEGIN');
     try {
-    ownerId = randomUUID();
-    adminId = randomUUID();
-    inviteeId = randomUUID();
-    outsiderId = randomUUID();
-    spaceId = randomUUID();
-    await client.query(
-      `INSERT INTO users(id,email_normalized,status)
-       VALUES($1,$2,'active'),($3,$4,'active'),($5,$6,'active'),($7,$8,'active')`,
-      [
-        ownerId, `event-owner-${ownerId}@momentia.test`,
-        adminId, `event-admin-${adminId}@momentia.test`,
-        inviteeId, `event-invitee-${inviteeId}@momentia.test`,
-        outsiderId, `event-outsider-${outsiderId}@momentia.test`,
-      ],
-    );
-    await client.query(
-      `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
-       VALUES($1,'EVENT',$2,'Direct invitation E2E','private','active')`,
-      [spaceId, ownerId],
-    );
-    await client.query(
-      "INSERT INTO event_details(space_id,starts_at,ends_at,timezone) VALUES($1,now()+interval '1 day',now()+interval '2 days','UTC')",
-      [spaceId],
-    );
-    await client.query(
-      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
-       VALUES($1,$2,'owner','active',now()),($1,$3,'admin','active',now())`,
-      [spaceId, ownerId, adminId],
-    );
+      ownerId = randomUUID();
+      adminId = randomUUID();
+      inviteeId = randomUUID();
+      outsiderId = randomUUID();
+      spaceId = randomUUID();
+      await client.query(
+        `INSERT INTO users(id,email_normalized,status)
+         VALUES($1,$2,'active'),($3,$4,'active'),($5,$6,'active'),($7,$8,'active')`,
+        [
+          ownerId, `event-owner-${ownerId}@momentia.test`,
+          adminId, `event-admin-${adminId}@momentia.test`,
+          inviteeId, `event-invitee-${inviteeId}@momentia.test`,
+          outsiderId, `event-outsider-${outsiderId}@momentia.test`,
+        ],
+      );
+      await client.query(
+        `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
+         VALUES($1,'EVENT',$2,'Direct invitation E2E','private','active')`,
+        [spaceId, ownerId],
+      );
+      await client.query(
+        "INSERT INTO event_details(space_id,starts_at,ends_at,timezone) VALUES($1,now()+interval '1 day',now()+interval '2 days','UTC')",
+        [spaceId],
+      );
+      await client.query(
+        `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+         VALUES($1,$2,'owner','active',now()),($1,$3,'admin','active',now())`,
+        [spaceId, ownerId, adminId],
+      );
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -95,6 +97,12 @@ describe('Direct event invitations (PostgreSQL)', () => {
       [spaceId, inviteeId],
     );
     expect(membership.rows).toEqual([{ role: 'member', state: 'active' }]);
+
+    // Verify the mobile client's authorized snapshot now materializes the accepted event.
+    const snapshot = await sync.snapshot(inviteeId, { sections: ['spaces'], limit: 50 });
+    expect(snapshot.data.spaces).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: spaceId, type: 'EVENT', role: 'member', state: 'active' }),
+    ]));
 
     const audit = await pool.query(
       'SELECT action FROM space_audit_events WHERE space_id=$1 AND resource_id=$2 ORDER BY occurred_at',
