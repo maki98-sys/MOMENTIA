@@ -588,7 +588,15 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 - Añade `test:event-dates` al package móvil y el paso `Event date and timezone validation tests` al workflow `mobile-check`.
 - Los siete tests de fecha/hora, typecheck y el resto de la suite móvil en CI de PR terminaron success.
 - Commit merge `62483b79040f8c6b4d5faede4a3172dca073e8a3`.
-- Workflow post-merge `48971744926` estaba queued; falta confirmación posterior.
+- Workflow post-merge `48971744926` terminó `success`.
 
 ### Resultado funcional
 La misma regla de rango se aplica ahora en el cliente, API directa y sync offline. El helper móvil también rechaza fechas inexistentes, horas fuera de rango y rollover silencioso de calendario, y conserva fechas opcionales y eventos históricos. No se afirma validación física Android/iOS.
+
+
+## 25. Frescura de invitaciones y lista de eventos — PR #309 (en validación)
+- `EventInvitationInbox` vuelve a consultar la bandeja cuando la pestaña recupera el foco.
+- Al aceptar una invitación, espera el pull autorizado y notifica al contenedor de Eventos para que recargue la sección `spaces` desde SQLite.
+- `CachedSpacesScreen` recibe una clave de refresco opcional para volver a sincronizar y materializar la lista tras un cambio de membresía.
+- La rama también garantiza que un error transitorio del pull posterior a la aceptación no convierta una aceptación ya confirmada en un mensaje de fallo; se solicita refresco padre.
+- CI móvil de PR pendiente al documentar; no se considera integrado.
