@@ -40,6 +40,8 @@ jobs:
         run: npm run test:route-policy
       - name: Resumable media upload part tests
         run: npm run test:media-upload
+      - name: Manual media retry coordination tests
+        run: npm run test:media-sync-coordinator
       - name: Bounded multi-photo selection tests
         run: npm run test:media-selection
       - name: Offline queue stale recovery tests
