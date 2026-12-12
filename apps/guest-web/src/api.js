@@ -215,7 +215,7 @@ async function waitForUploadReady(uploadId, initialStatus = null) {
       return current.media_asset_id;
     }
     if (["failed", "cancelled"].includes(current.state) ||
-        ["rejected", "deleted"].includes(current.asset_status)) {
+        ["rejected", "deleted", "failed"].includes(current.asset_status)) {
       throw new Error("La fotografía no superó el procesamiento de Momentia.");
     }
     current = null;
