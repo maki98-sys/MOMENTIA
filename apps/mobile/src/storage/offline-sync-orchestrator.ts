@@ -30,6 +30,9 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
   const scheduleNextRetry = async () => {
     clearRetryTimer();
     if (stopped || AppState.currentState !== 'active') return;
+    // A signed-out app should wait for a session event, not poll expired retry deadlines.
+    const token = await tokenStore.get();
+    if (!token) return;
     try {
       const db = await getLocalDatabase();
       const [operations, media] = await Promise.all([
