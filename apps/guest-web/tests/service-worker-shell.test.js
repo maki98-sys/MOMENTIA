@@ -1,0 +1,31 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = path => readFileSync(resolve(root, path), "utf8");
+
+test("service worker precaches every local JavaScript module in the guest app import graph", () => {
+  const worker = read("sw.js");
+  const shellMatch = worker.match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(shellMatch, "service worker must declare its app shell");
+  const cached = new Set([...shellMatch[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
+
+  const visited = new Set();
+  const visit = (path) => {
+    if (visited.has(path)) return;
+    visited.add(path);
+    const source = read(path);
+    for (const match of source.matchAll(/from\s+["'](\.\/[^"']+\.js)["']/g)) {
+      const resolved = resolve(dirname(resolve(root, path)), match[1]);
+      const relative = resolved.slice(root.length + 1).split(sep).join("/");
+      const url = "/" + relative;
+      assert.ok(cached.has(url), `missing offline cache entry for ${url}`);
+      visit(relative);
+    }
+  };
+
+  visit("src/main.js");
+});
