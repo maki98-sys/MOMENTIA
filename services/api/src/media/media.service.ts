@@ -565,7 +565,11 @@ export class MediaService {
 
 
   private async findViewableAsset(userId:string,assetId:string) {
-    const result=await this.db.query(
+    return this.db.transaction(async client => {
+      // Serialize the authorization snapshot with membership/block changes so a
+      // concurrent revocation cannot race this access decision.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result=await client.query(
       `SELECT a.id,a.status,a.owner_id,a.storage_key_original,a.storage_provider,a.mime_type_detected,
               a.original_filename,a.size_bytes,a.width,a.height,a.created_at,
               a.processing_completed_at,a.moderation_scan_status
@@ -631,8 +635,9 @@ export class MediaService {
            )
          )
        LIMIT 1`,[assetId,userId]);
-    if(!result.rowCount) throw new NotFoundException('Media asset not found.');
-    return result.rows[0] as Record<string,unknown>;
+      if(!result.rowCount) throw new NotFoundException('Media asset not found.');
+      return result.rows[0] as Record<string,unknown>;
+    });
   }
 
   async getAssetContent(userId:string,assetId:string,variantType?:string) {
