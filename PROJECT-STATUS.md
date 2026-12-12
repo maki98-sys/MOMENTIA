@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de trabajo:** `docs/arquitectura-y-alcance-v1`  
-**Última actualización de estado:** 2026-12-12. Addendum de PR #295–#305, incluida la reanudación LAN #304 y corrección PWA #305. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
+**Última actualización de estado:** 2026-12-12. Addenda de PR #295–#318. Último corte aceptado: PR #311–#317; PR #318 sigue en CI. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas y porcentajes anteriores son históricos y NO representan una medición actual validada. La auditoría base del 2026-12-05 conserva su corte estático y sus addenda registran los cambios posteriores en `main`, incluido el merge #304 (`28e6c4d`). No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, pruebas, aceptación y validación física/staging.
+> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son el corte histórico del 2026-12-05, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main`, incluidos #311–#317. No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -796,3 +796,33 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 - CI de PR: workflows `48977150376` y `48977160216`, ambos `success`. CI post-merge en `main`: `48977293169`, `success`; typecheck y los 24 pasos móviles finalizaron correctamente.
 - **Límite explícito:** usa el motor SQLite real, pero a través del adaptador de test y Node.js. No sustituye la comprobación con `expo-sqlite` en runtime Android/iOS, ni las pruebas con dos teléfonos, Wi-Fi/LAN real, suspensión/cierre de app o UX de recuperación.
 - No se modifica el porcentaje global por esta entrega aislada. La siguiente prioridad es validar el recorrido integrado de Eventos → invitación/membresía → captura → upload → worker → álbum → segundo miembro, y luego ejecutar pruebas físicas Android/iOS.
+
+## 9. Addendum de ejecución — 2026-12-12 (PR #311–#318)
+
+Este apartado prevalece sobre los estados históricos de módulos descritos en las secciones anteriores cuando exista una diferencia. No recalcula porcentajes de fase: las entregas recientes cierran requisitos puntuales, pero todavía falta una matriz de ponderación completa para estimar el efecto global sin doble contabilización.
+
+| PR | Entrega | Evidencia | Estado al corte |
+|---|---|---|---|
+| #311 | Reintento manual de cargas multimedia sin esperar el backoff automático | CI móvil y commit en main | Integrada |
+| #312 | Coordinación de reintentos manuales concurrentes; agrupa solicitudes en una pasada adicional | Tests específicos y CI móvil | Integrada |
+| #313 | Limpieza de archivos locales si falla copia, metadatos o persistencia SQLite | Tres tests y CI móvil | Integrada |
+| #314 | Invitación online/offline y comprobación de que el evento aparece en el snapshot autorizado del miembro | API Check + API Coverage verdes; E2E PostgreSQL, build, Docker y worker | Integrada |
+| #315 | Actualización del addendum de auditoría | PR documental fusionada | Integrada |
+| #316 | Recuperación de cola offline UPLOADING obsoleta con SQLite persistente y reapertura del archivo | Mobile Check verde; incluye typecheck y suites offline/LAN | Integrada |
+| #317 | Auditoría actualizada con PR #314 y #316 | PR documental fusionada | Integrada |
+| #318 | Persistencia de borradores multimedia comprobada con SQLite real: fallo de inserción limpia archivo, copia parcial se elimina y éxito conserva fila/archivo | CI móvil en ejecución al corte | En validación; no contabilizar como integrada |
+
+### Estado técnico actualizado
+
+- **Multimedia móvil:** el borrador local tiene limpieza compensatoria si la copia o la escritura de su registro falla; reintento manual coordinado y cargas multipart reanudables están implementados. PR #318 añade una prueba de archivo/SQLite real, todavía pendiente de CI.
+- **Invitaciones y eventos:** la aceptación directa y la aceptación por cola offline se comprueban contra el snapshot autorizado que consume la app móvil.
+- **Cola offline:** se añadió recuperación probada con SQLite persistente para operaciones UPLOADING antiguas. Se conserva el mismo operation_id para idempotencia; filas recientes y QUEUED no se alteran.
+- **LAN:** los contratos y el flujo de reanudación/retransmisión tienen pruebas automatizadas, incluida persistencia SQLite real en Node. Esto no demuestra equivalencia completa con Expo SQLite nativo ni interoperabilidad física entre dos móviles.
+- **CI:** las pruebas automatizadas que pueden ejecutarse sin dispositivos forman parte del criterio de avance de código. Una prueba en teléfono, una descarga o la disponibilidad de APK son hitos separados de aceptación física/entrega.
+
+### Regla de porcentaje a partir de este corte
+
+1. El porcentaje de código se medirá por requisitos funcionales implementados e integrados en main, con pruebas automatizadas pertinentes y CI verde.
+2. Las pruebas físicas Android/iOS, APK, descargas, cuentas de proveedores, despliegue y publicación se mostrarán como bloque separado de aceptación y lanzamiento.
+3. No se suman PRs como puntos porcentuales automáticamente; cada cambio se asigna a un requisito ponderado y no puede contarse dos veces.
+4. Mientras no exista esa matriz, se informa qué quedó integrado y qué está pendiente, pero no se inventa un porcentaje global actualizado.
