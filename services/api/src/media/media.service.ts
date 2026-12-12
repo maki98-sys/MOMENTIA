@@ -8,10 +8,22 @@ import { Transform } from 'stream';
 import { pipeline } from 'stream/promises';
 import { MediaStorage } from './media-storage.service';
 import { DatabaseService } from '../database/database.service';
+import { MediaStreamLimiter } from './media-stream-limiter';
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
 const MAX_CONCURRENT_UPLOAD_ASSEMBLIES = Math.min(Math.max(Number(process.env.MEDIA_UPLOAD_ASSEMBLY_MAX_CONCURRENT) || 2, 1), 8);
 let activeUploadAssemblies = 0;
+
+const configuredDatabasePoolMax = Number(process.env.DATABASE_POOL_MAX) || 10;
+const configuredMediaReadStreams = Number(process.env.MEDIA_READ_STREAM_MAX_CONCURRENT);
+const mediaReadStreamLimit = Math.min(
+  Number.isInteger(configuredMediaReadStreams) && configuredMediaReadStreams > 0
+    ? configuredMediaReadStreams
+    : Math.min(3, Math.max(1, configuredDatabasePoolMax - 2)),
+  8,
+  Math.max(1, configuredDatabasePoolMax - 1),
+);
+const mediaReadStreamLimiter = new MediaStreamLimiter(mediaReadStreamLimit);
 
 @Injectable()
 export class MediaService {
@@ -685,8 +697,21 @@ export class MediaService {
   async openAssetContent(userId:string,assetId:string,variantType?:string) {
     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(assetId)) throw new BadRequestException('Invalid media asset id.');
     if(variantType!==undefined&&!['original','thumbnail','preview','display','video_poster'].includes(variantType)) throw new BadRequestException('Unsupported media variant.');
-    const lease=await this.db.acquireAuthorizationReadLock();
+    const releasePermit=mediaReadStreamLimiter.acquire();
+    let releaseLease:(()=>Promise<void>)|undefined;
+    let released=false;
+    const releaseAuthorizationLock=async()=>{
+      if(released) return;
+      released=true;
+      try {
+        await releaseLease?.();
+      } finally {
+        releasePermit();
+      }
+    };
     try {
+      const lease=await this.db.acquireAuthorizationReadLock();
+      releaseLease=lease.release;
       // Keep the session-level lock and its dedicated pool connection until the
       // HTTP stream ends, closes, or errors; revocations wait for active reads.
       const asset=await this.findViewableAssetWithClient(lease.client,userId,assetId,{variantType});
@@ -706,10 +731,10 @@ export class MediaService {
       const stored=await this.storage.openReadStream(storageKey,sizeBytes,storageProvider);
       return {
         stream:stored.stream,mimeType,filename,sizeBytes:stored.sizeBytes,
-        releaseAuthorizationLock:lease.release,
+        releaseAuthorizationLock,
       };
     } catch(error) {
-      await lease.release().catch(()=>undefined);
+      await releaseAuthorizationLock().catch(()=>undefined);
       throw error;
     }
   }
