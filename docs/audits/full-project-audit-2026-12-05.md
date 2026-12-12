@@ -560,3 +560,15 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 - No se declara terminada la función LAN en términos de producto: se ha integrado el protocolo durable y la lógica de reanudación automatizada; la validación en SQLite real, Android/iOS físicos, red local real, UX e importación segura sigue pendiente.
 - No se cambia el alcance de la beta MVP: el recorrido prioritario continúa siendo evento → invitación/membresía → captura/subida → procesamiento → álbum compartido → acceso autorizado del segundo miembro. Parejas avanzado, Social Audio con proveedor autorizado, LAN física completa y monetización pueden seguir fuera del primer gate si bloquean la beta.
 - Próxima ejecución prioritaria: comprobar el workflow post-merge de #304; después, probar el almacenamiento reanudable contra SQLite real y enlazar el recorrido de evento/fotos del frontend móvil con los contratos API y estados de medios ya existentes. No duplicar la lógica de upload multipart ni los E2E de worker ya presentes.
+
+
+## 23. Corrección de fechas en creación de eventos — 2026-12-12
+
+- La pantalla móvil `apps/mobile/app/space-create.tsx` ahora usa `validateEventDateRange` antes de encolar la creación del evento.
+- Helper puro: `apps/mobile/src/storage/event-dates.ts`. Acepta `YYYY-MM-DD HH:mm` en hora local del dispositivo, valida la existencia real del día/hora, rechaza el rollover silencioso de `Date`, mantiene las fechas opcionales y exige que la finalización sea posterior al inicio. Permite eventos históricos desde 1900.
+- Pruebas: `apps/mobile/src/storage/event-dates.test.ts`; incluye fechas válidas, año bisiesto, calendario imposible, formato/hora inválidos, fechas opcionales, rango invertido y evento histórico.
+- El workflow `mobile-check` incorpora `test:event-dates`.
+- Commits que quedaron en `main`: `0fff5eea860fc03107c736b6976eba1b13dd125c` y `74c15a6aa61c933d9343c742fea07f51e934b27b`.
+- CI post-commit `48969194840`: `success`; instalación, compatibilidad Expo, typecheck y todos los tests móviles terminaron correctamente.
+- La PR #306 se cerró sin merge porque los commits ya estaban en `main`; su rama quedó detrás y no debía fusionarse otra vez. La conversación de cierre quedó registrada en la PR.
+- Este cambio mejora la validación del formulario; no altera el contrato de API ni demuestra todavía pruebas visuales en dispositivos físicos.
