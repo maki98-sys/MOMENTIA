@@ -3,6 +3,8 @@ import type { ImagePickerAsset } from 'expo-image-picker';
 import { getLocalDatabase } from './database';
 import { persistMediaDraftFile } from './media-draft-file';
 
+import { buildPendingMediaDraftQuery } from './media-draft-recovery';
+
 export type MediaDraft = {
   draft_id: string;
   local_uri: string;
@@ -67,21 +69,7 @@ export async function listMediaDrafts(): Promise<MediaDraft[]> {
 }
 
 export async function listPendingMediaDrafts(limit = 50, dueOnly = false): Promise<MediaDraft[]> {
-  const boundedLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  const query = buildPendingMediaDraftQuery(limit, dueOnly);
   const db = await getLocalDatabase();
-  if (dueOnly) {
-    return db.getAllAsync<MediaDraft>(
-      `SELECT * FROM media_drafts
-       WHERE sync_state!='SYNCED'
-         AND (next_retry_at IS NULL OR next_retry_at<=?)
-       ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
-      [new Date().toISOString(), boundedLimit],
-    );
-  }
-  return db.getAllAsync<MediaDraft>(
-    `SELECT * FROM media_drafts
-     WHERE sync_state!='SYNCED'
-     ORDER BY created_at ASC, draft_id ASC LIMIT ?`,
-    [boundedLimit],
-  );
+  return db.getAllAsync<MediaDraft>(query.sql, ...query.params);
 }
