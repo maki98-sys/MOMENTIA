@@ -58,9 +58,10 @@ describe('InvitationsService', () => {
       .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: 'invite-1', space_id: 'space-1' }] });
     transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.revoke('user-1', 'space-1', 'invite-1')).resolves.toEqual({ id: 'invite-1', space_id: 'space-1' });
-    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery).toHaveBeenCalledTimes(3);
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock(');
     expect(clientQuery.mock.calls[1][0]).toContain("sm.role IN ('owner','admin')");
+    expect(clientQuery.mock.calls[2][0]).toContain('space_audit_events');
   });
 
   it('rejects malformed invitation tokens before database access', async () => {
