@@ -1,4 +1,4 @@
-const LOCAL_DATE_TIME = /^(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2})$/;
+const LOCAL_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/;
 
 export function parseLocalEventDateTime(value: string): string | null {
   const normalized = value.trim();
