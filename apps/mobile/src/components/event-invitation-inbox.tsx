@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import { pullServerChanges } from '../storage/sync-pull';
@@ -21,13 +22,14 @@ function formatExpiry(value: string): string {
   })}`;
 }
 
-export function EventInvitationInbox() {
+export function EventInvitationInbox({ onAccepted }: { onAccepted?: () => void }) {
   const [items, setItems] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
+    setLoading(true);
     setError('');
     try {
       const result = await apiRequest<Invitation[]>('/event-invitations/inbox');
@@ -39,7 +41,7 @@ export function EventInvitationInbox() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useFocusEffect(useCallback(() => { void load(); }, [load]));
 
   const respond = async (invitation: Invitation, decision: 'accept' | 'reject') => {
     if (busyId) return;
@@ -53,7 +55,12 @@ export function EventInvitationInbox() {
       setItems(current => current.filter(item => item.id !== invitation.id));
       if (decision === 'accept') {
         // Refresh the authorized local snapshot so the accepted event appears in its tab.
-        await pullServerChanges();
+        try {
+          await pullServerChanges();
+        } catch {
+          // The accepted membership is already committed; the parent will retry refreshing its snapshot.
+        }
+        onAccepted?.();
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo responder la invitación.');
