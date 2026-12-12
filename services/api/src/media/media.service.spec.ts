@@ -431,11 +431,13 @@ describe('MediaService upload metadata, quota and library lifecycle',()=>{
  });
 
  it('retrieves one upload and returns a bounded list of the caller uploads',async()=>{
-  const upload={id:uploadId,state:'uploading',received_parts:[{partNumber:0}]};
+  const upload={id:uploadId,state:'uploading',asset_status:'quarantined',moderation_scan_status:'rejected',received_parts:[{partNumber:0}]};
   query.mockResolvedValueOnce(row([upload])).mockResolvedValueOnce(row([upload]));
   const media=new MediaService({query,transaction} as unknown as DatabaseService,new LocalMediaStorage());
   await expect(media.getUpload('owner',uploadId)).resolves.toEqual(upload);
   expect(query.mock.calls[0][0]).toContain('a.checksum_sha256');
+  expect(query.mock.calls[0][0]).toContain('a.moderation_scan_status');
+  expect(query.mock.calls[1][0]).toContain('a.moderation_scan_status');
   await expect(media.listMine('owner',1000)).resolves.toEqual([upload]);
   expect(query.mock.calls[1][1]).toEqual(['owner',100]);
  });
