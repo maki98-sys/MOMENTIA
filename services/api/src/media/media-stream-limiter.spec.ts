@@ -6,9 +6,14 @@ describe('MediaStreamLimiter', () => {
     const limiter = new MediaStreamLimiter(2);
     const releaseFirst = limiter.acquire();
     const releaseSecond = limiter.acquire();
-    expect(() => limiter.acquire()).toThrow(HttpException);
     try {
-      expect(() => limiter.acquire()).toThrow(expect.objectContaining({ status: 429 }));
+      expect(() => limiter.acquire()).toThrow(HttpException);
+      try {
+        limiter.acquire();
+        throw new Error('Expected media stream capacity rejection.');
+      } catch (error) {
+        expect(error).toMatchObject({ status: 429 });
+      }
     } finally {
       releaseFirst();
       releaseSecond();
