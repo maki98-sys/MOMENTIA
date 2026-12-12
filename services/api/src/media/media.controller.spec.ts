@@ -66,8 +66,27 @@ describe('MediaController streamed uploads', () => {
     const assetId = '223e4567-e89b-42d3-a456-426614174000';
 
     function responseMock() {
-      return { setHeader: jest.fn() };
+      return { setHeader: jest.fn(), once: jest.fn() };
     }
+
+    it('releases the authorization lease when the response stream ends or is closed', async () => {
+      const stream = new Readable({ read() {} });
+      const releaseAuthorizationLock = jest.fn().mockResolvedValue(undefined);
+      media.openAssetContent.mockResolvedValue({
+        stream,
+        mimeType: 'image/jpeg',
+        filename: 'private.jpg',
+        sizeBytes: 10,
+        releaseAuthorizationLock,
+      });
+      const response = responseMock();
+      await controller.getAssetContent({ userId: 'viewer' } as never, assetId, response as never);
+      expect(response.once).toHaveBeenCalledWith('close', expect.any(Function));
+      stream.emit('end');
+      expect(releaseAuthorizationLock).toHaveBeenCalledTimes(1);
+      stream.emit('close');
+      expect(releaseAuthorizationLock).toHaveBeenCalledTimes(2);
+    });
 
     it('streams the original only through the authenticated service path with private no-store headers', async () => {
       const stream = Readable.from([Buffer.from('private-original')]);
