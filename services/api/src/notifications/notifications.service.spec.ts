@@ -23,19 +23,24 @@ describe('Expo push token validation', () => {
 
 describe('NotificationsService', () => {
   const query = jest.fn();
-  const service = new NotificationsService({ query } as unknown as DatabaseService);
+  const transaction = jest.fn();
+  const service = new NotificationsService({ query, transaction } as unknown as DatabaseService);
 
-  beforeEach(() => query.mockReset());
+  beforeEach(() => { query.mockReset(); transaction.mockReset(); });
 
   it('accepts the maximum page size and returns an unread count', async () => {
-    query.mockResolvedValueOnce({ rows: Array.from({ length: 100 }, (_, index) => ({ id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`, created_at: `2026-11-18T00:00:${String(59 - Math.floor(index / 2)).padStart(2, '0')}.000Z` })) });
-    query.mockResolvedValueOnce({ rows: [{ count: 4 }] });
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({ rows: Array.from({ length: 100 }, (_, index) => ({ id: `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`, created_at: `2026-11-18T00:00:${String(59 - Math.floor(index / 2)).padStart(2, '0')}.000Z` })) })
+      .mockResolvedValueOnce({ rows: [{ count: 4 }] });
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
 
     const result = await service.list('user-1', undefined, 100);
 
-    expect(query.mock.calls[0][1]).toEqual(['user-1', null, null, false, 100]);
-    expect(query.mock.calls[0][0]).toContain('user_blocks');
-    expect(query.mock.calls[1][0]).toContain('user_blocks');
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][1]).toEqual(['user-1', null, null, false, 100]);
+    expect(clientQuery.mock.calls[1][0]).toContain('user_blocks');
+    expect(clientQuery.mock.calls[2][0]).toContain('user_blocks');
     expect(result.unreadCount).toBe(4);
     expect(result.items).toHaveLength(100);
     expect(result.nextCursor).toBeTruthy();
@@ -141,17 +146,23 @@ describe('NotificationsService', () => {
   });
 
   it('returns no next cursor when a page is shorter than its requested size', async () => {
-    query.mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',created_at:'2026-11-18T00:00:00.000Z'}]});
-    query.mockResolvedValueOnce({rows:[{count:1}]});
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',created_at:'2026-11-18T00:00:00.000Z'}]})
+      .mockResolvedValueOnce({rows:[{count:1}]});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await expect(service.list('user-1', undefined, 2)).resolves.toMatchObject({unreadCount:1,nextCursor:null});
   });
 
   it('accepts a canonical cursor and passes its timestamp and id to the query', async () => {
     const cursor=Buffer.from(JSON.stringify({createdAt:'2026-11-18T00:00:00.000Z',id:'11111111-1111-4111-8111-111111111111'})).toString('base64url');
-    query.mockResolvedValueOnce({rows:[]});
-    query.mockResolvedValueOnce({rows:[{count:0}]});
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rows:[{count:0}]});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await service.list('user-1',cursor,10,true);
-    expect(query.mock.calls[0][1]).toEqual(['user-1','2026-11-18T00:00:00.000Z','11111111-1111-4111-8111-111111111111',true,10]);
+    expect(clientQuery.mock.calls[1][1]).toEqual(['user-1','2026-11-18T00:00:00.000Z','11111111-1111-4111-8111-111111111111',true,10]);
   });
 
   it.each([

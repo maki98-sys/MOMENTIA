@@ -36,6 +36,18 @@ describe('AudioService', () => {
     expect(clientQuery).toHaveBeenCalledTimes(4);
   });
 
+  it('checks active audio participation under the shared authorization lock', async () => {
+    const sessionId='11111111-1111-4111-8111-111111111111';
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+    await expect(service.isActiveParticipant('11111111-1111-4111-8111-111111111111',sessionId)).resolves.toBe(true);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][0]).toContain('space_memberships');
+  });
+
   it('rejects malformed space identifiers before database access', async () => {
     await expect(service.createSession('user-1', 'bad-id', 'external')).rejects.toBeInstanceOf(BadRequestException);
     expect(query).not.toHaveBeenCalled();
@@ -172,14 +184,17 @@ describe('AudioService', () => {
   });
 
   it('requires an active account, membership and fresh heartbeat for socket participation', async () => {
-    query.mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await expect(service.isActiveParticipant(
       '11111111-1111-4111-8111-111111111111',
       '22222222-2222-4222-8222-222222222222',
     )).resolves.toBe(true);
-    expect(query.mock.calls[0][0]).toContain("u.status='active'");
-    expect(query.mock.calls[0][0]).toContain("sm.state='active'");
-    expect(query.mock.calls[0][0]).toContain('last_heartbeat_at');
+    expect(clientQuery.mock.calls[1][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.state='active'");
+    expect(clientQuery.mock.calls[1][0]).toContain('last_heartbeat_at');
   });
 
 

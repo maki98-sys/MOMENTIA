@@ -42,48 +42,52 @@ export class NotificationsService {
     }
     const pageSize = limit;
     const decoded = this.decodeCursor(cursor);
-    const result = await this.db.query(
-      `SELECT id, category, payload, read_at, created_at
-       FROM notifications n
-       WHERE n.user_id = $1
-         AND ($2::timestamptz IS NULL OR (n.created_at, n.id) < ($2::timestamptz, $3::uuid))
-         AND ($4::boolean = false OR n.read_at IS NULL)
-         AND NOT EXISTS (
-           SELECT 1 FROM notification_preferences np
-           WHERE np.user_id=n.user_id AND np.category=n.category AND np.in_app_enabled=false
-         )
-         AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
-           (b.blocker_id=n.user_id AND b.blocked_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId'))
-           OR (b.blocked_id=n.user_id AND b.blocker_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId')))
-       ORDER BY n.created_at DESC, n.id DESC
-       LIMIT $5`,
-      [userId, decoded?.createdAt ?? null, decoded?.id ?? null, unreadOnly, pageSize],
-    );
+    return this.db.transaction(async client => {
+      // Block changes share this lock; keep page contents and unread count on the same authorization side.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const result = await client.query(
+        `SELECT id, category, payload, read_at, created_at
+         FROM notifications n
+         WHERE n.user_id = $1
+           AND ($2::timestamptz IS NULL OR (n.created_at, n.id) < ($2::timestamptz, $3::uuid))
+           AND ($4::boolean = false OR n.read_at IS NULL)
+           AND NOT EXISTS (
+             SELECT 1 FROM notification_preferences np
+             WHERE np.user_id=n.user_id AND np.category=n.category AND np.in_app_enabled=false
+           )
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=n.user_id AND b.blocked_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId'))
+             OR (b.blocked_id=n.user_id AND b.blocker_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId')))
+         ORDER BY n.created_at DESC, n.id DESC
+         LIMIT $5`,
+        [userId, decoded?.createdAt ?? null, decoded?.id ?? null, unreadOnly, pageSize],
+      );
 
-    const unread = await this.db.query(
-      `SELECT count(*)::int AS count FROM notifications n
-       WHERE n.user_id = $1 AND n.read_at IS NULL
-         AND NOT EXISTS (
-           SELECT 1 FROM notification_preferences np
-           WHERE np.user_id=n.user_id AND np.category=n.category AND np.in_app_enabled=false
-         )
-         AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
-           (b.blocker_id=n.user_id AND b.blocked_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId'))
-           OR (b.blocked_id=n.user_id AND b.blocker_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId')))`,
-      [userId],
-    );
-    const last = result.rows[result.rows.length - 1] as Record<string, unknown> | undefined;
+      const unread = await client.query(
+        `SELECT count(*)::int AS count FROM notifications n
+         WHERE n.user_id = $1 AND n.read_at IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM notification_preferences np
+             WHERE np.user_id=n.user_id AND np.category=n.category AND np.in_app_enabled=false
+           )
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=n.user_id AND b.blocked_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId'))
+             OR (b.blocked_id=n.user_id AND b.blocker_id::text=COALESCE(n.payload->>'actorId',n.payload->>'memberId')))`,
+        [userId],
+      );
+      const last = result.rows[result.rows.length - 1] as Record<string, unknown> | undefined;
 
-    return {
-      items: result.rows,
-      unreadCount: Number(unread.rows[0]?.count ?? 0),
-      nextCursor: result.rows.length === pageSize && last
-        ? Buffer.from(JSON.stringify({
-            createdAt: new Date(String(last.created_at)).toISOString(),
-            id: String(last.id),
-          })).toString('base64url')
-        : null,
-    };
+      return {
+        items: result.rows,
+        unreadCount: Number(unread.rows[0]?.count ?? 0),
+        nextCursor: result.rows.length === pageSize && last
+          ? Buffer.from(JSON.stringify({
+              createdAt: new Date(String(last.created_at)).toISOString(),
+              id: String(last.id),
+            })).toString('base64url')
+          : null,
+      };
+    });
   }
 
   async markRead(userId: string, notificationId: string) {
