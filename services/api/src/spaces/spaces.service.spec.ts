@@ -113,9 +113,15 @@ describe('SpacesService', () => {
     expect(clientQuery.mock.calls[1][0]).toContain("s.status IN ('active','archived')");
   });
 
-  it('does not reveal spaces the user cannot access', async () => {
-    query.mockResolvedValueOnce({ rows: [], rowCount: 0 });
+  it('does not reveal spaces the user cannot access under the shared authorization lock', async () => {
+    const clientQuery = jest.fn()
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 });
+    transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await expect(service.getMine('user-1', 'space-secret')).rejects.toBeInstanceOf(NotFoundException);
+    expect(clientQuery).toHaveBeenCalledTimes(2);
+    expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.user_id = $1 AND sm.state = 'active'");
   });
 
   it('queues event reminders only for active accounts under the authorization lock', async () => {
