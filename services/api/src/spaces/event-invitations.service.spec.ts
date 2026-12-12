@@ -59,11 +59,16 @@ describe('EventInvitationsService',()=>{
   useTx(q);
   await expect(service.create('u1','s1',{inviteeUserId:'123e4567-e89b-42d3-a456-426614174000'})).rejects.toBeInstanceOf(ForbiddenException);
  });
- it('lists only pending unexpired inbox invitations without a block relationship',async()=>{
-  query.mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',event_name:'Birthday'}],rowCount:1});
+ it('lists only pending unexpired inbox invitations under the shared authorization lock',async()=>{
+  const q=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:1})
+   .mockResolvedValueOnce({rows:[{id:'11111111-1111-4111-8111-111111111111',event_name:'Birthday'}],rowCount:1});
+  useTx(q);
   await expect(service.listInbox('u2')).resolves.toEqual([{id:'11111111-1111-4111-8111-111111111111',event_name:'Birthday'}]);
-  expect(query.mock.calls[0][0]).toContain("i.status='pending' AND i.expires_at>now()");
-  expect(query.mock.calls[0][0]).toContain('user_blocks');
+  expect(q).toHaveBeenCalledTimes(2);
+  expect(q.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(q.mock.calls[1][0]).toContain("i.status='pending' AND i.expires_at>now()");
+  expect(q.mock.calls[1][0]).toContain('user_blocks');
  });
  it('allows the invitee to accept and reactivate a prior non-banned membership',async()=>{
   const q=jest.fn()

@@ -51,17 +51,21 @@ export class EventInvitationsService {
   }
 
   async listInbox(userId:string) {
-    const result=await this.db.query(
-      `SELECT i.id,i.space_id,s.name AS event_name,i.inviter_id,p.display_name AS inviter_name,i.expires_at,i.created_at
-       FROM event_invitations i
-       JOIN spaces s ON s.id=i.space_id AND s.type='EVENT' AND s.status='active'
-       JOIN users inviter ON inviter.id=i.inviter_id AND inviter.status='active'
-       LEFT JOIN user_profiles p ON p.user_id=i.inviter_id
-       WHERE i.invitee_id=$1 AND i.status='pending' AND i.expires_at>now()
-         AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
-           (b.blocker_id=$1 AND b.blocked_id=i.inviter_id) OR (b.blocker_id=i.inviter_id AND b.blocked_id=$1))
-       ORDER BY i.created_at DESC LIMIT 50`,[userId]);
-    return result.rows;
+    return this.db.transaction(async client=>{
+      // Block/unblock and membership authorization changes share this lock.
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization',0))");
+      const result=await client.query(
+        `SELECT i.id,i.space_id,s.name AS event_name,i.inviter_id,p.display_name AS inviter_name,i.expires_at,i.created_at
+         FROM event_invitations i
+         JOIN spaces s ON s.id=i.space_id AND s.type='EVENT' AND s.status='active'
+         JOIN users inviter ON inviter.id=i.inviter_id AND inviter.status='active'
+         LEFT JOIN user_profiles p ON p.user_id=i.inviter_id
+         WHERE i.invitee_id=$1 AND i.status='pending' AND i.expires_at>now()
+           AND NOT EXISTS(SELECT 1 FROM user_blocks b WHERE
+             (b.blocker_id=$1 AND b.blocked_id=i.inviter_id) OR (b.blocker_id=i.inviter_id AND b.blocked_id=$1))
+         ORDER BY i.created_at DESC LIMIT 50`,[userId]);
+      return result.rows;
+    });
   }
 
   async respond(userId:string,invitationId:string,decision:unknown) {
