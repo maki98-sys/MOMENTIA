@@ -206,6 +206,7 @@ async function renderAlbums(spaceId) {
       }
     }
   } catch (error) {
+    if (!sessionActive) return;
     albumsList.replaceChildren(makeElement("p", "album-error", error instanceof Error ? error.message : "No se pudieron cargar los álbumes."));
   }
 }
