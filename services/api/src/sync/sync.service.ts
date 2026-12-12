@@ -384,7 +384,7 @@ export class SyncService {
       for (const value of [startsAt,endsAt]) {
         if (value !== null && (typeof value !== 'string' || Number.isNaN(Date.parse(value)))) throw new Error('INVALID_EVENT_DATE');
       }
-      if (startsAt !== null && endsAt !== null && Date.parse(String(endsAt)) < Date.parse(String(startsAt))) throw new Error('INVALID_EVENT_RANGE');
+      if (startsAt !== null && endsAt !== null && Date.parse(String(endsAt)) <= Date.parse(String(startsAt))) throw new Error('INVALID_EVENT_RANGE');
     } else {
       if (payload.startsAt !== undefined || payload.endsAt !== undefined || payload.timezone !== undefined) throw new Error('INVALID_PAYLOAD');
       if (description !== null && (typeof description !== 'string' || description.length > 500)) throw new Error('INVALID_DESCRIPTION');
