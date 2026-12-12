@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { colors, radius, spacing, typography } from '../src/theme/tokens';
 import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../src/storage/offline-queue';
 import { refreshAuthorizedSnapshot } from '../src/storage/sync-pull';
+import { validateEventDateRange } from '../src/storage/event-dates';
 
 type SpaceType = 'EVENT' | 'CIRCLE';
 type Visibility = 'private' | 'unlisted' | 'public';
@@ -20,13 +21,6 @@ export default function CreateSpaceScreen() {
   const [endsAt, setEndsAt] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const toIso = (value: string): string | null => {
-    if (!value.trim()) return null;
-    const parsed = new Date(value.trim().replace(' ', 'T'));
-    if (Number.isNaN(parsed.getTime())) throw new Error('Usa fecha y hora válidas, por ejemplo 2026-12-31 18:00.');
-    return parsed.toISOString();
-  };
-
   const create = async () => {
     const cleanName = name.trim();
     if (!cleanName || cleanName.length > 120) {
@@ -40,6 +34,7 @@ export default function CreateSpaceScreen() {
     if (busy) return;
     setBusy(true);
     try {
+      const eventDates = isEvent ? validateEventDateRange(startsAt, endsAt) : null;
       const payload: Record<string, unknown> = {
         type,
         name: cleanName,
@@ -47,16 +42,11 @@ export default function CreateSpaceScreen() {
         ...(isEvent
           ? {
               timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-              startsAt: toIso(startsAt),
-              endsAt: toIso(endsAt),
+              startsAt: eventDates?.startsAt ?? null,
+              endsAt: eventDates?.endsAt ?? null,
             }
           : { description: description.trim() || null, joinPolicy }),
       };
-      if (isEvent && startsAt.trim() && endsAt.trim()) {
-        if (Date.parse(startsAt.replace(' ', 'T')) > Date.parse(endsAt.replace(' ', 'T'))) {
-          throw new Error('La fecha de finalización debe ser posterior al inicio.');
-        }
-      }
 
       const operationId = await enqueueSyncOperation({
         entityId: `local-space-${Date.now()}`,
