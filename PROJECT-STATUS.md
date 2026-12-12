@@ -755,7 +755,7 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 - PR #295–#302: contratos, persistencia de fragmentos, aislamiento por scope, ensamblaje/hash y ACK durable de transferencias LAN.
 - PR #303: puerta de aceptación y alcance de beta MVP documentados; no equivale a MVP aceptado.
 - PR #305: shell cache PWA ampliada para incluir los módulos importados; Guest Web Check pasó post-merge.
-- PR #304: reanudación LAN integrada en main con commit `28e6c4d8693aa130a3e80a5c5c491baada8ce728`. Los dos workflows de PR pasaron. El workflow móvil post-merge `48968923089` estaba queued al momento de actualizar este archivo.
+- PR #304: reanudación LAN integrada en main con commit `28e6c4d8693aa130a3e80a5c5c491baada8ce728`. Los dos workflows de PR y el workflow móvil post-merge `48968923089` terminaron success.
 - Límite de validación: tests de LAN usan MemoryDatabase; SQLite real, dos dispositivos Android/iOS, red LAN real y UX completa continúan pendientes.
 - No publicar porcentaje global hasta cerrar la matriz trazable por requisito. Los porcentajes antiguos de esta hoja son históricos.
 
