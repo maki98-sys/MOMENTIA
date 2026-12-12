@@ -53,7 +53,7 @@ export class DatabaseService implements OnApplicationShutdown {
         },
       };
     } catch (error) {
-      client.release();
+      client.release(error as Error);
       throw error;
     }
   }
