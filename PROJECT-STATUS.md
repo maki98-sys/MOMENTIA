@@ -767,3 +767,10 @@ La auditoría base y el registro detallado de cambios se encuentran en [full-pro
 - Añadidos 7 casos de prueba de fecha/rango y nuevo paso `test:event-dates` en `mobile-check`.
 - CI `48969194840` completó con `success`.
 - La PR #306 se cerró como redundante: el código ya estaba en main; no se fusionó dos veces.
+
+
+### Integración de validación de fechas — 2026-12-12
+- PR #307 integrada en main: backend API y sync offline rechazan `endsAt <= startsAt`; CI API Check y API Coverage de PR aprobaron. Commit merge: `ae54297e6192b436ddf88ce1193a4e626ddc6469`. La ejecución API Check post-merge aún estaba en curso al registrar esta nota; API Coverage post-merge pasó.
+- PR #308 integrada en main: el formulario móvil usa `validateEventDateRange`, elimina el parser permisivo, y `mobile-check` ejecuta `test:event-dates`. Los siete casos específicos y toda la ejecución móvil de PR pasaron. Commit merge: `62483b79040f8c6b4d5faede4a3172dca073e8a3`.
+- Validación posterior al merge de #308: workflow móvil `48971744926` quedó queued al registrar esta nota; pendiente confirmar.
+- Alcance: la validación de calendario/hora y rangos es coherente entre formulario móvil, API directa y sync offline. No equivale a pruebas visuales en dispositivos físicos.
