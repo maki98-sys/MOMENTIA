@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de trabajo:** `docs/arquitectura-y-alcance-v1`  
-**Última actualización de estado:** 2026-12-12. Addenda de PR #295–#318. Último corte aceptado: PR #311–#317; PR #318 sigue en CI. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
+**Última actualización de estado:** 2026-12-12. Addenda de PR #295–#320. Último corte aceptado: PR #311–#320 integradas; workflow Android Debug APK preparado, pendiente de URL de staging y secreto Firebase. No hay porcentaje global vigente publicado; ver matriz trazable pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son el corte histórico del 2026-12-05, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main`, incluidos #311–#317. No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
+> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son el corte histórico del 2026-12-05, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main`, incluidos #311–#320. No reportar el 35.18% ni el 37% provisional anterior como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -810,7 +810,7 @@ Este apartado prevalece sobre los estados históricos de módulos descritos en l
 | #315 | Actualización del addendum de auditoría | PR documental fusionada | Integrada |
 | #316 | Recuperación de cola offline UPLOADING obsoleta con SQLite persistente y reapertura del archivo | Mobile Check verde; incluye typecheck y suites offline/LAN | Integrada |
 | #317 | Auditoría actualizada con PR #314 y #316 | PR documental fusionada | Integrada |
-| #318 | Persistencia de borradores multimedia comprobada con SQLite real: fallo de inserción limpia archivo, copia parcial se elimina y éxito conserva fila/archivo | CI móvil en ejecución al corte | En validación; no contabilizar como integrada |
+| #318 | Persistencia de borradores multimedia comprobada con SQLite real: fallo de inserción limpia archivo, copia parcial se elimina y éxito conserva fila/archivo | Mobile Check #48984429068 verde | Integrada |
 
 ### Estado técnico actualizado
 
@@ -826,3 +826,13 @@ Este apartado prevalece sobre los estados históricos de módulos descritos en l
 2. Las pruebas físicas Android/iOS, APK, descargas, cuentas de proveedores, despliegue y publicación se mostrarán como bloque separado de aceptación y lanzamiento.
 3. No se suman PRs como puntos porcentuales automáticamente; cada cambio se asigna a un requisito ponderado y no puede contarse dos veces.
 4. Mientras no exista esa matriz, se informa qué quedó integrado y qué está pendiente, pero no se inventa un porcentaje global actualizado.
+
+### Actualización posterior — PR #318–#320
+
+| PR | Entrega | Evidencia | Estado al corte |
+|---|---|---|---|
+| #318 | Pruebas con archivos y SQLite real para persistencia/limpieza de borradores multimedia | Mobile Check #48984429068: success, incluyó Expo compatibility, typecheck, SQLite real, offline y LAN | Integrada |
+| #319 | Actualización del control maestro con el criterio separado de código vs aceptación física | PR documental fusionada | Integrada |
+| #320 | Workflow manual para generar un APK Android debug instalable como artefacto CI; documentación de requisitos y pasos | Workflow incorporado; no ejecutado porque falta API de staging HTTPS y secreto MOMENTIA_FIREBASE_API_KEY | Integrada como automatización; APK todavía no generado |
+
+El APK de debug no es un build de publicación. La ejecución requerirá una API de staging accesible desde el teléfono y la Firebase Web API key configurada como secreto de GitHub Actions. Las pruebas físicas se realizarán cuando el APK esté disponible y no se restan del avance de código automatizable.
