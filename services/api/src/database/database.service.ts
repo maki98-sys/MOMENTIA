@@ -44,9 +44,12 @@ export class DatabaseService implements OnApplicationShutdown {
             if (acquired) {
               await client.query("SELECT pg_advisory_unlock_shared(hashtextextended('momentia.sync.authorization', 0))");
             }
-          } finally {
-            client.release();
+          } catch (error) {
+            // Never return a session with a possibly-held advisory lock to the pool.
+            client.release(error as Error);
+            throw error;
           }
+          client.release();
         },
       };
     } catch (error) {
