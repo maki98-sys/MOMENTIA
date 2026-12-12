@@ -38,3 +38,33 @@ export function matchesReceivedUploadPart(
   }
   return true;
 }
+
+
+/**
+ * Reject malformed or ambiguous server part manifests before skipping local work.
+ * Part numbers are zero-based, matching the mobile upload endpoint contract.
+ */
+export function validateReceivedUploadParts(
+  parts: ReceivedUploadPart[],
+  partCount: number,
+): void {
+  if (!Number.isInteger(partCount) || partCount < 1) {
+    throw new Error('Upload part count must be a positive integer.');
+  }
+  const seen = new Set<number>();
+  for (const part of parts) {
+    if (!Number.isInteger(part.partNumber) || part.partNumber < 0 || part.partNumber >= partCount) {
+      throw new Error('The server returned an upload part outside the expected range.');
+    }
+    if (seen.has(part.partNumber)) {
+      throw new Error('The server returned a duplicate upload part.');
+    }
+    seen.add(part.partNumber);
+    if (!Number.isSafeInteger(part.sizeBytes) || part.sizeBytes < 1) {
+      throw new Error('The server returned an invalid upload part size.');
+    }
+    if (!/^[0-9a-f]{64}$/i.test(part.checksumSha256)) {
+      throw new Error('The server returned an invalid upload part checksum.');
+    }
+  }
+}

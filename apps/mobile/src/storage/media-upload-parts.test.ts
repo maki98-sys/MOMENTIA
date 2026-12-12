@@ -29,3 +29,15 @@ test('recognizes a previously received part only when size and checksum match', 
   assert.throws(() => matchesReceivedUploadPart(received, 1, 11, 'a'.repeat(64)));
   assert.throws(() => matchesReceivedUploadPart(received, 1, 12, 'b'.repeat(64)));
 });
+
+
+test('rejects malformed received-part manifests before resuming an upload', async () => {
+  const { validateReceivedUploadParts } = await import('./media-upload-parts');
+  const valid = { partNumber: 0, sizeBytes: 12, checksumSha256: 'a'.repeat(64) };
+  assert.doesNotThrow(() => validateReceivedUploadParts([valid], 2));
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, partNumber: 2 }], 2));
+  assert.throws(() => validateReceivedUploadParts([valid, valid], 2));
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, sizeBytes: 0 }], 2));
+  assert.throws(() => validateReceivedUploadParts([{ ...valid, checksumSha256: 'not-a-hash' }], 2));
+  assert.throws(() => validateReceivedUploadParts([], 0));
+});
