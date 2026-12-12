@@ -572,3 +572,23 @@ La auditoría estática conserva su corte original en `3505f34`. El estado poste
 - CI post-commit `48969194840`: `success`; instalación, compatibilidad Expo, typecheck y todos los tests móviles terminaron correctamente.
 - La PR #306 se cerró sin merge porque los commits ya estaban en `main`; su rama quedó detrás y no debía fusionarse otra vez. La conversación de cierre quedó registrada en la PR.
 - Este cambio mejora la validación del formulario; no altera el contrato de API ni demuestra todavía pruebas visuales en dispositivos físicos.
+
+
+## 24. Integración de validación estricta de fechas — 2026-12-12
+
+### PR #307 — backend
+- Cambió las comparaciones de rangos en `SpacesService` y `SyncService` para exigir estrictamente `endsAt > startsAt`.
+- Incluye creación directa, actualización de evento y operación offline `space.create`.
+- Añade regresiones para finalización igual al inicio.
+- CI de PR: API Check y API Coverage pasaron. Commit merge `ae54297e6192b436ddf88ce1193a4e626ddc6469`.
+- API Coverage post-merge pasó; API Check post-merge estaba ejecutándose al documentar.
+
+### PR #308 — formulario móvil y pipeline
+- Conecta `apps/mobile/app/space-create.tsx` al helper `validateEventDateRange` y elimina el parser permisivo local.
+- Añade `test:event-dates` al package móvil y el paso `Event date and timezone validation tests` al workflow `mobile-check`.
+- Los siete tests de fecha/hora, typecheck y el resto de la suite móvil en CI de PR terminaron success.
+- Commit merge `62483b79040f8c6b4d5faede4a3172dca073e8a3`.
+- Workflow post-merge `48971744926` estaba queued; falta confirmación posterior.
+
+### Resultado funcional
+La misma regla de rango se aplica ahora en el cliente, API directa y sync offline. El helper móvil también rechaza fechas inexistentes, horas fuera de rango y rollover silencioso de calendario, y conserva fechas opcionales y eventos históricos. No se afirma validación física Android/iOS.
