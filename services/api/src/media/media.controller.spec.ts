@@ -85,7 +85,7 @@ describe('MediaController streamed uploads', () => {
       stream.emit('end');
       expect(releaseAuthorizationLock).toHaveBeenCalledTimes(1);
       stream.emit('close');
-      expect(releaseAuthorizationLock).toHaveBeenCalledTimes(2);
+      expect(releaseAuthorizationLock).toHaveBeenCalledTimes(1);
     });
 
     it('streams the original only through the authenticated service path with private no-store headers', async () => {
