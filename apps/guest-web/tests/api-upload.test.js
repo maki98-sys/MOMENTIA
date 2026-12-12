@@ -60,7 +60,7 @@ test("uploads a photo in 8 MB parts, retries a transient failure, and completes 
       return json({ state: "uploaded" });
     }
     if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
-      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId });
+      return json({ state: "uploaded", asset_status: "ready", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum });
     }
     throw new Error("Unexpected request: " + method + " " + url);
   };
@@ -125,7 +125,7 @@ test("resumes a matching interrupted upload without retransmitting saved parts",
     if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
       detailReads += 1;
       if (detailReads === 1) {
-        return json({ id: uploadId, state: "uploading", media_asset_id: mediaAssetId, received_parts: [
+        return json({ id: uploadId, state: "uploading", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum, received_parts: [
           { partNumber: 0, sizeBytes: file.size, checksumSha256: partChecksum }
         ] });
       }
