@@ -156,10 +156,13 @@ describe('NotificationsService', () => {
 
   it('accepts a canonical cursor and passes its timestamp and id to the query', async () => {
     const cursor=Buffer.from(JSON.stringify({createdAt:'2026-11-18T00:00:00.000Z',id:'11111111-1111-4111-8111-111111111111'})).toString('base64url');
-    query.mockResolvedValueOnce({rows:[]});
-    query.mockResolvedValueOnce({rows:[{count:0}]});
+    const clientQuery=jest.fn()
+      .mockResolvedValueOnce({rows:[],rowCount:1})
+      .mockResolvedValueOnce({rows:[]})
+      .mockResolvedValueOnce({rows:[{count:0}]});
+    transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
     await service.list('user-1',cursor,10,true);
-    expect(query.mock.calls[0][1]).toEqual(['user-1','2026-11-18T00:00:00.000Z','11111111-1111-4111-8111-111111111111',true,10]);
+    expect(clientQuery.mock.calls[1][1]).toEqual(['user-1','2026-11-18T00:00:00.000Z','11111111-1111-4111-8111-111111111111',true,10]);
   });
 
   it.each([
