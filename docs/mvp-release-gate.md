@@ -1,0 +1,75 @@
+# MOMENTIA — MVP release gate
+
+**Baseline:** `main` at `d905831a4d1c2f7a4acbffbcfb824770421e52f2` (2026-12-12).  
+**Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
+
+## MVP product promise
+
+A signed-in member can create or join a private event, invite other members, capture/select photos, upload them, add approved media to a collaborative album, and view the album with server-enforced membership permissions. The app retains authorized cached data and queues eligible work while offline; internet synchronization resumes when connectivity returns. A guest can participate through the guest web experience only within the invitation's granted scope.
+
+The MVP is not the complete Momentia vision. Couple journaling, Social Audio playback, full social-network growth features, production LAN transfer, monetization, and public store launch are outside the first release gate unless their acceptance criteria below are explicitly met.
+
+## Release-critical journeys
+
+| ID | Journey | Current repository evidence | MVP acceptance gate |
+|---|---|---|---|
+| MVP-01 | Install and open mobile app | Expo app, route guard, tab navigation, camera/gallery dependencies | Build installs and launches on one supported Android and one iOS device; no startup crash |
+| MVP-02 | Register, verify email, sign in, sign out | Firebase client and MOMENTIA session exchange code; provider configuration is external | Real Firebase project configured; verification, login, refresh, logout and revoked-session paths pass on devices |
+| MVP-03 | Create private event | Event creation screen and spaces API exist | Create event from app; reload and confirm membership/owner role from API |
+| MVP-04 | Invite and join | Event invitation inbox, QR/deep-link route and API invitation flows exist | Second account joins using link/QR; expired, reused and unauthorized tokens are rejected |
+| MVP-05 | Capture/select and upload photos | Capture/composer, multi-selection, multipart upload and worker processing exist | Real photo reaches ready state; upload retry works; rejected/quarantined asset is not shown as published |
+| MVP-06 | Collaborative album | Space album screen, album API and media lifecycle E2E exist | Owner and invited member see authorized album items; removed member loses access |
+| MVP-07 | Guest web participation | PWA invitation, authorized album and multipart upload implementation/tests exist | Supported mobile browsers complete invite and upload; no access outside invite scope |
+| MVP-08 | Offline continuity | SQLite cache, persistent operation/media queues, retry orchestrator and sync pull exist | Airplane-mode read works from authorized cache; queued changes recover after app restart; conflicts and revoked access are handled safely |
+| MVP-09 | Privacy and account safety | API authorization/E2E coverage, media access checks, session lifecycle and privacy endpoints exist | Security regression suite passes; no cross-member media or event access; deletion/export policy reviewed |
+| MVP-10 | Operational deployment | Docker, worker and CI workflows exist | Staging API, PostgreSQL, object storage and worker deployed with secrets/alerts/backups; restore drill succeeds |
+
+## Included in the first MVP
+
+- Account and profile basics.
+- Private events, memberships, invitations and RSVP.
+- Photo capture/selection, resumable upload, processing and collaborative albums.
+- Member-scoped guest web invitation flow.
+- Read-only offline cache plus persistent retry/synchronization for supported operations.
+- Basic social feed only if the event/album journeys are already stable; it must not delay the core event loop.
+- Privacy, reporting and operational minimums required for a controlled beta.
+
+## Explicitly deferred from MVP
+
+- Couple diary editor and end-to-end cryptographic key lifecycle.
+- Social Audio playback SDK, licensing, playback synchronization and background audio.
+- General-purpose public social network, recommendation/discovery and creator growth features.
+- LAN transfer as a release promise. The authenticated transport and durable chunk storage are implemented in pieces, but end-to-end resume negotiation/retransmission and physical-device validation are not yet accepted.
+- Billing, subscriptions, storage upgrades and payment provider activation.
+- App Store / Play Store public release, marketing site and production-scale capacity claims.
+
+## Parallel workstreams
+
+1. **Mobile UX and app integration:** consolidate auth, event creation, invite acceptance, capture, album viewing and account/profile states into one tested path.
+2. **API and data:** close contract gaps across event/member/media/album endpoints; preserve immutable applied migrations; add end-to-end regression coverage for the exact mobile journey.
+3. **Media pipeline:** verify upload → quarantine → worker processing → ready → album visibility and deletion/revocation.
+4. **Offline/sync:** prove restart recovery, idempotency, cursor reset, conflict policy and permission revocation; do not promise background sync when the OS may suspend the app.
+5. **Guest web:** verify browser compatibility, invitation expiry, upload recovery and strict scope isolation.
+6. **Security/operations:** production env validation, rate limits, DAST/security review, monitoring, backups and restore.
+7. **Release engineering:** reproducible Android/iOS builds, staging deployment, smoke tests, beta acceptance and rollback.
+
+## Evidence rules
+
+- A source file or mock test alone is not acceptance evidence.
+- Unit tests prove local behavior; API E2E proves server behavior; neither proves Android/iOS device behavior.
+- MemoryDatabase tests do not count as SQLite integration tests.
+- A green CI run must be attached to the exact commit being assessed.
+- Provider configuration, staging deployment, device tests and store publication remain blocked until the owner completes the required external setup.
+- Never raise the project percentage because a checklist was written. Recalculate only from accepted gates and evidence.
+
+## Definition of MVP-ready
+
+The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have explicit evidence, no open critical/high security issue remains, all release-critical CI workflows are green on the release candidate, the event journey passes with two real accounts, and at least one Android plus one iOS device have completed the journey. Deferred features must be clearly labeled unavailable in the app and in release notes.
+
+## Current baseline notes
+
+- Latest observed main commit: `d905831` (LAN incoming chunk persistence).
+- The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
+- The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
+- LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
+- Firebase, production API/database/storage, Redis multi-instance, push credentials, physical-device validation and store signing are external release dependencies.

@@ -28,6 +28,10 @@ El repositorio ya contiene una API modular con pruebas unitarias y E2E, una app 
 
 La fuente actual de estado es [la auditoría integral del 2026-12-05](docs/audits/full-project-audit-2026-12-05.md). Los informes anteriores se conservan como historial y no deben utilizarse para inferir el porcentaje actual.
 
+## MVP y criterios de entrega
+
+- [Puerta de aceptación del MVP](docs/mvp-release-gate.md): alcance de la primera beta controlada, recorridos críticos, criterios verificables y funciones aplazadas.
+
 ## Documentación
 
 - [Visión y alcance](docs/00-vision-y-alcance.md)
