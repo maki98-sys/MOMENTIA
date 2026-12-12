@@ -1171,4 +1171,37 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     await expect(service.getUpload(otherUserId, uploadId)).rejects.toMatchObject({ status: 404 });
   });
 
+
+  it('reuses the same upload for a retried mobile draft idempotency key', async () => {
+    await seedUpload();
+    const idempotencyKey = 'mobile-draft-' + randomUUID();
+    const input = {
+      fileName: 'momentia-restart.jpg',
+      mimeType: 'image/jpeg',
+      sizeBytes: file.length,
+      checksumSha256: sha256(file),
+      gpsConsent: false,
+    };
+
+    const first = await service.createUpload(userId, input, idempotencyKey);
+    const retry = await service.createUpload(userId, input, idempotencyKey);
+
+    expect(retry).toMatchObject({
+      upload_id: first.upload_id,
+      media_asset_id: first.media_asset_id,
+      state: first.state,
+    });
+
+    const rows = await pool.query(
+      'SELECT count(*)::int total FROM media_uploads WHERE uploader_id=$1 AND idempotency_key=$2',
+      [userId, idempotencyKey],
+    );
+    expect(rows.rows[0].total).toBe(1);
+
+    await expect(service.createUpload(userId, {
+      ...input,
+      checksumSha256: '0'.repeat(64),
+    }, idempotencyKey)).rejects.toMatchObject({ status: 409 });
+  });
+
 });
