@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { buildPendingMediaDraftQuery } from './media-draft-recovery.ts';
+
+test('a process-restarted UPLOADING draft stays due and retains its idempotent upload identity', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'momentia-media-restart-'));
+  const path = join(directory, 'momentia.db');
+  const now = '2026-12-12T17:00:00.000Z';
+  try {
+    let db = new DatabaseSync(path);
+    db.exec(`
+      CREATE TABLE media_drafts (
+        draft_id TEXT PRIMARY KEY NOT NULL,
+        local_uri TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        sync_state TEXT NOT NULL,
+        upload_id TEXT,
+        remote_media_asset_id TEXT,
+        next_retry_at TEXT,
+        created_at TEXT NOT NULL
+      );
+    `);
+    db.prepare(`INSERT INTO media_drafts
+      (draft_id,local_uri,file_name,sync_state,upload_id,remote_media_asset_id,next_retry_at,created_at)
+      VALUES(?,?,?,?,?,?,?,?)`).run(
+        'draft-stopped-mid-transfer', 'file:///photo.jpg', 'photo.jpg', 'UPLOADING',
+        'upload-existing', 'asset-existing', null, '2026-12-12T16:00:00.000Z',
+      );
+    db.prepare(`INSERT INTO media_drafts
+      (draft_id,local_uri,file_name,sync_state,next_retry_at,created_at)
+      VALUES(?,?,?,?,?,?)`).run(
+        'draft-backoff', 'file:///later.jpg', 'later.jpg', 'FAILED',
+        '2026-12-12T18:00:00.000Z', '2026-12-12T16:01:00.000Z',
+      );
+    db.close();
+
+    // Simulate the app being killed and the local database being reopened.
+    db = new DatabaseSync(path);
+    const due = db.prepare(buildPendingMediaDraftQuery(50, true, now).sql)
+      .all(...buildPendingMediaDraftQuery(50, true, now).params);
+    assert.equal(due.length, 1);
+    assert.equal(due[0].draft_id, 'draft-stopped-mid-transfer');
+    assert.equal(due[0].upload_id, 'upload-existing');
+    assert.equal(due[0].remote_media_asset_id, 'asset-existing');
+    // draft_id remains the stable idempotency key used by POST /media/uploads.
+    assert.equal(due[0].draft_id, 'draft-stopped-mid-transfer');
+
+    const manual = buildPendingMediaDraftQuery(50, false, now);
+    const allPending = db.prepare(manual.sql).all(...manual.params);
+    assert.deepEqual(allPending.map(row => row.draft_id), [
+      'draft-stopped-mid-transfer',
+      'draft-backoff',
+    ]);
+    db.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
