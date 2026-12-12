@@ -9,7 +9,7 @@ const read = path => readFileSync(resolve(root, path), "utf8");
 
 test("service worker precaches every local JavaScript module in the guest app import graph", () => {
   const worker = read("sw.js");
-  const shellMatch = worker.match(/const SHELL = \\[([\\s\\S]*?)\\];/);
+  const shellMatch = worker.match(/const SHELL = \[([\s\S]*?)\];/);
   assert.ok(shellMatch, "service worker must declare its app shell");
   const cached = new Set([...shellMatch[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
 
@@ -18,11 +18,11 @@ test("service worker precaches every local JavaScript module in the guest app im
     if (visited.has(path)) return;
     visited.add(path);
     const source = read(path);
-    for (const match of source.matchAll(/from\\s+["'](\\.\\/[^"']+\\.js)["']/g)) {
+    for (const match of source.matchAll(/from\s+["'](\.\/[^"']+\.js)["']/g)) {
       const resolved = resolve(dirname(resolve(root, path)), match[1]);
       const relative = resolved.slice(root.length + 1).split(sep).join("/");
       const url = "/" + relative;
-      assert.ok(cached.has(url), `missing offline cache entry for ${url}`);
+      assert.ok(cached.has(url), \`missing offline cache entry for \${url}\`);
       visit(relative);
     }
   };
@@ -32,11 +32,11 @@ test("service worker precaches every local JavaScript module in the guest app im
 
 test("runtime deployment configuration is never precached and always bypasses the cache", () => {
   const worker = read("sw.js");
-  const shellMatch = worker.match(/const SHELL = \\[([\\s\\S]*?)\\];/);
+  const shellMatch = worker.match(/const SHELL = \[([\s\S]*?)\];/);
   assert.ok(shellMatch);
   const cached = new Set([...shellMatch[1].matchAll(/"([^"]+)"/g)].map(match => match[1]));
   assert.equal(cached.has("/config.js"), false);
-  assert.match(worker, /url\\.pathname === "\\/config\\.js"/);
-  assert.match(worker, /fetch\\(request, \\{ cache: "no-store" \\}\\)/);
-  assert.match(worker, /if \\(url\\.pathname === "\\/config\\.js"\\) \\{[\\s\\S]*?event\\.respondWith\\(fetch\\(request, \\{ cache: "no-store" \\} \\)\\);[\\s\\S]*?return;/);
+  assert.match(worker, /url\.pathname === "\/config\.js"/);
+  assert.match(worker, /fetch\(request, \{ cache: "no-store" \}\)/);
+  assert.match(worker, /if \(url\.pathname === "\/config\.js"\) \{[\s\S]*?event\.respondWith\(fetch\(request, \{ cache: "no-store" \}\)\);[\s\S]*?return;/);
 });
