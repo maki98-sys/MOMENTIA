@@ -11,7 +11,7 @@ function deferred<T>() {
 test('queues a manual retry requested while automatic sync is already running', async () => {
   const first = deferred<string[]>();
   const calls: boolean[] = [];
-  const coordinate = createMediaSyncCoordinator<boolean>(async force => {
+  const coordinate = createMediaSyncCoordinator<string>(async force => {
     calls.push(force);
     if (calls.length === 1) return first.promise;
     return ['manual-retry'];
