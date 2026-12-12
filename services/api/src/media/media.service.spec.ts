@@ -680,14 +680,17 @@ describe('MediaService asset read contracts',()=>{
   });
   const openReadStream=jest.fn().mockResolvedValueOnce({stream,sizeBytes:4096});
   const media=new MediaService({acquireAuthorizationReadLock} as unknown as DatabaseService,{openReadStream} as any);
-  await expect(media.openAssetContent('viewer',assetId)).resolves.toEqual({
+  const opened=await media.openAssetContent('viewer',assetId);
+  expect(opened).toMatchObject({
    stream,mimeType:'image/jpeg',filename:'memory.jpg',sizeBytes:4096,
-   releaseAuthorizationLock,
+   releaseAuthorizationLock:expect.any(Function),
   });
   expect(clientQuery).toHaveBeenCalledTimes(1);
   expect(clientQuery.mock.calls[0][0]).toContain("a.status='ready'");
   expect(openReadStream).toHaveBeenCalledWith('original/asset.jpg',4096,'s3');
   expect(releaseAuthorizationLock).not.toHaveBeenCalled();
+  await opened.releaseAuthorizationLock();
+  expect(releaseAuthorizationLock).toHaveBeenCalledTimes(1);
  });
 
  it('returns public asset metadata and variants without internal storage identifiers',async()=>{
