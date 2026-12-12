@@ -83,4 +83,13 @@ export function assertUploadAssetNotRejected(assetStatus: string, moderationScan
   if (assetStatus === 'rejected' || assetStatus === 'deleted' || moderationScanStatus === 'rejected') {
     throw new MediaUploadRejectedError();
   }
+  if (assetStatus === 'failed') {
+    throw new Error('El procesamiento de esta fotografía terminó con error.');
+  }
+}
+
+/** Only a fully processed asset may move the local draft into SYNCED. */
+export function getMediaUploadSyncDecision(assetStatus: string, moderationScanStatus?: string | null): 'READY' | 'PROCESSING' {
+  assertUploadAssetNotRejected(assetStatus, moderationScanStatus);
+  return assetStatus === 'ready' ? 'READY' : 'PROCESSING';
 }
