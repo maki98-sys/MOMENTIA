@@ -25,7 +25,8 @@
     "test:lan-receipt": "tsx --test src/storage/lan-transfer-receipt.test.ts",
     "test:lan-durable-transfer": "tsx --test src/storage/lan-durable-transfer.test.ts",
     "test:event-dates": "tsx --test src/storage/event-dates.test.ts",
-    "test:lan-transfer-resume-sqlite": "node --import tsx --test src/storage/lan-transfer-resume.sqlite.test.mjs"
+    "test:lan-transfer-resume-sqlite": "node --import tsx --test src/storage/lan-transfer-resume.sqlite.test.mjs",
+    "test:media-sync-coordinator": "tsx --test src/storage/media-sync-coordinator.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",

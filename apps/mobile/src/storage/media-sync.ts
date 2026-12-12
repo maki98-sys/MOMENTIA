@@ -8,6 +8,7 @@ import { tokenStore } from '../auth/token-store';
 import { apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
 import { listPendingMediaDrafts, MediaDraft } from './media-drafts';
+import { createMediaSyncCoordinator } from './media-sync-coordinator';
 import {
   getUploadPartCount,
   getUploadPartRange,
@@ -40,7 +41,6 @@ export type MediaSyncResult = {
 };
 
 const MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
-let syncInFlight: Promise<MediaSyncResult[]> | null = null;
 
 function mimeForDraft(draft: MediaDraft): string {
   const mime = draft.mime_type || 'image/jpeg';
@@ -274,10 +274,10 @@ async function runPendingMediaSync(forceRetry = false): Promise<MediaSyncResult[
   return results;
 }
 
+const coordinateMediaSync = createMediaSyncCoordinator<MediaSyncResult>(
+  forceRetry => runPendingMediaSync(forceRetry),
+);
+
 export function syncPendingMedia(options: { forceRetry?: boolean } = {}): Promise<MediaSyncResult[]> {
-  if (syncInFlight) return syncInFlight;
-  syncInFlight = runPendingMediaSync(options.forceRetry === true).finally(() => {
-    syncInFlight = null;
-  });
-  return syncInFlight;
+  return coordinateMediaSync(options.forceRetry === true);
 }
