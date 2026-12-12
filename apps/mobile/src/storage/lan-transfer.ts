@@ -132,6 +132,8 @@ export async function sendLanScopedBundle(
 export function createLanTransferReceiver(options: {
   scope: LanAuthorizationScope;
   onComplete(value: unknown, result: LanTransferResult): Promise<void> | void;
+  onManifest?(manifest: { transferId: string; scope: LanAuthorizationScope; byteLength: number; chunkCount: number; sha256: string }): Promise<void> | void;
+  onChunk?(manifest: { transferId: string; scope: LanAuthorizationScope; byteLength: number; chunkCount: number; sha256: string }, chunk: { index: number; data: string }): Promise<void> | void;
   onError?(error: Error): void;
 }): LanTransferReceiver {
   let manifest: Manifest | null = null;
@@ -183,6 +185,8 @@ export function createLanTransferReceiver(options: {
         }
         manifest = parsed as unknown as Manifest;
         chunks = new Array(manifest.chunkCount);
+        await options.onManifest?.({ transferId: manifest.transferId, scope: manifest.scope,
+          byteLength: manifest.byteLength, chunkCount: manifest.chunkCount, sha256: manifest.sha256 });
         return;
       }
 
@@ -204,6 +208,17 @@ export function createLanTransferReceiver(options: {
       if (bytes.length !== expectedLength || receivedBytes + bytes.length > activeManifest.byteLength) {
         bytes.fill(0);
         return fail('La longitud del fragmento LAN no coincide con el manifiesto.');
+      }
+      try {
+        await options.onChunk?.(
+          { transferId: activeManifest.transferId, scope: activeManifest.scope,
+            byteLength: activeManifest.byteLength, chunkCount: activeManifest.chunkCount, sha256: activeManifest.sha256 },
+          { index, data: parsed.data },
+        );
+      } catch (error) {
+        bytes.fill(0);
+        close();
+        throw error;
       }
       chunks[index] = bytes;
       receivedBytes += bytes.length;

@@ -7,6 +7,7 @@ import {
   type LanTransferResult,
 } from './lan-transfer';
 import type { LanAuthorizationScope } from './lan-authenticated-connection';
+import { beginLanResumableTransfer, markLanResumableTransferStaged, persistLanResumableChunk } from './lan-transfer-resume';
 
 const MAX_TRANSFER_BYTES = 8 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -216,9 +217,18 @@ export function createLanTransferInboxReceiver(options: {
   return createLanTransferReceiver({
     scope: options.scope,
     onError: options.onError,
+    async onManifest(manifest) {
+      const db = await (options.getDatabase ?? defaultDatabaseProvider)();
+      await beginLanResumableTransfer(db, manifest);
+    },
+    async onChunk(manifest, chunk) {
+      const db = await (options.getDatabase ?? defaultDatabaseProvider)();
+      await persistLanResumableChunk(db, manifest.transferId, manifest.scope, chunk.index, chunk.data);
+    },
     async onComplete(value, result) {
       const db = await (options.getDatabase ?? defaultDatabaseProvider)();
       const persisted = await persistLanReceivedBundle(db, options.scope, value, result);
+      await markLanResumableTransferStaged(db, result.transferId, options.scope);
       await options.onStored?.(persisted);
     },
   });
