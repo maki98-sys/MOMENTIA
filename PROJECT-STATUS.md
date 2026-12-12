@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de referencia:** `main`  
-**Última actualización de estado:** 2026-12-12. Auditoría y addendum actualizados hasta PR #332; HEAD funcional verificado: `ed48b7f49014ebbbf38849cf4c17abdc6d41ce96` (posteriormente se añadió una actualización documental). PR #311–#332 integradas. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente. Los controles CI pre-merge de PR #331 y #332 pasaron; CI post-merge de #332 estaba en ejecución al último corte.
+**Última actualización de estado:** 2026-12-12. Auditoría y addendum actualizados hasta PR #333; HEAD funcional verificado: `573185989e5b7041443e714c0adace4b0622c293`. PR #311–#333 integradas. PR #333 cierra en código la revocación durante transferencias multimedia activas; CI pre-merge API y cobertura pasaron. CI post-merge de #333 estaba en cola al último corte. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda registran cambios posteriores en `main` hasta PR #324; PR #325 consolidó el estado y no añadió funcionalidad. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
+> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. El addendum de auditoría registra cambios posteriores en `main` hasta PR #333. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
