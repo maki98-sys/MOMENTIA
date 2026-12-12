@@ -42,6 +42,8 @@ jobs:
         run: npm run test:media-upload
       - name: Manual media retry coordination tests
         run: npm run test:media-sync-coordinator
+      - name: Media draft file cleanup tests
+        run: npm run test:media-draft-file
       - name: Bounded multi-photo selection tests
         run: npm run test:media-selection
       - name: Offline queue stale recovery tests
