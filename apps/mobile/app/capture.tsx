@@ -27,7 +27,7 @@ export default function CaptureScreen() {
       const uploaded = results.filter(item => item.state === 'SYNCED').length;
       const failed = results.filter(item => item.state === 'FAILED').length;
       const skipped = results.filter(item => item.state === 'SKIPPED').length;
-      setSyncMessage(`${uploaded} enviada(s); ${failed} con error; ${skipped} pendiente(s) de reintento o sin conexión. Los archivos enviados quedan en cuarentena hasta su revisión.`);
+      setSyncMessage(`${uploaded} fotografía(s) aprobada(s) y lista(s); ${failed} con error; ${skipped} pendiente(s) de revisión, reintento o conexión.`);
       await refresh();
     } catch (error) {
       setSyncMessage(error instanceof Error ? error.message : 'No se pudo iniciar la sincronización.');
@@ -105,7 +105,7 @@ export default function CaptureScreen() {
           </Pressable>
         </View>
         {busy ? <ActivityIndicator color="#FFFFFF" style={{ marginTop: 18 }} /> : null}
-        <Pressable disabled={busy || drafts.every(item => item.sync_state === 'SYNCED')} style={styles.syncButton} onPress={() => void synchronize()}>
+        <Pressable disabled={busy || drafts.every(item => item.sync_state === 'SYNCED' || item.is_terminal === 1)} style={styles.syncButton} onPress={() => void synchronize()}>
           <Text style={styles.primaryText}>{busy ? 'Procesando…' : 'Sincronizar fotografías pendientes'}</Text>
         </Pressable>
         {syncMessage ? <Text style={styles.syncMessage}>{syncMessage}</Text> : null}
@@ -121,7 +121,7 @@ export default function CaptureScreen() {
               <View key={item.draft_id} style={styles.photoCard}>
                 <Image source={{ uri: item.local_uri }} style={styles.photo} />
                 <Text style={styles.photoName} numberOfLines={1}>{item.file_name}</Text>
-                <Text style={item.sync_state === 'SYNCED' ? styles.syncedLabel : item.sync_state === 'FAILED' ? styles.errorLabel : item.sync_state === 'UPLOADING' ? styles.uploadingLabel : styles.localLabel}>{item.sync_state === 'SYNCED' ? 'ENVIADA · EN CUARENTENA' : item.sync_state === 'FAILED' ? 'ERROR · REINTENTO PROGRAMADO' : item.sync_state === 'UPLOADING' ? 'CARGA INTERRUMPIDA O EN CURSO' : 'SOLO EN ESTE DISPOSITIVO'}</Text>
+                <Text style={item.is_terminal === 1 ? styles.errorLabel : item.sync_state === 'SYNCED' ? styles.syncedLabel : item.sync_state === 'FAILED' ? styles.errorLabel : item.sync_state === 'UPLOADING' ? styles.uploadingLabel : styles.localLabel}>{item.is_terminal === 1 ? (item.last_error?.toLowerCase().includes('rechaz') ? 'RECHAZADA · NO SE REINTENTARÁ' : 'ERROR DEFINITIVO · NO SE REINTENTARÁ') : item.sync_state === 'SYNCED' ? 'APROBADA · LISTA PARA EL ÁLBUM' : item.sync_state === 'FAILED' ? 'ERROR · REINTENTO PROGRAMADO' : item.sync_state === 'UPLOADING' ? 'CARGA INTERRUMPIDA O EN CURSO' : 'SOLO EN ESTE DISPOSITIVO'}</Text>
                 {item.attempt_count > 0 ? <Text style={styles.metaText}>Intentos: {item.attempt_count}</Text> : null}
                 {item.next_retry_at ? <Text style={styles.metaText}>Próximo intento: {new Date(item.next_retry_at).toLocaleString()}</Text> : null}
                 {item.last_error ? <Text style={styles.errorText} numberOfLines={2}>{item.last_error}</Text> : null}
