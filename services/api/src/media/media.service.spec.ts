@@ -624,14 +624,14 @@ describe('MediaService asset read contracts',()=>{
 
  it('returns a requested variant with a safe derived filename',async()=>{
   const query=jest.fn().mockResolvedValueOnce(row([{storage_key:'variants/preview.webp',mime_type:'image/webp',size_bytes:512,storage_provider:'s3'}]));
-  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row([{storage_key:'variants/preview.webp',mime_type:'image/webp',size_bytes:512,storage_provider:'s3'}]));
   const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
   const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   await expect(media.getAssetContent('viewer',assetId,'preview')).resolves.toEqual({
    storageKey:'variants/preview.webp',mimeType:'image/webp',filename:'preview.webp',
    sizeBytes:512,storageProvider:'s3',
   });
-  expect(query.mock.calls[0][1]).toEqual([assetId,'preview']);
+  expect(clientQuery.mock.calls[2][1]).toEqual([assetId,'preview']);
  });
 
  it('rejects unsupported or missing variants without exposing storage details',async()=>{
@@ -643,8 +643,7 @@ describe('MediaService asset read contracts',()=>{
   await expect(media.getAssetContent('viewer',assetId,'raw')).rejects.toBeInstanceOf(BadRequestException);
   expect(query).not.toHaveBeenCalled();
 
-  clientQuery.mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
-  query.mockResolvedValueOnce(row());
+  clientQuery.mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row());
   await expect(media.getAssetContent('viewer',assetId,'thumbnail')).rejects.toBeInstanceOf(NotFoundException);
  });
 
@@ -664,7 +663,7 @@ describe('MediaService asset read contracts',()=>{
  it('returns public asset metadata and variants without internal storage identifiers',async()=>{
   const variants=[{variant_type:'thumbnail',mime_type:'image/webp',size_bytes:256,width:160,height:90}];
   const query=jest.fn().mockResolvedValueOnce(row(variants));
-  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset]));
+  const clientQuery=jest.fn().mockResolvedValueOnce(row()).mockResolvedValueOnce(row([asset])).mockResolvedValueOnce(row(variants));
   const transaction=jest.fn(async(work:any)=>work({query:clientQuery}));
   const media=new MediaService({query,transaction} as unknown as DatabaseService,{openReadStream:jest.fn()} as any);
   const result=await media.getAsset('viewer',assetId);
@@ -677,8 +676,8 @@ describe('MediaService asset read contracts',()=>{
   });
   expect(result).not.toHaveProperty('storage_key_original');
   expect(result).not.toHaveProperty('storage_provider');
-  expect(query.mock.calls[0][0]).toContain('FROM media_variants');
-  expect(query.mock.calls[0][1]).toEqual([assetId]);
+  expect(clientQuery.mock.calls[2][0]).toContain('FROM media_variants');
+  expect(clientQuery.mock.calls[2][1]).toEqual([assetId]);
  });
 
  it('does not return media that the viewer is not authorized to access',async()=>{
