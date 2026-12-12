@@ -45,7 +45,10 @@ La fuente actual de estado es [la auditoría integral del 2026-12-05](docs/audit
 - [Carga y transferencia multimedia](docs/08-media-upload-transfer.md)
 - [Roadmap y calidad](docs/08-roadmap-y-calidad.md)
 - [Decisiones pendientes](docs/09-decisiones-pendientes.md)
-- [Auditoría integral actual](docs/audits/full-project-audit-2026-12-05.md)
+- [Auditoría integral base](docs/audits/full-project-audit-2026-12-05.md)
+- [Addendum técnico 12-12-2026](docs/audits/addendum-2026-12-12-pr311-313.md)
+- [Control maestro actualizado](PROJECT-STATUS.md)
+- [Generación de APK Android debug](apps/mobile/README.md#generar-apk-de-prueba-android)
 
 ## Desarrollo local
 
