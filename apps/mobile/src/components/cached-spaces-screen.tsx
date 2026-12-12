@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
@@ -33,6 +33,7 @@ type Props = {
   emptyTitle: string;
   emptyDescription: string;
   icon: string;
+  refreshKey?: number;
 };
 
 const visibilityLabel: Record<SpaceRecord['visibility'], string> = {
@@ -54,6 +55,7 @@ export function CachedSpacesScreen(props: Props) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const previousRefreshKeyRef = useRef(props.refreshKey);
 
   const loadCache = useCallback(async () => {
     const rows = await getCachedSyncSection<SpaceRecord>('spaces');
@@ -96,6 +98,12 @@ export function CachedSpacesScreen(props: Props) {
     void initialize();
     return () => { active = false; };
   }, [props.type, refresh]);
+
+  useEffect(() => {
+    if (previousRefreshKeyRef.current === props.refreshKey) return;
+    previousRefreshKeyRef.current = props.refreshKey;
+    void refresh();
+  }, [props.refreshKey, refresh]);
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>

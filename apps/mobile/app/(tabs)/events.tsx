@@ -1,12 +1,15 @@
+import { useState } from 'react';
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CachedSpacesScreen } from '../../src/components/cached-spaces-screen';
 import { EventInvitationInbox } from '../../src/components/event-invitation-inbox';
 
 export default function EventsScreen() {
+  const [refreshKey, setRefreshKey] = useState(0);
   return (
     <View style={styles.container}>
       <CachedSpacesScreen
+        refreshKey={refreshKey}
         type="EVENT"
         eyebrow="MOMENTIA / EVENTOS"
         title="Recuerdos compartidos"
@@ -15,7 +18,7 @@ export default function EventsScreen() {
         emptyTitle="Todavía no tienes eventos"
         emptyDescription="Cuando formes parte de un evento, aparecerá aquí. La lista utiliza tu copia autorizada y se puede actualizar al recuperar conexión."
       />
-      <EventInvitationInbox />
+      <EventInvitationInbox onAccepted={() => setRefreshKey(current => current + 1)} />
       <Link href="/event-invite/scan" asChild>
         <Pressable style={styles.scan}><Text style={styles.scanText}>▦  Escanear invitación QR</Text></Pressable>
       </Link>
