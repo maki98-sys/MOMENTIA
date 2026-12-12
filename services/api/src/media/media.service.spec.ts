@@ -631,7 +631,7 @@ describe('MediaService asset read contracts',()=>{
    storageKey:'variants/preview.webp',mimeType:'image/webp',filename:'preview.webp',
    sizeBytes:512,storageProvider:'s3',
   });
-  expect(query.mock.calls[1][1]).toEqual([assetId,'preview']);
+  expect(query.mock.calls[0][1]).toEqual([assetId,'preview']);
  });
 
  it('rejects unsupported or missing variants without exposing storage details',async()=>{
@@ -677,8 +677,8 @@ describe('MediaService asset read contracts',()=>{
   });
   expect(result).not.toHaveProperty('storage_key_original');
   expect(result).not.toHaveProperty('storage_provider');
-  expect(query.mock.calls[1][0]).toContain('FROM media_variants');
-  expect(query.mock.calls[1][1]).toEqual([assetId]);
+  expect(query.mock.calls[0][0]).toContain('FROM media_variants');
+  expect(query.mock.calls[0][1]).toEqual([assetId]);
  });
 
  it('does not return media that the viewer is not authorized to access',async()=>{
