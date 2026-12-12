@@ -46,6 +46,7 @@ export const environmentSchema = Joi.object({
     otherwise: Joi.string().valid('local', 's3').default('local'),
   }),
   MEDIA_UPLOAD_STAGING_MAX_CONCURRENT: Joi.number().integer().min(1).max(32).default(4),
+  MEDIA_READ_STREAM_MAX_CONCURRENT: Joi.number().integer().min(1).max(8).default(3),
   MEDIA_UPLOAD_ASSEMBLY_MAX_CONCURRENT: Joi.number().integer().min(1).max(8).default(2),
   MEDIA_S3_BUCKET: Joi.when('MEDIA_STORAGE_PROVIDER',{is:'s3',then:Joi.string().min(3).required(),otherwise:Joi.string().allow('')}),
   MEDIA_S3_REGION: Joi.string().min(1).default('us-east-1'),
