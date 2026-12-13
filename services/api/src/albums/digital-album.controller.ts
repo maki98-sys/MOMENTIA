@@ -10,7 +10,7 @@ export class DigitalAlbumController {
   constructor(private readonly albums: AlbumsService) {}
 
   @Get('digital-album')
-  list(@Req() req: Request & AuthenticatedRequest, @Query('limit') limit?: string) {
-    return this.albums.listDigitalAlbum(req.userId!, Number(limit) || 60);
+  list(@Req() req: Request & AuthenticatedRequest, @Query('limit') limit?: string, @Query('cursor') cursor?: string, @Query('cursorId') cursorId?: string) {
+    return this.albums.listDigitalAlbum(req.userId!, Number(limit) || 60, cursor, cursorId);
   }
 }

@@ -18,8 +18,8 @@ describe('DigitalAlbumController', () => {
 
   it('uses the authenticated account and clamps service limits', () => {
     listDigitalAlbum.mockReturnValueOnce({ items: [], events: [], total: 0, limit: 100 });
-    expect(controller.list(request, '250')).toEqual({ items: [], events: [], total: 0, limit: 100 });
-    expect(listDigitalAlbum).toHaveBeenCalledWith(request.userId, 250);
+    expect(controller.list(request, '250', '2026-12-01T00:00:00.000Z', '123e4567-e89b-42d3-a456-426614174000')).toEqual({ items: [], events: [], total: 0, limit: 100 });
+    expect(listDigitalAlbum).toHaveBeenCalledWith(request.userId, 250, '2026-12-01T00:00:00.000Z', '123e4567-e89b-42d3-a456-426614174000');
   });
 
   it('uses a default page size when the query is missing', () => {

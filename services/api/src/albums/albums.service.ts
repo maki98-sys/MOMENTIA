@@ -285,8 +285,14 @@ export class AlbumsService {
    * through an active membership in the source event/circle/couple album.
    * It deliberately references the original asset and album; it never copies media.
    */
-  async listDigitalAlbum(userId: string, limit = 60) {
+  async listDigitalAlbum(userId: string, limit = 60, cursor?: string, cursorId?: string) {
     const pageSize = Math.min(Math.max(Number(limit) || 60, 1), 100);
+    if ((cursor && Number.isNaN(Date.parse(cursor))) || (!!cursor !== !!cursorId)) {
+      throw new BadRequestException('Both a valid cursor timestamp and cursorId are required.');
+    }
+    if (cursorId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(cursorId)) {
+      throw new BadRequestException('cursorId must be a UUID.');
+    }
     return this.db.transaction(async client => {
       await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
       const items = await client.query(
@@ -315,10 +321,14 @@ export class AlbumsService {
                 OR (b.blocker_id = $1 AND b.blocked_id = i.added_by)
                 OR (b.blocker_id = i.added_by AND b.blocked_id = $1)
            )
-         ORDER BY COALESCE(ed.starts_at, s.created_at) DESC, i.created_at DESC, i.id DESC
+         AND ($3::timestamptz IS NULL OR (i.created_at,i.id)<($3::timestamptz,$4::uuid))
+         ORDER BY i.created_at DESC, i.id DESC
          LIMIT $2`,
-        [userId, pageSize],
+        [userId, pageSize + 1, cursor ?? null, cursorId ?? null],
       );
+      const hasMore = items.rows.length > pageSize;
+      const pageItems = items.rows.slice(0, pageSize);
+      const lastItem = pageItems[pageItems.length - 1] as Record<string, unknown> | undefined;
       const events = await client.query(
         `SELECT s.id AS event_id, s.name AS event_name, s.type AS event_type,
                 s.owner_id AS event_owner_id, s.created_at AS event_created_at,
@@ -366,10 +376,11 @@ export class AlbumsService {
         [userId],
       );
       return {
-        items: items.rows,
+        items: pageItems,
         events: events.rows,
         total: Number(total.rows[0]?.total ?? 0),
         limit: pageSize,
+        nextCursor: hasMore && lastItem ? { addedAt: lastItem.added_at, id: lastItem.item_id } : null,
       };
     });
   }

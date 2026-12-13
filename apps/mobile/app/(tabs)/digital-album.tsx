@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
@@ -13,9 +13,9 @@ type DigitalAlbumItem = {
 };
 type DigitalAlbumEvent = {
   event_id: string; event_name: string; event_type: 'EVENT' | 'COUPLE' | 'CIRCLE';
-  event_starts_at: string | null; event_created_at: string; photo_count: number;
+  event_owner_id: string; event_starts_at: string | null; event_created_at: string; photo_count: number;
 };
-type DigitalAlbumResponse = { items: DigitalAlbumItem[]; events: DigitalAlbumEvent[]; total: number; limit: number };
+type DigitalAlbumResponse = { items: DigitalAlbumItem[]; events: DigitalAlbumEvent[]; total: number; limit: number; nextCursor: { addedAt: string; id: string } | null };
 
 function dateLabel(value?: string | null) {
   if (!value) return 'Fecha no disponible';
@@ -29,6 +29,9 @@ function typeLabel(type: DigitalAlbumEvent['event_type']) {
 export default function DigitalAlbumScreen() {
   const [data, setData] = useState<DigitalAlbumResponse | null>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [userId, setUserId] = useState('');
+  const [filter, setFilter] = useState<'all' | 'sent' | 'received'>('all');
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -36,12 +39,14 @@ export default function DigitalAlbumScreen() {
     setLoading(true);
     setError('');
     try {
-      const [result, accessToken] = await Promise.all([
-        apiRequest<DigitalAlbumResponse>('/me/digital-album?limit=100'),
+      const [result, accessToken, account] = await Promise.all([
+        apiRequest<DigitalAlbumResponse>('/me/digital-album?limit=60'),
         tokenStore.get(),
+        apiRequest<{ id: string }>('/me'),
       ]);
       setData(result);
       setToken(accessToken);
+      setUserId(account.id);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo cargar tu Álbum Digital.');
     } finally {
@@ -50,6 +55,22 @@ export default function DigitalAlbumScreen() {
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  const visibleItems = useMemo(() => (data?.items ?? []).filter(item => filter === 'all' || item.direction === filter), [data?.items, filter]);
+
+  const loadMore = async () => {
+    if (!data?.nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const query = new URLSearchParams({ limit: String(data.limit), cursor: data.nextCursor.addedAt, cursorId: data.nextCursor.id });
+      const page = await apiRequest<DigitalAlbumResponse>(`/me/digital-album?${query.toString()}`);
+      setData(current => current ? { ...current, items: [...current.items, ...(page.items ?? []).filter(item => !current.items.some(existing => existing.item_id === item.item_id))], nextCursor: page.nextCursor } : page);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudieron cargar más recuerdos.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -61,10 +82,15 @@ export default function DigitalAlbumScreen() {
         <View><Text style={styles.metric}>{data?.events.length ?? 0}</Text><Text style={styles.metricLabel}>Eventos y espacios</Text></View>
       </View>
       <Pressable onPress={() => void refresh()} style={styles.refresh}><Text style={styles.refreshText}>Actualizar biblioteca</Text></Pressable>
+      <View style={styles.filters}>
+        {([{ value: 'all', label: 'Todas' }, { value: 'sent', label: 'Enviadas' }, { value: 'received', label: 'Recibidas' }] as const).map(option => (
+          <Pressable key={option.value} onPress={() => setFilter(option.value)} style={[styles.filter, filter === option.value && styles.filterSelected]}><Text style={[styles.filterText, filter === option.value && styles.filterTextSelected]}>{option.label}</Text></Pressable>
+        ))}
+      </View>
       {loading ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 24 }} /> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      {!loading && data?.items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Todavía no tienes fotografías</Text><Text style={styles.emptyText}>Cuando compartas o recibas fotos en un evento autorizado, aparecerán aquí.</Text></View> : null}
-      {data?.items.map(item => (
+      {!loading && visibleItems.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Todavía no tienes fotografías</Text><Text style={styles.emptyText}>Cuando compartas o recibas fotos en un evento autorizado, aparecerán aquí.</Text></View> : null}
+      {visibleItems.map(item => (
         <View key={item.item_id} style={styles.photoRow}>
           {token ? <Image source={{ uri: `${env.apiUrl}/media/assets/${encodeURIComponent(item.media_asset_id)}/content`, headers: { Authorization: `Bearer ${token}` } }} style={styles.thumbnail} /> : <View style={styles.thumbnail} />}
           <View style={styles.photoDetails}>
@@ -78,12 +104,13 @@ export default function DigitalAlbumScreen() {
           </View>
         </View>
       ))}
+      {data?.nextCursor ? <Pressable disabled={loadingMore} onPress={() => void loadMore()} style={styles.loadMore}><Text style={styles.refreshText}>{loadingMore ? 'Cargando…' : 'Cargar más fotografías'}</Text></Pressable> : null}
       <Text style={styles.sectionTitle}>Eventos y espacios</Text>
       {data?.events.map(event => (
         <Link key={event.event_id} href={{ pathname: '/space/[spaceId]', params: { spaceId: event.event_id, name: event.event_name, type: event.event_type } }} asChild>
           <Pressable style={styles.eventRow}>
             <View style={{ flex: 1 }}><Text style={styles.eventName}>{event.event_name}</Text><Text style={styles.metadata}>{typeLabel(event.event_type)} · {dateLabel(event.event_starts_at || event.event_created_at)}</Text></View>
-            <Text style={styles.metadata}>{event.photo_count} fotos ›</Text>
+            <Text style={styles.metadata}>{event.photo_count} fotos · {event.event_owner_id === userId ? 'Organizado por ti' : 'Asististe'} ›</Text>
           </Pressable>
         </Link>
       ))}
@@ -102,6 +129,12 @@ const styles = StyleSheet.create({
   metricLabel: { color: '#98A5BA', fontSize: 10, marginTop: 3 },
   refresh: { alignSelf: 'flex-start', backgroundColor: '#30394A', borderRadius: 10, paddingHorizontal: 13, paddingVertical: 10, marginTop: 12 },
   refreshText: { color: '#D6E4FF', fontSize: 11, fontWeight: '800' },
+  filters: { flexDirection: 'row', gap: 7, marginTop: 12 },
+  filter: { borderRadius: 9, borderWidth: 1, borderColor: '#30394A', paddingHorizontal: 12, paddingVertical: 8 },
+  filterSelected: { backgroundColor: '#D6E4FF', borderColor: '#D6E4FF' },
+  filterText: { color: '#AAB4C5', fontSize: 10, fontWeight: '700' },
+  filterTextSelected: { color: '#10131A' },
+  loadMore: { alignSelf: 'center', backgroundColor: '#30394A', borderRadius: 10, paddingHorizontal: 16, paddingVertical: 12, marginTop: 14 },
   error: { color: '#F0A3A3', marginTop: 16, fontSize: 12 },
   empty: { backgroundColor: '#1A202C', borderRadius: 16, padding: 20, marginTop: 16 },
   emptyTitle: { color: '#FFFFFF', fontWeight: '800', fontSize: 15 },
