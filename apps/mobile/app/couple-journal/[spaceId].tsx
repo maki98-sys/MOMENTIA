@@ -4,7 +4,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
-import { apiRequest } from '../../src/api/client';
+import { ApiError, apiRequest } from '../../src/api/client';
 import { cancelSyncOperation, enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../../src/storage/offline-queue';
 import { getCachedSyncSection } from '../../src/storage/sync-pull';
 import { cacheEncryptedJournalEntries, deleteCachedEncryptedJournalEntry, getCachedEncryptedJournalEntries } from '../../src/couple-journal/journal-cache';
@@ -13,7 +13,7 @@ import {
   type JournalKeyEnvelope,
 } from '../../src/couple-journal/crypto';
 import {
-  clearJournalVerifiedState, createJournalDeviceIdentity, loadJournalContentKey, loadJournalDevicePrivateKey,
+  clearJournalVerifiedState, createJournalDeviceIdentity, deleteJournalContentKey, loadJournalContentKey, loadJournalDevicePrivateKey,
   loadJournalVerifiedState, saveJournalContentKey, saveJournalVerifiedState,
 } from '../../src/couple-journal/device-identity';
 
@@ -213,6 +213,37 @@ export default function CoupleJournalScreen() {
     } catch (reason) {
       const profiles = await getCachedSyncSection<Account>('profile').catch(() => []);
       const offlineAccount = profiles[0];
+      if (reason instanceof ApiError) {
+        if ([401,403,404].includes(reason.status)) {
+          const revokedUserId = userId || offlineAccount?.id;
+          if (revokedUserId) {
+            await clearJournalVerifiedState(spaceId, revokedUserId).catch(() => undefined);
+            const saved = await loadJournalVerifiedState(spaceId, revokedUserId).catch(() => null);
+            if (saved) await deleteJournalContentKey(spaceId, revokedUserId, saved.keyVersion).catch(() => undefined);
+          }
+          await cacheEncryptedJournalEntries(spaceId, []).catch(() => undefined);
+          const operations = await listSyncOperations(500).catch(() => []);
+          for (const operation of operations) {
+            if (!['couple.journal.create','couple.journal.remove'].includes(operation.operation_type)
+              || !['LOCAL_ONLY','QUEUED','FAILED_RETRYABLE','FAILED_PERMANENT'].includes(operation.state)) continue;
+            try {
+              const payload = JSON.parse(operation.payload_json) as { spaceId?: string };
+              if (payload.spaceId === spaceId) await cancelSyncOperation(operation.operation_id);
+            } catch { /* Leave malformed queue rows for the queue recovery audit. */ }
+          }
+          setEntries([]); setKeyVersion(null); setSafetyNumber('');
+          setCurrentUserVerified(false); setBothVerified(false);
+          setStatusText('El servidor ya no autoriza este diario. Se cerró el acceso local y se limpió la copia cifrada.');
+          setError(reason.message);
+          return;
+        }
+        setError(reason.message);
+        return;
+      }
+      if (!(reason instanceof TypeError)) {
+        setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
+        return;
+      }
       if (offlineAccount?.id) {
         setUserId(offlineAccount.id);
         const verified = await loadJournalVerifiedState(spaceId, offlineAccount.id).catch(() => null);
