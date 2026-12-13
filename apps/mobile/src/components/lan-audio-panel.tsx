@@ -101,7 +101,7 @@ export function LanAudioPanel({ scope, title }: Props) {
     return scopeIsActive(requested);
   }, [instanceId, scope.type, scope.id]);
 
-  const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'>) => {
+  const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'|'receivedAt'>) => {
     const now = Date.now();
     const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: now, receivedAt: now };
     hostStateRef.current = state;
