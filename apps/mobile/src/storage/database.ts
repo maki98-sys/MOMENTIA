@@ -158,21 +158,4 @@ export function getLocalDatabase() {
 }
 
 
-/**
- * Remove data tied to the authenticated account before another account can use
- * this installation. Local media files are not deleted here; only their queued
- * database records and account-scoped snapshots are removed.
- */
-export async function clearAccountScopedLocalData(): Promise<void> {
-  const db = await getLocalDatabase();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync('DELETE FROM sync_operations');
-    await db.runAsync('DELETE FROM cached_entities');
-    await db.runAsync('DELETE FROM cached_sync_sections');
-    await db.runAsync('DELETE FROM sync_metadata');
-    await db.runAsync('DELETE FROM lan_received_bundles');
-    await db.runAsync('DELETE FROM lan_transfer_sessions');
-    await db.runAsync('DELETE FROM lan_imported_bundles');
-    await db.runAsync('DELETE FROM media_drafts');
-  });
-}
+export { clearAccountScopedLocalData } from './account-cache';

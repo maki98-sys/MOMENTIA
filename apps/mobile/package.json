@@ -35,7 +35,8 @@
     "test:session-refresh": "tsx --test src/auth/session-refresh.test.ts",
     "test:album-contribution-policy": "tsx --test src/storage/album-contribution-policy.test.ts",
     "test:event-invite-route": "tsx --test src/storage/event-invite-route.test.ts",
-    "test:audio-clock": "tsx --test src/audio/playback-clock.test.ts"
+    "test:audio-clock": "tsx --test src/audio/playback-clock.test.ts",
+    "test:account-cache-clear": "node --import tsx --test src/storage/account-cache.sqlite.test.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
