@@ -217,9 +217,9 @@ export default function CoupleJournalScreen() {
         if ([401,403,404].includes(reason.status)) {
           const revokedUserId = userId || offlineAccount?.id;
           if (revokedUserId) {
-            await clearJournalVerifiedState(spaceId, revokedUserId).catch(() => undefined);
             const saved = await loadJournalVerifiedState(spaceId, revokedUserId).catch(() => null);
             if (saved) await deleteJournalContentKey(spaceId, revokedUserId, saved.keyVersion).catch(() => undefined);
+            await clearJournalVerifiedState(spaceId, revokedUserId).catch(() => undefined);
           }
           await cacheEncryptedJournalEntries(spaceId, []).catch(() => undefined);
           const operations = await listSyncOperations(500).catch(() => []);
