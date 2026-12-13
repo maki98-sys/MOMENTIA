@@ -244,11 +244,12 @@ export class CoupleJournalService {
  async putDeviceKeyEnvelope(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device key envelope is required.');
   const v=input as Record<string,unknown>;
-  if(Object.keys(v).some(k=>!['deviceId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
+  if(Object.keys(v).some(k=>!['deviceId','keyOwnerUserId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
   const deviceId=String(v.deviceId??'');
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
   const keyVersion=Number(v.keyVersion);
   if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
+  if(v.keyOwnerUserId!==userId) throw new BadRequestException('Only the key owner can initialize this journal key version.');
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
   const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
   const nonce=this.decode(v.nonce,12,12,'nonce');
@@ -268,7 +269,7 @@ export class CoupleJournalService {
          AND couple_space_device_key_envelopes.encrypted_key=EXCLUDED.encrypted_key
          AND couple_space_device_key_envelopes.nonce=EXCLUDED.nonce
      RETURNING id,space_id,user_id,device_id,key_version,algorithm,created_at,updated_at`,
-    [spaceId,target.rows[0].user_id,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
+    [spaceId,target.rows[0].user_id,userId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
    if(!result.rowCount) throw new ConflictException('A different key envelope already exists for this device and key version.');
    return result.rows[0];
   });
@@ -282,7 +283,7 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const result=await client.query(
-    `SELECT e.key_version,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at
+    `SELECT e.key_version,e.key_owner_user_id,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at
      FROM couple_space_device_key_envelopes e
      JOIN couple_journal_device_keys d ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
      WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3
