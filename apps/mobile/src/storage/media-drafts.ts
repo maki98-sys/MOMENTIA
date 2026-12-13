@@ -20,9 +20,16 @@ export type MediaDraft = {
   upload_id?: string | null;
   remote_media_asset_id?: string | null;
   last_error?: string | null;
+  target_space_id?: string | null;
+  target_album_id?: string | null;
+  album_attach_state?: 'NOT_REQUIRED' | 'PENDING' | 'ATTACHED';
+  album_attach_retry_at?: string | null;
+  album_attach_attempt_count?: number;
 };
 
-export async function saveMediaDraft(asset: ImagePickerAsset): Promise<MediaDraft> {
+export type MediaDraftAlbumTarget = { spaceId: string; albumId: string };
+
+export async function saveMediaDraft(asset: ImagePickerAsset, albumTarget?: MediaDraftAlbumTarget): Promise<MediaDraft> {
   const root = FileSystem.documentDirectory;
   if (!root) throw new Error('El almacenamiento local no está disponible.');
 
@@ -52,12 +59,21 @@ export async function saveMediaDraft(asset: ImagePickerAsset): Promise<MediaDraf
         is_terminal: 0,
         attempt_count: 0,
         next_retry_at: null,
+        target_space_id: albumTarget?.spaceId ?? null,
+        target_album_id: albumTarget?.albumId ?? null,
+        album_attach_state: albumTarget ? 'PENDING' : 'NOT_REQUIRED',
+        album_attach_retry_at: null,
+        album_attach_attempt_count: 0,
       };
 
       const db = await getLocalDatabase();
       await db.runAsync(
-        'INSERT INTO media_drafts(draft_id,local_uri,file_name,mime_type,size_bytes,captured_at,created_at,sync_state) VALUES(?,?,?,?,?,?,?,?)',
-        [draft.draft_id,draft.local_uri,draft.file_name,draft.mime_type,draft.size_bytes,draft.captured_at,draft.created_at,draft.sync_state],
+        `INSERT INTO media_drafts(
+          draft_id,local_uri,file_name,mime_type,size_bytes,captured_at,created_at,sync_state,
+          target_space_id,target_album_id,album_attach_state
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        [draft.draft_id,draft.local_uri,draft.file_name,draft.mime_type,draft.size_bytes,draft.captured_at,
+          draft.created_at,draft.sync_state,draft.target_space_id ?? null,draft.target_album_id ?? null,draft.album_attach_state],
       );
       return draft;
     },
