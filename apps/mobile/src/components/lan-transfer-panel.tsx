@@ -98,7 +98,7 @@ export function LanTransferPanel({ scope, title }: Props) {
         onPeer(peer) {
           setPeers(current => [...current.filter(item => item.instanceId !== peer.instanceId), peer]);
         },
-        onPeerRemoved(instance => setPeers(current => current.filter(peer => peer.instanceId !== instance))),
+        onPeerRemoved(instance) { setPeers(current => current.filter(peer => peer.instanceId !== instance)); },
         onError(error) { setNotice(error.message); },
       });
       discoveryRef.current = session;
