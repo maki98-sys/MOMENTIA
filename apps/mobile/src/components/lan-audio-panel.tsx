@@ -146,10 +146,10 @@ export function LanAudioPanel({ scope, title }: Props) {
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope, authorize,
         onFrame: handleFrame,
         onError(error) { setNotice(error.message + ' Genera un QR nuevo.'); hostRef.current?.stop(); hostRef.current = null; setQrPayload(''); },
-        onClose() { connectionRef.current = null; setConnected(false); sequenceRef.current = 0; hostRef.current?.stop(); hostRef.current = null; },
+        onClose() { connectionRef.current = null; setConnected(false); setIsHost(false); setScanning(false); sequenceRef.current = 0; hostRef.current?.stop(); hostRef.current = null; },
         onConnection(connection) {
           connectionRef.current = connection; setConnected(true); setIsHost(true);
-          setQrPayload(''); stopDiscovery();
+          setQrPayload(''); setScanning(false); stopDiscovery();
           const state = hostState;
           sendState({ trackReference: state.trackReference, playbackState: state.playbackState, positionMs: state.positionMs });
           setNotice('Conexión local autenticada y cifrada. El anfitrión controla la reproducción.');
@@ -172,10 +172,9 @@ export function LanAudioPanel({ scope, title }: Props) {
       const connection = await connectLanAuthenticatedPeer({
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize, onFrame: handleFrame,
-        onError: error => setNotice(error.message),
-        onClose() { connectionRef.current = null; setConnected(false); sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.'); },
+        onClose() { connectionRef.current = null; setConnected(false); setIsHost(false); setScanning(false); sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.'); },
       });
-      connectionRef.current = connection; setConnected(true); setIsHost(false); stopDiscovery();
+      connectionRef.current = connection; setConnected(true); setIsHost(false); setScanning(false); stopDiscovery();
       setNotice('Conectado. Selecciona en este teléfono el mismo archivo de audio que eligió el anfitrión.');
     } catch (error) { scannedRef.current = false; setNotice(error instanceof Error ? error.message : 'No se pudo conectar por LAN.'); }
     finally { setBusy(false); }
