@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { tokenStore } from './token-store';
+import { shouldClearRefreshSession } from './session-refresh-policy';
 
 type RefreshResponse = {
   accessToken: string;
@@ -9,11 +10,6 @@ type RefreshResponse = {
   refreshExpiresAt: string;
   sessionId: string;
 };
-
-/** Only definitive authentication rejection invalidates the stored refresh credential. */
-export function shouldClearRefreshSession(status: number): boolean {
-  return status === 401 || status === 403;
-}
 
 let refreshInFlight: Promise<string | null> | null = null;
 
