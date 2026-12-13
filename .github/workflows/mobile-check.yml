@@ -62,6 +62,8 @@ jobs:
         run: npm run test:offline-queue-recovery
       - name: Offline queue recovery against real SQLite
         run: npm run test:offline-queue-recovery-sqlite
+      - name: Account-scoped offline cache cleanup against real SQLite
+        run: npm run test:account-cache-clear
       - name: LAN cryptography tests
         run: npm run test:lan-crypto
       - name: LAN stream framing tests
