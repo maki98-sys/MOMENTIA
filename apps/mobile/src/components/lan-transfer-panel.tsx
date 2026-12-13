@@ -52,7 +52,7 @@ async function createPortableBundle(scope: LanAuthorizationScope): Promise<Recor
   return { protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, exportedAt: new Date().toISOString(), sections };
 }
 
-const MAX_LAN_PHOTO_BYTES = 4 * 1024 * 1024;
+const MAX_LAN_PHOTO_BYTES = 5 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
 
 function stableBundleTransferId(scope: LanAuthorizationScope, bundle: Record<string, unknown>): string {
