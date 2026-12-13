@@ -693,12 +693,13 @@ describe('SyncService', () => {
     clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-create'}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2,safety_numbers:1}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId,space_id:spaceId,author_id:'user-1',key_version:1}]})
       .mockResolvedValueOnce({rowCount:1,rows:[]});
-    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.create',payload:{spaceId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1}}]}))
+    await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.create',payload:{spaceId,entryId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1}}]}))
       .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId}}]});
-    expect(clientQuery.mock.calls[4][0]).toContain('count(DISTINCT e.user_id)');
-    expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO couple_journal_entries');
+    expect(clientQuery.mock.calls[4][0]).toContain('count(DISTINCT available.user_id)');
+    expect(clientQuery.mock.calls[6][0]).toContain('INSERT INTO couple_journal_entries');
   });
 
   it('rejects couple journal creation when the encryption key is not shared with both active members', async () => {
@@ -732,12 +733,13 @@ describe('SyncService', () => {
     clientQuery.mockResolvedValueOnce({rows:[]}).mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-journal-update'}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]}).mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2,safety_numbers:1}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:entryId,space_id:spaceId,author_id:'user-1',key_version:1}]})
       .mockResolvedValueOnce({rowCount:1,rows:[]});
     await expect(service.push('user-1',{operations:[{operationId,type:'couple.journal.update',payload:{spaceId,entryId,ciphertext:'Yg==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1}}]}))
       .resolves.toMatchObject({accepted:1,rejected:0,results:[{state:'succeeded',result:{entityType:'couple_journal_entry',id:entryId}}]});
-    expect(clientQuery.mock.calls[5][0]).toContain('author_id=$3');
-    expect(clientQuery.mock.calls[5][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
+    expect(clientQuery.mock.calls[6][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[6][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
   });
 
   it('allows the author to delete a couple journal entry after plan entitlement expires', async () => {
@@ -820,6 +822,7 @@ describe('SyncService', () => {
       .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:spaceId}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{total:2}]})
+      .mockResolvedValueOnce({rowCount:1,rows:[{total:2,safety_numbers:1}]})
       .mockResolvedValueOnce({rowCount:0,rows:[]});
     query.mockResolvedValueOnce({rowCount:1,rows:[]})
       .mockResolvedValueOnce({rowCount:1,rows:[{
@@ -831,8 +834,8 @@ describe('SyncService', () => {
         accepted:0,rejected:1,
         results:[{operationId,state:'rejected',errorCode:'JOURNAL_ENTRY_NOT_OWNED',replayed:true}],
       });
-    expect(clientQuery.mock.calls[5][0]).toContain('author_id=$3');
-    expect(clientQuery.mock.calls[5][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
+    expect(clientQuery.mock.calls[6][0]).toContain('author_id=$3');
+    expect(clientQuery.mock.calls[6][1]).toEqual([entryId,spaceId,'user-1',Buffer.from('b'),Buffer.alloc(12),1]);
     expect(query.mock.calls[0][0]).toContain("VALUES($1,$2,$3,$4,'rejected',$5,now())");
   });
 
