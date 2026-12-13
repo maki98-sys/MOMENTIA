@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link } from 'expo-router';
+import { Link, useFocusEffect } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
 import { env } from '../../src/config/env';
 import { tokenStore } from '../../src/auth/token-store';
@@ -69,7 +69,7 @@ export default function DigitalAlbumScreen() {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
   const visibleItems = useMemo(() => (data?.items ?? []).filter(item => filter === 'all' || item.direction === filter), [data?.items, filter]);
 
