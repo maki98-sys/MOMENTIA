@@ -4,7 +4,7 @@ import type { AuthenticatedRequest } from '../auth/auth.types';
 import { OidcBearerGuard } from '../auth/oidc-bearer.guard';
 import { CoupleInvitationsService } from './couple-invitations.service';
 
-@Controller('couple-invitations')
+@Controller('spaces/couple-invitations')
 @UseGuards(OidcBearerGuard)
 export class CoupleInvitationsController {
   constructor(private readonly invitations: CoupleInvitationsService) {}
