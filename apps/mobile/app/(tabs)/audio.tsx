@@ -83,7 +83,7 @@ export default function AudioScreen() {
     if (!session || session.playback_state !== 'playing') return;
     const timer = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [session?.id, session?.playback_state, session?.updated_at, session?.position_ms]);
+  }, [session?.id, session?.playback_state, session?.playback_updated_at, session?.position_ms]);
 
   useEffect(() => {
     if (!session) {
