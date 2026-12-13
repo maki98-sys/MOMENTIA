@@ -29,3 +29,17 @@ test('recovers only stale UPLOADING claims and preserves the operation idempoten
     '2026-12-05T05:25:00.000Z',
   ]);
 });
+
+
+test('treats expired-session 401 as retryable without treating authorization or validation failures as transient', async () => {
+  const { isRetryableSyncHttpStatus } = await import('./offline-queue-recovery');
+
+  assert.equal(isRetryableSyncHttpStatus(401), true);
+  assert.equal(isRetryableSyncHttpStatus(408), true);
+  assert.equal(isRetryableSyncHttpStatus(425), true);
+  assert.equal(isRetryableSyncHttpStatus(429), true);
+  assert.equal(isRetryableSyncHttpStatus(500), true);
+  assert.equal(isRetryableSyncHttpStatus(403), false);
+  assert.equal(isRetryableSyncHttpStatus(404), false);
+  assert.equal(isRetryableSyncHttpStatus(422), false);
+});

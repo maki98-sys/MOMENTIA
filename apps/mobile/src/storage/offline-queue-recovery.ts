@@ -23,3 +23,13 @@ export async function recoverStaleUploadingOperations(
   );
   return result.changes;
 }
+
+
+/**
+ * Authentication failures are retryable: an expired/revoked session must not
+ * permanently discard a locally queued mutation. The session listener will
+ * resume the queue after the user signs in again.
+ */
+export function isRetryableSyncHttpStatus(status: number): boolean {
+  return status === 401 || status === 408 || status === 425 || status === 429 || status >= 500;
+}
