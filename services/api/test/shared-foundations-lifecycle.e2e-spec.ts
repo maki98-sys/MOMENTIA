@@ -22,7 +22,6 @@ import { ProfileService } from '../src/profile/profile.service';
 import { SpacesService } from '../src/spaces/spaces.service';
 import { InvitationsService } from '../src/invitations/invitations.service';
 import { MembershipsService } from '../src/memberships/memberships.service';
-import { JoinRequestsService } from '../src/memberships/join-requests.service';
 
 describe('Shared foundations lifecycle (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -40,7 +39,6 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
   const spaces = new SpacesService(database);
   const invitations = new InvitationsService(database);
   const memberships = new MembershipsService(database);
-  const joinRequests = new JoinRequestsService(database);
 
   const provider = 'https://shared-foundations-e2e.momentia.test/';
   const createdUserIds: string[] = [];
@@ -237,73 +235,55 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
       .rejects.toThrow('Member not found or permission denied.');
   });
 
-  it('handles circle join requests through duplicate protection, owner approval and membership activation', async () => {
+  it('creates V1 circles as private and grants access only through invitation', async () => {
     const circleInput = spaces.validateCreateInput({
       type: 'CIRCLE',
-      name: 'Approval circle E2E',
-      visibility: 'public',
-      description: 'A circle with moderated entry',
-      joinPolicy: 'approval',
+      name: 'Private circle E2E',
+      visibility: 'private',
+      description: 'A private invitation-only circle',
+      joinPolicy: 'invite',
     });
     const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
     createdSpaceIds.push(circle.id);
 
-    const request = await joinRequests.create(inviteeId, circle.id);
-    expect(request).toMatchObject({
-      space_id: circle.id,
-      requester_id: inviteeId,
-      status: 'pending',
-    });
-    await expect(joinRequests.create(inviteeId, circle.id))
-      .rejects.toThrow('A join request is already pending.');
-
-    await expect(joinRequests.list(inviteeId, circle.id))
-      .rejects.toThrow('Circle not found or permission denied.');
-    const pending = await joinRequests.list(ownerId, circle.id);
-    expect(pending.map((item: { id: string }) => item.id)).toEqual([request.id]);
-
-    await expect(joinRequests.review(ownerId, circle.id, request.id, 'invalid' as 'approved' | 'rejected'))
-      .rejects.toThrow('Decision must be approved or rejected.');
-    expect(await joinRequests.list(ownerId, circle.id)).toHaveLength(1);
-
-    const approved = await joinRequests.review(ownerId, circle.id, request.id, 'approved');
-    expect(approved).toMatchObject({
-      requestId: request.id,
-      spaceId: circle.id,
-      requesterId: inviteeId,
-      status: 'approved',
-    });
-    expect(await spaces.getMine(inviteeId, circle.id))
-      .toMatchObject({ id: circle.id, role: 'member', join_policy: 'approval' });
-    expect(await joinRequests.list(ownerId, circle.id)).toHaveLength(0);
-    await expect(joinRequests.review(ownerId, circle.id, request.id, 'rejected'))
-      .rejects.toThrow('Join request is no longer pending.');
-  });
-
-  it('supports requester cancellation and owner rejection without activating membership', async () => {
-    const circleInput = spaces.validateCreateInput({
-      type: 'CIRCLE',
-      name: 'Join request decisions E2E',
-      visibility: 'public',
-      joinPolicy: 'approval',
-    });
-    const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
-    createdSpaceIds.push(circle.id);
-
-    const first = await joinRequests.create(inviteeId, circle.id);
-    await expect(joinRequests.cancel(outsiderId, circle.id, first.id))
-      .rejects.toThrow('Pending join request not found.');
-    expect(await joinRequests.cancel(inviteeId, circle.id, first.id))
-      .toMatchObject({ requestId: first.id, status: 'cancelled' });
-
-    const second = await joinRequests.create(inviteeId, circle.id);
-    expect(await joinRequests.review(ownerId, circle.id, second.id, 'rejected'))
-      .toMatchObject({ requestId: second.id, status: 'rejected' });
+    const stored = await pool.query('SELECT visibility FROM spaces WHERE id=$1', [circle.id]);
+    expect(stored.rows[0].visibility).toBe('private');
     await expect(spaces.getMine(inviteeId, circle.id)).rejects.toThrow('Space was not found.');
-    await expect(joinRequests.cancel(inviteeId, circle.id, second.id))
-      .rejects.toThrow('Pending join request not found.');
+
+    const invitation = await invitations.create(ownerId, circle.id, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 1,
+    });
+    await expect(invitations.accept(inviteeId, invitation.token)).resolves.toEqual({
+      spaceId: circle.id,
+      role: 'member',
+      membership: 'active',
+    });
+    await expect(spaces.getMine(inviteeId, circle.id)).resolves.toMatchObject({
+      id: circle.id,
+      type: 'CIRCLE',
+      role: 'member',
+      join_policy: 'invite',
+    });
+    await expect(spaces.getMine(outsiderId, circle.id)).rejects.toThrow('Space was not found.');
   });
 
+  it('rejects legacy public and approval-based circle creation under the V1 policy', () => {
+    expect(() => spaces.validateCreateInput({
+      type: 'CIRCLE',
+      name: 'Legacy public circle',
+      visibility: 'public',
+      joinPolicy: 'approval',
+    })).toThrow('V1 circles must be private and invitation-only.');
+
+    expect(() => spaces.validateCreateInput({
+      type: 'CIRCLE',
+      name: 'Legacy unlisted circle',
+      visibility: 'unlisted',
+      joinPolicy: 'invite',
+    })).toThrow('V1 circles must be private and invitation-only.');
+  });
 
   it('transfers ownership safely and enforces owner and member leave rules', async () => {
     const spaceId = await createEvent();
@@ -408,42 +388,30 @@ describe('Shared foundations lifecycle (PostgreSQL)', () => {
     expect(stored.rows[0].uses).toBe(0);
   });
 
-  it('blocks banned users from requesting or receiving circle approval', async () => {
+  it('blocks banned users from joining a private V1 circle through an invitation', async () => {
     const circleInput = spaces.validateCreateInput({
       type: 'CIRCLE',
-      name: 'Banned join request E2E',
-      visibility: 'public',
-      joinPolicy: 'approval',
+      name: 'Banned invite E2E',
+      visibility: 'private',
+      joinPolicy: 'invite',
     });
     const circle = await spaces.create(ownerId, circleInput) as unknown as { id: string };
     createdSpaceIds.push(circle.id);
+    const invitation = await invitations.create(ownerId, circle.id, {
+      role: 'member',
+      expiresInDays: 7,
+      maxUses: 2,
+    });
 
     await pool.query(
       `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at,left_at)
        VALUES($1,$2,'member','banned',now(),now())`,
       [circle.id, inviteeId],
     );
-    await expect(joinRequests.create(inviteeId, circle.id))
-      .rejects.toThrow('Banned members cannot request access.');
-
-    await pool.query(
-      'DELETE FROM space_memberships WHERE space_id=$1 AND user_id=$2',
-      [circle.id, inviteeId],
-    );
-    const request = await joinRequests.create(inviteeId, circle.id);
-    await pool.query(
-      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at,left_at)
-       VALUES($1,$2,'member','banned',now(),now())`,
-      [circle.id, inviteeId],
-    );
-
-    await expect(joinRequests.review(ownerId, circle.id, request.id, 'approved'))
-      .rejects.toThrow('Banned members cannot be approved.');
-    const stored = await pool.query(
-      'SELECT status FROM space_join_requests WHERE id=$1',
-      [request.id],
-    );
-    expect(stored.rows[0].status).toBe('pending');
+    await expect(invitations.accept(inviteeId, invitation.token))
+      .rejects.toThrow('A banned member cannot rejoin using an invitation.');
+    const stored = await pool.query('SELECT uses FROM space_invitations WHERE id=$1', [invitation.id]);
+    expect(stored.rows[0].uses).toBe(0);
   });
 
   it('allows a former non-banned member to rejoin through a valid invitation', async () => {
