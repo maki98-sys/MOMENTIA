@@ -10,6 +10,7 @@ export function LanLocalMedia({ scope }: Props) {
   const [drafts, setDrafts] = useState<MediaDraft[]>([]);
   const [loading, setLoading] = useState(true);
   const [approving, setApproving] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
   const reload = useCallback(async () => {
     setLoading(true);
     try {
@@ -32,6 +33,7 @@ export function LanLocalMedia({ scope }: Props) {
         <Pressable onPress={() => void reload()}><Text style={styles.refresh}>Actualizar</Text></Pressable>
       </View>
       <Text style={styles.description}>Incluye fotografías recibidas por LAN. Permanecen locales hasta que se autorice su sincronización.</Text>
+      {!!notice ? <Text style={styles.description}>{notice}</Text> : null}
       {loading ? <Text style={styles.description}>Cargando fotografías…</Text> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
         {drafts.map(draft => <View key={draft.draft_id} style={styles.item}>
           <Image source={{ uri: draft.local_uri }} style={styles.image} resizeMode="cover" />
@@ -42,8 +44,11 @@ export function LanLocalMedia({ scope }: Props) {
               setApproving(draft.draft_id);
               try {
                 await approveMediaDraftSync(draft.draft_id);
-                await syncPendingMedia();
+                await syncPendingMedia().catch(() => []);
+                setNotice('Autorización guardada. La sincronización continuará cuando haya conexión.');
                 await reload();
+              } catch (error) {
+                setNotice(error instanceof Error ? error.message : 'No se pudo autorizar la sincronización.');
               } finally { setApproving(null); }
             })();
           }} style={styles.approve}><Text style={styles.approveText}>{approving === draft.draft_id ? 'Autorizando…' : 'Autorizar sincronización'}</Text></Pressable> : null}
