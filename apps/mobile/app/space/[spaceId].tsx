@@ -454,7 +454,7 @@ export default function SpaceAlbumsScreen() {
         {canContributeToAlbum(role, selected.visibility) ? <View style={styles.pickerSection}>
           <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
           <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
-          <Pressable onPress={() => router.push('/capture')} style={styles.createToggle}>
+          <Pressable onPress={() => router.push({ pathname: '/capture', params: { spaceId, albumId: selected.id } })} style={styles.createToggle}>
             <Text style={styles.createToggleText}>＋ Capturar o elegir más fotografías</Text>
           </Pressable>
           {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).map(media => (
