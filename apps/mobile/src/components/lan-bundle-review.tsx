@@ -27,6 +27,16 @@ function formatReceivedAt(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
+  const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
+  if (scope.type !== 'ALBUM') {
+    return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
+  }
+  const albums = await getCachedSyncSection<{ id: string; space_id: string }>('albums');
+  const album = albums.find(item => item.id === scope.id);
+  return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
+}
+
 export function LanBundleReview({ scope, spaceName }: Props) {
   const [items, setItems] = useState<LanBundleInboxRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,10 +77,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
     try {
       // A fresh server snapshot is required; an old offline cache is not proof of membership.
       await refreshAuthorizedSnapshot();
-      const authorizedSpaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const stillAuthorized = authorizedSpaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      const stillAuthorized = await isScopeActive(scope);
       if (!stillAuthorized) {
         throw new Error('El servidor no confirma una membresía activa para este espacio. El paquete permanece pendiente.');
       }
