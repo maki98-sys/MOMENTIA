@@ -146,7 +146,7 @@ export function LanAudioPanel({ scope, title }: Props) {
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope, authorize,
         onFrame: handleFrame,
         onError(error) { setNotice(error.message + ' Genera un QR nuevo.'); hostRef.current?.stop(); hostRef.current = null; setQrPayload(''); },
-        onClose() { connectionRef.current = null; setConnected(false); hostRef.current?.stop(); hostRef.current = null; },
+        onClose() { connectionRef.current = null; setConnected(false); sequenceRef.current = 0; hostRef.current?.stop(); hostRef.current = null; },
         onConnection(connection) {
           connectionRef.current = connection; setConnected(true); setIsHost(true);
           setQrPayload(''); stopDiscovery();
@@ -173,7 +173,7 @@ export function LanAudioPanel({ scope, title }: Props) {
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize, onFrame: handleFrame,
         onError: error => setNotice(error.message),
-        onClose() { connectionRef.current = null; setConnected(false); setNotice('La sesión de audio LAN se cerró.'); },
+        onClose() { connectionRef.current = null; setConnected(false); sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.'); },
       });
       connectionRef.current = connection; setConnected(true); setIsHost(false); stopDiscovery();
       setNotice('Conectado. Selecciona en este teléfono el mismo archivo de audio que eligió el anfitrión.');
