@@ -44,7 +44,7 @@ export class CoupleJournalService {
     FOR UPDATE OF s`,[spaceId,userId]);
   if(!r.rowCount) throw new NotFoundException('Couple space not found.');
  }
- async list(spaceId:string,userId:string,limit=30){
+ async list(spaceId:string,userId:string,limit=30,deviceId?:string){
   const n=Math.min(Math.max(Number(limit)||30,1),100);
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
@@ -53,12 +53,15 @@ export class CoupleJournalService {
     `SELECT e.id,e.author_id,e.ciphertext,e.nonce,e.encryption_version,e.key_version,e.created_at,e.updated_at
      FROM couple_journal_entries e
      WHERE e.space_id=$1 AND e.deleted_at IS NULL
-       AND EXISTS (
-         SELECT 1 FROM couple_space_key_envelopes envelope
-         WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
-           AND envelope.key_version=e.key_version
+       AND (
+         EXISTS (SELECT 1 FROM couple_space_key_envelopes envelope
+                 WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
+                   AND envelope.key_version=e.key_version)
+         OR EXISTS (SELECT 1 FROM couple_space_device_key_envelopes envelope
+                    WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
+                      AND envelope.device_id=$3 AND envelope.key_version=e.key_version)
        )
-     ORDER BY e.created_at DESC LIMIT $3`,[spaceId,userId,n]);
+     ORDER BY e.created_at DESC LIMIT $4`,[spaceId,userId,deviceId??null,n]);
    return r.rows.map(x=>({...x,ciphertext:Buffer.from(x.ciphertext).toString('base64'),nonce:Buffer.from(x.nonce).toString('base64')}));
   });
  }
@@ -75,10 +78,15 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const envelopes=await client.query(
-    `SELECT count(DISTINCT e.user_id)::int total
-     FROM couple_space_key_envelopes e
-     JOIN space_memberships m ON m.space_id=e.space_id AND m.user_id=e.user_id AND m.state='active'
-     WHERE e.space_id=$1 AND e.key_version=$2`,[spaceId,keyVersion]);
+    `SELECT count(DISTINCT available.user_id)::int total
+     FROM (
+       SELECT e.user_id FROM couple_space_key_envelopes e
+       WHERE e.space_id=$1 AND e.key_version=$2
+       UNION
+       SELECT e.user_id FROM couple_space_device_key_envelopes e
+       WHERE e.space_id=$1 AND e.key_version=$2
+     ) available
+     JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before creating entries.');
    const id=randomUUID();
    const r=await client.query(
@@ -105,10 +113,15 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const envelopes=await client.query(
-    `SELECT count(DISTINCT e.user_id)::int total
-     FROM couple_space_key_envelopes e
-     JOIN space_memberships m ON m.space_id=e.space_id AND m.user_id=e.user_id AND m.state='active'
-     WHERE e.space_id=$1 AND e.key_version=$2`,[spaceId,keyVersion]);
+    `SELECT count(DISTINCT available.user_id)::int total
+     FROM (
+       SELECT e.user_id FROM couple_space_key_envelopes e
+       WHERE e.space_id=$1 AND e.key_version=$2
+       UNION
+       SELECT e.user_id FROM couple_space_device_key_envelopes e
+       WHERE e.space_id=$1 AND e.key_version=$2
+     ) available
+     JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before updating entries.');
    const result=await client.query(
     `UPDATE couple_journal_entries
@@ -185,6 +198,112 @@ export class CoupleJournalService {
    if(!result.rowCount) return {envelope:null};
    const row=result.rows[0];
    return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+  });
+ }
+
+
+ async registerDeviceKey(spaceId:string,userId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device public key is required.');
+  const v=input as Record<string,unknown>;
+  if(Object.keys(v).some(k=>!['deviceId','publicKey'].includes(k))) throw new BadRequestException('Unsupported device key fields.');
+  const deviceId=String(v.deviceId??'');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
+  if(typeof v.publicKey!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(v.publicKey)) throw new BadRequestException('Invalid X25519 public key.');
+  const publicKey=Buffer.from(v.publicKey.replace(/-/g,'+').replace(/_/g,'/')+'=', 'base64');
+  if(publicKey.length!==32) throw new BadRequestException('Invalid X25519 public key length.');
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `INSERT INTO couple_journal_device_keys(space_id,user_id,device_id,public_key)
+     VALUES($1,$2,$3,$4)
+     ON CONFLICT(space_id,user_id,device_id) DO UPDATE SET last_seen_at=now()
+       WHERE couple_journal_device_keys.public_key=EXCLUDED.public_key
+         AND couple_journal_device_keys.revoked_at IS NULL
+     RETURNING device_id,user_id,encode(public_key,'base64') public_key,created_at,last_seen_at`,
+    [spaceId,userId,deviceId,publicKey]);
+   if(!result.rowCount) throw new ConflictException('This device identity is already registered with a different key. Create a new device identity.');
+   return result.rows[0];
+  });
+ }
+
+ async listDeviceKeys(spaceId:string,userId:string){
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `SELECT d.device_id,d.user_id,encode(d.public_key,'base64') public_key,d.created_at,d.last_seen_at
+     FROM couple_journal_device_keys d
+     JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
+     WHERE d.space_id=$1 AND d.revoked_at IS NULL
+     ORDER BY d.created_at ASC`,[spaceId]);
+   return {devices:result.rows};
+  });
+ }
+
+ async putDeviceKeyEnvelope(spaceId:string,userId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device key envelope is required.');
+  const v=input as Record<string,unknown>;
+  if(Object.keys(v).some(k=>!['deviceId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
+  const deviceId=String(v.deviceId??'');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
+  const keyVersion=Number(v.keyVersion);
+  if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
+  if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
+  const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
+  const nonce=this.decode(v.nonce,12,12,'nonce');
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const target=await client.query(
+    `SELECT d.user_id FROM couple_journal_device_keys d
+     JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
+     WHERE d.space_id=$1 AND d.device_id=$2 AND d.revoked_at IS NULL`,[spaceId,deviceId]);
+   if(!target.rowCount) throw new NotFoundException('Active journal device not found.');
+   const result=await client.query(
+    `INSERT INTO couple_space_device_key_envelopes(space_id,user_id,device_id,key_version,algorithm,encrypted_key,nonce)
+     VALUES($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT(space_id,user_id,device_id,key_version) DO UPDATE SET updated_at=now()
+       WHERE couple_space_device_key_envelopes.algorithm=EXCLUDED.algorithm
+         AND couple_space_device_key_envelopes.encrypted_key=EXCLUDED.encrypted_key
+         AND couple_space_device_key_envelopes.nonce=EXCLUDED.nonce
+     RETURNING id,space_id,user_id,device_id,key_version,algorithm,created_at,updated_at`,
+    [spaceId,target.rows[0].user_id,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
+   if(!result.rowCount) throw new ConflictException('A different key envelope already exists for this device and key version.');
+   return result.rows[0];
+  });
+ }
+
+ async getDeviceKeyEnvelope(spaceId:string,userId:string,deviceId:string,keyVersion?:string){
+  const version=keyVersion===undefined?undefined:Number(keyVersion);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
+  if(version!==undefined&&(!Number.isSafeInteger(version)||version<1||version>1000000)) throw new BadRequestException('Invalid key version.');
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `SELECT e.key_version,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at
+     FROM couple_space_device_key_envelopes e
+     JOIN couple_journal_device_keys d ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
+     WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3
+       AND ($4::integer IS NULL OR e.key_version=$4)
+     ORDER BY e.key_version DESC LIMIT 1`,[spaceId,userId,deviceId,version??null]);
+   if(!result.rowCount) return {envelope:null};
+   const row=result.rows[0];
+   return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+  });
+ }
+
+ async revokeDeviceKey(spaceId:string,userId:string,deviceId:string){
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `UPDATE couple_journal_device_keys SET revoked_at=now()
+     WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND revoked_at IS NULL
+     RETURNING device_id`,[spaceId,userId,deviceId]);
+   if(!result.rowCount) throw new NotFoundException('Active journal device not found.');
+   return {revoked:true,deviceId};
   });
  }
 
