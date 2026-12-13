@@ -16,6 +16,7 @@ export class MembershipsService {
          JOIN spaces s ON s.id = sm.space_id AND s.status IN ('active','archived')
          LEFT JOIN user_profiles p ON p.user_id = sm.user_id
          WHERE sm.space_id = $1
+           AND sm.state = 'active'
            AND EXISTS (
              SELECT 1 FROM space_memberships caller
              JOIN users caller_user ON caller_user.id=caller.user_id AND caller_user.status='active'
