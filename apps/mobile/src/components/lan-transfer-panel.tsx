@@ -203,7 +203,7 @@ export function LanTransferPanel({ scope, title }: Props) {
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Compartir cerca · LAN</Text>
-      <Text style={styles.description}>Transfiere una copia local cifrada entre teléfonos en la misma red. No se publica ni se mezcla automáticamente con los datos del servidor.</Text>
+      <Text style={styles.description}>Transfiere una copia local cifrada de {title} entre teléfonos en la misma red. No se publica ni se mezcla automáticamente con los datos del servidor.</Text>
       {!endpoint ? <>
         <View style={styles.actions}>
           <Pressable disabled={busy} onPress={() => void startDiscovery()} style={styles.button}>
