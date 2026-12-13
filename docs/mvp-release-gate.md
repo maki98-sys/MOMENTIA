@@ -129,3 +129,13 @@ The release gates remain unchanged: source and CI evidence do not substitute for
 - A real SQLite database is closed and reopened between writing a SYNCED/PENDING draft and querying due work. The test verifies the event/album target IDs and remote asset ID survive, future-backoff rows are excluded until due, and drafts without an album target are not selected.
 - Mobile Check passed on PR head `5b2cd486b5381f707f051fe2b97b077c444b253e` (push run `49118875260`); PR #373 merged as `f12abee40e9137d31e3d6c184983a2d5fa48fc84`.
 - This is persistence and query-layer evidence, not proof of native OS background execution or Android/iOS physical-device acceptance.
+
+
+
+## Evidence update — PR #376 (2026-12-13)
+
+- PostgreSQL E2E now exercises one continuous server-side journey: create an event through `SpacesService.create`, verify its automatically-created member-visible `Momentos del evento` album, create and redeem a guest invitation, add guest-owned ready media, and verify the item appears in both the album and event timeline.
+- API Check passed on PR head `296ff00a138535f0d212dabcfbd53cfca4888a20` (run `49120556320`; 19/19 steps) and API Coverage passed on the same head (run `49120556317`; 9/9 steps).
+- PR #376 merged into `main` as `28455ed4d5208401951e77218bb42cde6f39105b`.
+- The explicit return type on `SpacesService.create` aligns the service contract with the created space identifier; it does not change runtime behavior.
+- This is PostgreSQL service/API journey evidence. It does not replace the real two-account acceptance flow on Android/iOS, nor validate physical camera/gallery behavior or provider configuration.
