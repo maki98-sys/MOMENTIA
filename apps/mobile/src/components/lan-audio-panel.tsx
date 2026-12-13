@@ -197,7 +197,7 @@ export function LanAudioPanel({ scope, title }: Props) {
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize, onFrame: handleFrame,
         onClose() {
-          clientConnectionRef.current = null; setConnected(false); setIsHost(false);
+          clientConnectionRef.current = null; setConnected(false); setIsHost(false); setRemoteState(null);
           sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.');
         },
       });
