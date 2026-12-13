@@ -146,6 +146,14 @@ export class SpacesService {
            VALUES ($1, $2, $3, $4)`,
           [spaceId, input.startsAt ?? null, input.endsAt ?? null, input.timezone ?? 'UTC'],
         );
+        // Every new event starts with a member-visible shared album. This
+        // removes the otherwise mandatory manual setup step before guests
+        // can contribute photos; both records commit or roll back together.
+        await client.query(
+          `INSERT INTO space_albums (space_id, created_by, name, description, visibility, sort_mode)
+           VALUES ($1, $2, 'Momentos del evento', 'Álbum compartido del evento.', 'members', 'captured_at')`,
+          [spaceId, userId],
+        );
       } else if (input.type === 'CIRCLE') {
         await client.query(
           `INSERT INTO circle_details (space_id, description, join_policy)
