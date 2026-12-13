@@ -256,19 +256,25 @@ export class CoupleJournalService {
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
+   await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",[`couple-journal-key:${spaceId}:${keyVersion}`]);
    const target=await client.query(
     `SELECT d.user_id FROM couple_journal_device_keys d
      JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
      WHERE d.space_id=$1 AND d.device_id=$2 AND d.revoked_at IS NULL`,[spaceId,deviceId]);
    if(!target.rowCount) throw new NotFoundException('Active journal device not found.');
+   const ownerCheck=await client.query(
+    `SELECT DISTINCT key_owner_user_id FROM couple_space_device_key_envelopes
+     WHERE space_id=$1 AND key_version=$2`,[spaceId,keyVersion]);
+   if(ownerCheck.rows.some((row:any)=>row.key_owner_user_id!==userId)) throw new ConflictException('This key version has already been initialized by the other partner.');
    const result=await client.query(
-    `INSERT INTO couple_space_device_key_envelopes(space_id,user_id,device_id,key_version,algorithm,encrypted_key,nonce)
-     VALUES($1,$2,$3,$4,$5,$6,$7)
+    `INSERT INTO couple_space_device_key_envelopes(space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,encrypted_key,nonce)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8)
      ON CONFLICT(space_id,user_id,device_id,key_version) DO UPDATE SET updated_at=now()
-       WHERE couple_space_device_key_envelopes.algorithm=EXCLUDED.algorithm
+       WHERE couple_space_device_key_envelopes.key_owner_user_id=EXCLUDED.key_owner_user_id
+         AND couple_space_device_key_envelopes.algorithm=EXCLUDED.algorithm
          AND couple_space_device_key_envelopes.encrypted_key=EXCLUDED.encrypted_key
          AND couple_space_device_key_envelopes.nonce=EXCLUDED.nonce
-     RETURNING id,space_id,user_id,device_id,key_version,algorithm,created_at,updated_at`,
+     RETURNING id,space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,created_at,updated_at`,
     [spaceId,target.rows[0].user_id,userId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
    if(!result.rowCount) throw new ConflictException('A different key envelope already exists for this device and key version.');
    return result.rows[0];
