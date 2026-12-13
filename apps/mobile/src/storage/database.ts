@@ -43,6 +43,20 @@ export function getLocalDatabase() {
           next_retry_at TEXT
         );
         CREATE INDEX IF NOT EXISTS media_drafts_created_idx ON media_drafts(created_at DESC);
+        CREATE TABLE IF NOT EXISTS couple_journal_entries_cache (
+          space_id TEXT NOT NULL,
+          entry_id TEXT NOT NULL,
+          author_id TEXT NOT NULL,
+          ciphertext TEXT NOT NULL,
+          nonce TEXT NOT NULL,
+          encryption_version INTEGER NOT NULL,
+          key_version INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(space_id,entry_id)
+        );
+        CREATE INDEX IF NOT EXISTS couple_journal_entries_cache_time_idx
+          ON couple_journal_entries_cache(space_id,created_at DESC);
         CREATE TABLE IF NOT EXISTS cached_entities (
           entity_type TEXT NOT NULL,
           entity_id TEXT NOT NULL,
