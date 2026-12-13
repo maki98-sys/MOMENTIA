@@ -239,6 +239,10 @@ export class CoupleJournalService {
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
+   const existingDevice=await client.query(
+    `SELECT 1 FROM couple_journal_device_keys WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND revoked_at IS NULL`,
+    [spaceId,userId,deviceId]);
+   if(!existingDevice.rowCount) await client.query('DELETE FROM couple_journal_key_verifications WHERE space_id=$1',[spaceId]);
    const result=await client.query(
     `INSERT INTO couple_journal_device_keys(space_id,user_id,device_id,public_key)
      VALUES($1,$2,$3,$4)
@@ -334,6 +338,7 @@ export class CoupleJournalService {
      WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND revoked_at IS NULL
      RETURNING device_id`,[spaceId,userId,deviceId]);
    if(!result.rowCount) throw new NotFoundException('Active journal device not found.');
+   await client.query('DELETE FROM couple_journal_key_verifications WHERE space_id=$1',[spaceId]);
    return {revoked:true,deviceId};
   });
  }
