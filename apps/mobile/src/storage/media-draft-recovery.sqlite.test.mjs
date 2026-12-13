@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { buildPendingMediaDraftQuery } from './media-draft-recovery.ts';
+import { buildPendingAlbumAttachmentQuery, buildPendingMediaDraftQuery } from './media-draft-recovery.ts';
 
 test('a process-restarted UPLOADING draft stays due and retains its idempotent upload identity', () => {
   const directory = mkdtempSync(join(tmpdir(), 'momentia-media-restart-'));
