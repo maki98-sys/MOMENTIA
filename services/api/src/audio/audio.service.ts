@@ -294,7 +294,7 @@ export class AudioService {
       if (Object.keys(parsed).sort().join(',') !== 'name,sha256,size,version'
         || parsed.version !== 1 || typeof parsed.name !== 'string' || !parsed.name.trim()
         || parsed.name.length > 180 || !Number.isSafeInteger(parsed.size)
-        || Number(parsed.size) < 1 || Number(parsed.size) > 512 * 1024 * 1024
+        || Number(parsed.size) < 1 || Number(parsed.size) > 64 * 1024 * 1024
         || typeof parsed.sha256 !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(parsed.sha256)) throw new Error('invalid');
     } catch {
       throw new BadRequestException('The local audio track reference is malformed.');
