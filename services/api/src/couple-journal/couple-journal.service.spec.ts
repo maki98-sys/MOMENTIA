@@ -65,13 +65,13 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_key_envelopes');
   expect(h.clientQuery.mock.calls[3][0]).toContain('envelope.user_id=$2');
-  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',100]);
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',null,100]);
  });
 
  it('clamps a non-positive journal page size to one',async()=>{
   const h=harness([empty,enabled,couple,{rows:[],rowCount:0}]);
   await expect(h.service.list('space','user',-10)).resolves.toEqual([]);
-  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',1]);
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',null,1]);
  });
 
  it('requires both partners to have the requested key envelope before creating an entry',async()=>{
