@@ -1,6 +1,6 @@
 # MOMENTIA — MVP release gate
 
-**Baseline:** `main` at `0539199379d3958bc081167bb84db70bb5e1f03e` (2026-12-12; after PR #340, with PR #341 also integrated).  
+**Baseline:** `main` at `f3fd927219be2320f258db23e4bff4bc11cb97b4` (2026-12-13; after PR #372).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
 ## MVP product promise
@@ -68,7 +68,7 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 
 ## Current baseline notes
 
-- Latest verified main commit after PR #349: `dd0b701225a83657d1393d4a5a03792830aaea56`.
+- Latest verified main commit at this baseline: `f3fd927219be2320f258db23e4bff4bc11cb97b4` (PR #372).
 - December 12 integration evidence through PR #347 is recorded in `docs/audits/addendum-2026-12-12-pr343-347.md`; the earlier addenda preserve the history and this addendum supplements, but does not replace, the release acceptance gates above.
 - The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
@@ -105,3 +105,19 @@ These changes close important client/server contract gaps, but do not complete M
 - This simulates the scanner verdict and validates server behavior; it is not a live antivirus-engine test or physical-device acceptance.
 
 The controlled-beta gates still require the full two-account event journey, native Expo SQLite/device acceptance, staging deployment and operational readiness.
+
+
+## Evidence update — 2026-12-13 (PR #364–#372)
+
+- Guest-contribution API E2E coverage now exercises a real guest invite, token redemption, member-visible album contribution, timeline visibility, and denial of other users' media/admin-only album access (#364, #366).
+- Mobile capture immediately starts the durable media sync pipeline when online, while retaining the local draft for offline/retry behavior (#365; Mobile Check passed).
+- Capture launched from an album now persists the destination event and album IDs with the local media draft (#367; Mobile Check passed).
+- Media drafts now retry album attachment after asynchronous server processing reaches `ready`. The local SQLite row retains the target IDs and attachment state, while the API contribution endpoint returns the existing album item after an idempotent retry instead of duplicating it (#368; API Check, API Coverage and Mobile Check passed before merge; post-merge API Check, API Coverage and Mobile Check passed).
+- Returning from Capture refreshes the album items and album list so the newly attached photo appears without requiring a manual app restart (#369; Mobile Check passed).
+- Mobile invitation redemption remains successful if the follow-up pull/refresh fails; the UI no longer misreports an already-committed server acceptance as a failed invitation (#370; Mobile Check passed).
+- Online event creation now creates the initial member-visible `Momentos del evento` album in the same transaction (#371; API Check and API Coverage passed).
+- Offline-created events now receive the same default album when the queued event is replayed by sync, also in the same transaction (#372; API Check and API Coverage passed before merge; post-merge API Check `49118771387` and API Coverage `49118771327` completed successfully).
+
+These changes strengthen the event → invitation → capture → upload → processing → album path and close the online/offline default-album inconsistency. They do not establish the complete two-device acceptance journey or native background execution. The next focused validation is durable album-attachment recovery after process restart; the regression test is tracked separately in PR #373 and must pass its Mobile Check before integration.
+
+The release gates remain unchanged: source and CI evidence do not substitute for Firebase/provider configuration, staging deployment, two-account acceptance, and Android/iOS device validation. Physical-device tests and APK installation are tracked separately from code-completion progress.
