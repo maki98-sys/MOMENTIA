@@ -299,22 +299,27 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   let upload;
   let receivedParts = new Map();
   if (matching?.id) {
-    upload = await authorizedJson("/media/uploads/" + encodeURIComponent(matching.id));
-    validateRecoveredUploadMetadata(upload, {
-      sizeBytes: file.size,
-      checksumSha256
-    });
-    if (["uploaded", "processing", "completed"].includes(upload.state)) {
-      onProgress("La fotografía ya fue recibida; verificando su procesamiento…");
-      return waitForUploadReady(upload.id, upload);
+    const recovered = await authorizedJson("/media/uploads/" + encodeURIComponent(matching.id));
+    if (isRecoverableUploadCandidate(recovered)) {
+      validateRecoveredUploadMetadata(recovered, {
+        sizeBytes: file.size,
+        checksumSha256
+      });
+      if (["uploaded", "processing", "completed"].includes(recovered.state)) {
+        onProgress("La fotografía ya fue recibida; verificando su procesamiento…");
+        return waitForUploadReady(recovered.id, recovered);
+      }
+      if (!["created", "uploading"].includes(recovered.state)) {
+        throw new Error("El servidor no permite reanudar esta carga en su estado actual.");
+      }
+      upload = recovered;
+      const partCount = Math.ceil(file.size / UPLOAD_PART_BYTES);
+      receivedParts = validateReceivedUploadParts(recovered.received_parts ?? [], partCount);
+      onProgress("Continuando una carga anterior…");
     }
-    if (!["created", "uploading"].includes(upload.state)) {
-      throw new Error("El servidor no permite reanudar esta carga en su estado actual.");
-    }
-    const partCount = Math.ceil(file.size / UPLOAD_PART_BYTES);
-    receivedParts = validateReceivedUploadParts(upload.received_parts ?? [], partCount);
-    onProgress("Continuando una carga anterior…");
-  } else {
+  }
+  // The upload may have become terminal after the history query. Start a fresh upload.
+  if (!upload) {
     const idempotencyKey = crypto.randomUUID();
     upload = await authorizedJson("/media/uploads", {
       method: "POST",
