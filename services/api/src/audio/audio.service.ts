@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { DatabaseService } from '../database/database.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PROVIDERS = ['device_library', 'spotify', 'apple_music', 'youtube_music', 'external'];
+const PROVIDERS = ['device_library'];
 
 @Injectable()
 export class AudioService {
@@ -284,17 +284,32 @@ export class AudioService {
 
   async addQueueItem(userId: string, sessionId: string, trackReference: unknown) {
     this.id(sessionId, 'session id');
-    if (typeof trackReference !== 'string' || !trackReference.trim() || trackReference.length > 500) throw new BadRequestException('A valid provider track reference is required.');
+    if (typeof trackReference !== 'string' || !trackReference.startsWith('momentia-local-v1:') || trackReference.length > 500) {
+      throw new BadRequestException('Only a verified local-device audio reference is supported.');
+    }
+    try {
+      const encoded = trackReference.slice('momentia-local-v1:'.length);
+      if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new Error('invalid');
+      const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Record<string,unknown>;
+      if (Object.keys(parsed).sort().join(',') !== 'name,sha256,size,version'
+        || parsed.version !== 1 || typeof parsed.name !== 'string' || !parsed.name.trim()
+        || parsed.name.length > 180 || !Number.isSafeInteger(parsed.size)
+        || Number(parsed.size) < 1 || Number(parsed.size) > 512 * 1024 * 1024
+        || typeof parsed.sha256 !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(parsed.sha256)) throw new Error('invalid');
+    } catch {
+      throw new BadRequestException('The local audio track reference is malformed.');
+    }
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
-      const s = await client.query(`SELECT a.id FROM audio_sessions a
+      const s = await client.query(`SELECT a.id,a.source_provider FROM audio_sessions a
         JOIN audio_participants p ON p.session_id=a.id
         JOIN spaces sp ON sp.id=a.space_id AND sp.status='active'
         JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$2 AND sm.state='active'
         WHERE a.id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND a.state IN ('created','playing','paused')
         FOR UPDATE OF a`, [sessionId,userId]);
       if (!s.rowCount) throw new NotFoundException('Active audio participation not found.');
+      if (s.rows[0].source_provider !== 'device_library') throw new ConflictException('This session is not using local-device audio.');
       const pos = await client.query(`SELECT COALESCE(MAX(position),-1)+1 AS next_position FROM audio_queue_items WHERE session_id=$1`, [sessionId]);
       const r = await client.query(`INSERT INTO audio_queue_items(session_id,added_by,provider_track_reference,position)
         VALUES($1,$2,$3,$4) RETURNING id,session_id,added_by,provider_track_reference,position,state,created_at`,
