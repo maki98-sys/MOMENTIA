@@ -271,11 +271,10 @@ export class CoupleJournalService {
    const result=await client.query(
     `INSERT INTO couple_space_device_key_envelopes(space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,encrypted_key,nonce)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
-     ON CONFLICT(space_id,user_id,device_id,key_version) DO UPDATE SET updated_at=now()
+     ON CONFLICT(space_id,user_id,device_id,key_version) DO UPDATE SET
+       key_owner_user_id=EXCLUDED.key_owner_user_id,algorithm=EXCLUDED.algorithm,
+       encrypted_key=EXCLUDED.encrypted_key,nonce=EXCLUDED.nonce,updated_at=now()
        WHERE couple_space_device_key_envelopes.key_owner_user_id=EXCLUDED.key_owner_user_id
-         AND couple_space_device_key_envelopes.algorithm=EXCLUDED.algorithm
-         AND couple_space_device_key_envelopes.encrypted_key=EXCLUDED.encrypted_key
-         AND couple_space_device_key_envelopes.nonce=EXCLUDED.nonce
      RETURNING id,space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,created_at,updated_at`,
     [spaceId,target.rows[0].user_id,userId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
    if(!result.rowCount) throw new ConflictException('A different key envelope already exists for this device and key version.');
