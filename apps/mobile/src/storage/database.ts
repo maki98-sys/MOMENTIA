@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite';
+import { clearAccountScopedLocalData as clearAccountCache } from './account-cache';
 
 const DATABASE_NAME = 'momentia.db';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -158,4 +159,8 @@ export function getLocalDatabase() {
 }
 
 
-export { clearAccountScopedLocalData } from './account-cache';
+export async function clearAccountScopedLocalData(): Promise<void> {
+  const db = await getLocalDatabase();
+  await db.withTransactionAsync(async () => clearAccountCache(db));
+}
+
