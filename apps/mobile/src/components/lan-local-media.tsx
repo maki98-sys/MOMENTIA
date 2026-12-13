@@ -15,6 +15,8 @@ export function LanLocalMedia({ scope }: Props) {
       setDrafts(all.filter(draft => scope.type === 'ALBUM'
         ? draft.target_album_id === scope.id
         : draft.target_space_id === scope.id));
+    } catch {
+      setDrafts([]);
     } finally { setLoading(false); }
   }, [scope.type, scope.id]);
 
