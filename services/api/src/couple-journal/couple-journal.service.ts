@@ -90,7 +90,6 @@ export class CoupleJournalService {
      ) available
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before creating entries.');
-   const id=randomUUID();
    const r=await client.query(
     `INSERT INTO couple_journal_entries(id,space_id,author_id,ciphertext,nonce,encryption_version,key_version)
      VALUES($1,$2,$3,$4,$5,1,$6)
