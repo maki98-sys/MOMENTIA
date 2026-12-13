@@ -365,20 +365,25 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const result=await client.query(
-    `SELECT key_version,key_owner_user_id,count(*)::int envelope_count
-     FROM couple_space_device_key_envelopes
-     WHERE space_id=$1
-     GROUP BY key_version,key_owner_user_id
-     ORDER BY key_version DESC LIMIT 1`,[spaceId]);
-   if(!result.rowCount) return {currentKeyVersion:null,keyOwnerUserId:null,envelopeCount:0};
+    `SELECT
+       (SELECT key_version FROM couple_space_device_key_envelopes
+        WHERE space_id=$1 ORDER BY key_version DESC LIMIT 1) current_key_version,
+       (SELECT key_owner_user_id FROM couple_space_device_key_envelopes
+        WHERE space_id=$1 ORDER BY key_version DESC LIMIT 1) key_owner_user_id,
+       (SELECT count(*)::int FROM couple_space_device_key_envelopes
+        WHERE space_id=$1 AND key_version=(
+          SELECT max(key_version) FROM couple_space_device_key_envelopes WHERE space_id=$1
+        )) envelope_count,
+       (SELECT max(key_version) FROM couple_space_key_envelopes WHERE space_id=$1) legacy_key_version`,
+    [spaceId]);
    return {
-    currentKeyVersion:Number(result.rows[0].key_version),
+    currentKeyVersion:result.rows[0].current_key_version===null?null:Number(result.rows[0].current_key_version),
     keyOwnerUserId:result.rows[0].key_owner_user_id,
-    envelopeCount:Number(result.rows[0].envelope_count),
+    envelopeCount:Number(result.rows[0].envelope_count??0),
+    legacyKeyVersion:result.rows[0].legacy_key_version===null?null:Number(result.rows[0].legacy_key_version),
    };
   });
  }
-
 
  async putKeyVerification(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Journal safety-number verification is required.');
