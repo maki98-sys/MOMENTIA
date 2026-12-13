@@ -34,7 +34,7 @@ V1 is not the complete Momentia vision. The public social network, follower/feed
 - Photo capture/selection, resumable upload, processing and collaborative albums.
 - Read-only offline cache plus persistent retry/synchronization for supported operations.
 - Three primary V1 services: Eventos, Social Audio and Álbum Digital.
-- Couple and private-circle experiences inside Eventos.
+- Couple invitation creation and inbox acceptance/rejection are connected to the authenticated API contract; private-circle experiences remain inside Eventos.
 - Privacy, reporting and operational minimums required for a controlled beta.
 
 ## Explicitly deferred from MVP
@@ -142,3 +142,11 @@ The release gates remain unchanged: source and CI evidence do not substitute for
 - PR #376 merged into `main` as `28455ed4d5208401951e77218bb42cde6f39105b`.
 - The explicit return type on `SpacesService.create` aligns the service contract with the created space identifier; it does not change runtime behavior.
 - This is PostgreSQL service/API journey evidence. It does not replace the real two-account acceptance flow on Android/iOS, nor validate physical camera/gallery behavior or provider configuration.
+
+
+## Evidence update — 2026-12-13 (PR #381, follow-up)
+
+- Mobile couple-space creation now sends the required space name and invitee account to the authenticated `/spaces/couple-invitations` endpoint.
+- Eventos now exposes the pending couple-invitation inbox; accept/reject actions use the invitation ID and decision contract implemented by the API, and accepted membership triggers an authorized snapshot refresh.
+- This closes a previously mismatched mobile/API contract in the couple invitation path. It does not yet prove the full two-account journey on devices; invitee account discovery, notification delivery and device acceptance remain release checks.
+- The new mobile changes are awaiting their own exact-SHA CI run. Do not count this as an accepted MVP-13 gate until CI and end-to-end evidence are complete.
