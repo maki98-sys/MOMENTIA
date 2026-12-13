@@ -282,7 +282,7 @@ describe('AlbumsService',()=>{
   expect(clientQuery.mock.calls[1][0]).not.toContain('INSERT INTO');
   expect(clientQuery.mock.calls[1][1]).toEqual(['user-1',101,null,null]);
   expect(clientQuery.mock.calls[2][0]).toContain('event_details');
-  expect(clientQuery.mock.calls[2][0]).toContain('COUNT(DISTINCT ma.id)');
+  expect(clientQuery.mock.calls[2][0]).toContain('COUNT(DISTINCT i.id) FILTER (WHERE ma.id IS NOT NULL)');
   expect(clientQuery.mock.calls[3][0]).toContain('COUNT(DISTINCT i.id)');
  });
 

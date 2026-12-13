@@ -333,7 +333,7 @@ export class AlbumsService {
         `SELECT s.id AS event_id, s.name AS event_name, s.type AS event_type,
                 s.owner_id AS event_owner_id, s.created_at AS event_created_at,
                 ed.starts_at AS event_starts_at, ed.ends_at AS event_ends_at,
-                COUNT(DISTINCT ma.id)::int AS photo_count
+                COUNT(DISTINCT i.id) FILTER (WHERE ma.id IS NOT NULL)::int AS photo_count
          FROM spaces s
          JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $1 AND sm.state = 'active'
          LEFT JOIN event_details ed ON ed.space_id = s.id
