@@ -118,16 +118,19 @@ describe('AlbumsService',()=>{
   await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(NotFoundException);
   expect(clientQuery.mock.calls[2][0]).toContain("owner_id=$2 AND status='ready'");
  });
- it('does not create a second album entry for the same media asset',async()=>{
+ it('returns the existing album entry when a contribution request is retried',async()=>{
   const clientQuery=jest.fn()
    .mockResolvedValueOnce({rows:[],rowCount:0})
    .mockResolvedValueOnce({rows:[{id:'a1',visibility:'members',role:'member'}],rowCount:1})
    .mockResolvedValueOnce({rows:[{id:'m1'}],rowCount:1})
-   .mockResolvedValueOnce({rows:[],rowCount:0});
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{id:'item1',album_id:'a1',media_asset_id:'m1',added_by:'u1'}],rowCount:1});
   transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
-  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.addItem('u1','s1','a1',{mediaAssetId:'m1'}))
+   .resolves.toMatchObject({id:'item1',album_id:'a1',media_asset_id:'m1'});
   expect(clientQuery.mock.calls[3][0]).toContain('ON CONFLICT(album_id,media_asset_id) DO NOTHING');
-  expect(clientQuery).toHaveBeenCalledTimes(4);
+  expect(clientQuery.mock.calls[4][0]).toContain('FROM space_album_items WHERE album_id=$1 AND media_asset_id=$2');
+  expect(clientQuery).toHaveBeenCalledTimes(5);
  });
  it('does not expose admin-only album media through the shared timeline',async()=>{
   const clientQuery=jest.fn()

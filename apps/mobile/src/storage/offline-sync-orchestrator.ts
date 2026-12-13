@@ -42,8 +42,10 @@ export function startOfflineSyncOrchestrator(options: OrchestratorOptions = {}):
              AND next_retry_at IS NOT NULL`,
         ),
         db.getFirstAsync<{ next_retry_at: string | null }>(
-          `SELECT MIN(next_retry_at) AS next_retry_at FROM media_drafts
-           WHERE sync_state IN ('FAILED','UPLOADING') AND next_retry_at IS NOT NULL`,
+          `SELECT MIN(CASE WHEN sync_state='SYNCED' THEN album_attach_retry_at ELSE next_retry_at END) AS next_retry_at
+           FROM media_drafts
+           WHERE ((sync_state IN ('FAILED','UPLOADING') AND next_retry_at IS NOT NULL)
+             OR (sync_state='SYNCED' AND album_attach_state='PENDING' AND album_attach_retry_at IS NOT NULL))`,
         ),
       ]);
       const dates = [operations?.next_retry_at,media?.next_retry_at]

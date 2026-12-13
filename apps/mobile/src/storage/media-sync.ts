@@ -252,6 +252,45 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
   }
 }
 
+async function attachPendingAlbumDrafts(): Promise<void> {
+  const db = await getLocalDatabase();
+  const now = new Date().toISOString();
+  const pending = await db.getAllAsync<MediaDraft>(
+    `SELECT * FROM media_drafts
+     WHERE sync_state='SYNCED' AND album_attach_state='PENDING'
+       AND target_space_id IS NOT NULL AND target_album_id IS NOT NULL
+       AND remote_media_asset_id IS NOT NULL
+       AND (album_attach_retry_at IS NULL OR album_attach_retry_at<=?)
+     ORDER BY created_at ASC,draft_id ASC LIMIT 50`,
+    [now],
+  );
+
+  for (const draft of pending) {
+    try {
+      await apiRequest(
+        `/spaces/${encodeURIComponent(draft.target_space_id!)}/albums/${encodeURIComponent(draft.target_album_id!)}/items`,
+        { method: 'POST', body: JSON.stringify({ mediaAssetId: draft.remote_media_asset_id }) },
+      );
+      await db.runAsync(
+        `UPDATE media_drafts
+         SET album_attach_state='ATTACHED',album_attach_retry_at=NULL,last_error=NULL
+         WHERE draft_id=? AND sync_state='SYNCED'`,
+        [draft.draft_id],
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo añadir la fotografía al álbum.';
+      const attempt = draft.album_attach_attempt_count ?? 0;
+      await db.runAsync(
+        `UPDATE media_drafts
+         SET album_attach_attempt_count=album_attach_attempt_count+1,
+             album_attach_retry_at=?,last_error=?
+         WHERE draft_id=? AND sync_state='SYNCED' AND album_attach_state='PENDING'`,
+        [retryAt(attempt), message, draft.draft_id],
+      );
+    }
+  }
+}
+
 async function runPendingMediaSync(forceRetry = false): Promise<MediaSyncResult[]> {
   const network = await Network.getNetworkStateAsync();
   if (network.isConnected === false || network.isInternetReachable === false) {
@@ -270,6 +309,7 @@ async function runPendingMediaSync(forceRetry = false): Promise<MediaSyncResult[
     // draft cannot be selected repeatedly during this same manual attempt.
     const pending = await listPendingMediaDrafts(50, false);
     for (const draft of pending) results.push(await uploadOne(draft));
+    await attachPendingAlbumDrafts();
     return results;
   }
 
@@ -282,6 +322,7 @@ async function runPendingMediaSync(forceRetry = false): Promise<MediaSyncResult[
     for (const draft of pending) results.push(await uploadOne(draft));
     if (pending.length < 50) break;
   }
+  await attachPendingAlbumDrafts();
   return results;
 }
 

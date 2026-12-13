@@ -124,6 +124,16 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
       added_by: guestId,
       caption: 'Guest contribution',
     });
+    const retriedItem = await albums.addItem(guestId, spaceId, albumId, {
+      mediaAssetId: guestMediaId,
+      caption: 'Guest contribution',
+    });
+    expect(retriedItem.id).toBe(item.id);
+    const activeItems = await pool.query(
+      "SELECT id FROM space_album_items WHERE album_id=$1 AND media_asset_id=$2 AND status='active'",
+      [albumId, guestMediaId],
+    );
+    expect(activeItems.rows).toHaveLength(1);
 
     await expect(albums.listItems(guestId, spaceId, albumId)).resolves.toMatchObject({
       items: [expect.objectContaining({ media_asset_id: guestMediaId })],
