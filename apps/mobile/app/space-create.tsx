@@ -19,7 +19,6 @@ export default function CreateSpaceScreen() {
   const [description, setDescription] = useState('');
   const [partnerUserId, setPartnerUserId] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('private');
-  const [joinPolicy, setJoinPolicy] = useState<'invite' | 'approval'>('invite');
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [busy, setBusy] = useState(false);
@@ -121,11 +120,7 @@ export default function CreateSpaceScreen() {
         </> : <>
           <Text style={[styles.label, styles.fieldGap]}>DESCRIPCIÓN</Text>
           <TextInput value={description} onChangeText={setDescription} maxLength={500} multiline textAlignVertical="top" editable={!busy} placeholder="¿De qué trata este círculo?" placeholderTextColor={colors.textSubtle} style={[styles.input, styles.textArea]} />
-          <Text style={styles.label}>FORMA DE INGRESO</Text>
-          <View style={styles.chips}>
-            <Pressable onPress={() => setJoinPolicy('invite')} style={[styles.chip, joinPolicy === 'invite' && styles.chipSelected]}><Text style={[styles.chipText, joinPolicy === 'invite' && styles.chipTextSelected]}>Solo invitación</Text></Pressable>
-            <Pressable onPress={() => setJoinPolicy('approval')} style={[styles.chip, joinPolicy === 'approval' && styles.chipSelected]}><Text style={[styles.chipText, joinPolicy === 'approval' && styles.chipTextSelected]}>Con aprobación</Text></Pressable>
-          </View>
+          <Text style={styles.helper}>Este círculo será privado y solo permitirá el ingreso mediante invitación.</Text>
         </>}
 
         {isEvent ? <>
