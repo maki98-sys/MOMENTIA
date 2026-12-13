@@ -14,7 +14,7 @@ import {
 } from '../../src/couple-journal/device-identity';
 
 type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean };
-type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number };
+type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
   encrypted_key: string; nonce: string;
@@ -63,6 +63,10 @@ export default function CoupleJournalScreen() {
         method: 'PUT', body: JSON.stringify(identity),
       });
       const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+      if (status.currentKeyVersion === null && status.legacyKeyVersion !== null) {
+        setStatusText('Este espacio conserva sobres de cifrado de una versión anterior. No se generará una clave nueva para evitar perder el acceso a recuerdos existentes.');
+        setEntries([]); setKeyVersion(null); setSafetyNumber(''); return;
+      }
       const activeVersion = status.currentKeyVersion ?? 1;
       const devicesResult = await apiRequest<{ devices: Device[] }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys?keyVersion=${activeVersion}`,
