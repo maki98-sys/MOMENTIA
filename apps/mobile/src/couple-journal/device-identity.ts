@@ -95,3 +95,7 @@ export async function loadJournalVerifiedState(spaceId: string, userId: string):
 export async function clearJournalVerifiedState(spaceId: string, userId: string): Promise<void> {
   await SecureStore.deleteItemAsync(VERIFIED_PREFIX + spaceId + '.' + userId);
 }
+
+export async function deleteJournalContentKey(spaceId: string, userId: string, keyVersion: number): Promise<void> {
+  await SecureStore.deleteItemAsync(`${CONTENT_KEY_PREFIX}${spaceId}.${userId}.${keyVersion}`);
+}
