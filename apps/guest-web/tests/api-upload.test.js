@@ -334,3 +334,58 @@ test("treats moderation rejection as terminal even while the asset remains quara
   assert.throws(() => assertUploadNotRejected({ state: "processing", asset_status: "quarantined", moderation_scan_status: "rejected" }), /revisión de seguridad/);
   assert.doesNotThrow(() => assertUploadNotRejected({ state: "processing", asset_status: "quarantined", moderation_scan_status: "pending" }));
 });
+
+
+test("starts a fresh upload when the matching historical asset was deleted", async () => {
+  const previous = { window: globalThis.window, fetch: globalThis.fetch, crypto: globalThis.crypto, File: globalThis.File };
+  globalThis.window = { MOMENTIA_CONFIG: { apiUrl: "https://api.momentia.test/api/v1", firebaseApiKey: "test-web-key" } };
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  globalThis.File = File;
+
+  const oldUploadId = "123e4567-e89b-42d3-a456-426614174000";
+  const newUploadId = "123e4567-e89b-42d3-a456-426614174002";
+  const mediaAssetId = "123e4567-e89b-42d3-a456-426614174003";
+  const bytes = Buffer.from("photo-to-upload-again");
+  const file = new File([bytes], "photo-again.jpg", { type: "image/jpeg" });
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const calls = [];
+  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
+
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method ?? "GET";
+    calls.push({ url, method });
+    if (url.includes("accounts:signInWithPassword")) return json({ idToken: "firebase-id-token" });
+    if (url.includes("accounts:lookup")) return json({ users: [{ emailVerified: true }] });
+    if (url.endsWith("/auth/sessions") && method === "POST") return json({ accessToken: "momentia-access", refreshToken: "momentia-refresh" });
+    if (url.endsWith("/auth/sessions/current") && method === "DELETE") return new Response(null, { status: 204 });
+    if (url.endsWith("/media/uploads?limit=100")) return json([{
+      id: oldUploadId, state: "completed", asset_status: "deleted", original_filename: file.name,
+      size_bytes: file.size, checksum_sha256: checksum, media_asset_id: oldUploadId
+    }]);
+    if (url.endsWith("/media/uploads") && method === "POST") return json({ id: newUploadId, media_asset_id: mediaAssetId });
+    if (url.includes("/media/uploads/" + newUploadId + "/parts/0")) return json({ received: true, partNumber: 0 });
+    if (url.endsWith("/media/uploads/" + newUploadId + "/complete") && method === "POST") return json({ state: "uploaded" });
+    if (url.endsWith("/media/uploads/" + newUploadId) && method === "GET") {
+      return json({ id: newUploadId, state: "completed", asset_status: "ready", media_asset_id: mediaAssetId });
+    }
+    if (url.includes(oldUploadId)) throw new Error("A deleted historical upload must not be recovered.");
+    throw new Error("Unexpected request: " + method + " " + url);
+  };
+
+  try {
+    await signIn("guest@example.test", "correct-horse-battery");
+    const result = await uploadGuestPhoto(file);
+    assert.equal(result, mediaAssetId);
+    assert.equal(calls.filter(call => call.url.endsWith("/media/uploads") && call.method === "POST").length, 1);
+    assert.ok(calls.some(call => call.url.includes("/media/uploads/" + newUploadId + "/parts/0")));
+    assert.ok(calls.some(call => call.url.endsWith("/media/uploads/" + newUploadId + "/complete")));
+    assert.equal(calls.some(call => call.url.endsWith("/media/uploads/" + oldUploadId)), false);
+  } finally {
+    await closeSession().catch(() => undefined);
+    globalThis.window = previous.window;
+    globalThis.fetch = previous.fetch;
+    globalThis.File = previous.File;
+    Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
+  }
+});
