@@ -174,8 +174,8 @@ export async function importStagedLanBundle(
         await db.runAsync(
           `INSERT INTO media_drafts(
             draft_id,local_uri,file_name,mime_type,size_bytes,captured_at,created_at,sync_state,
-            target_space_id,target_album_id,album_attach_state
-          ) VALUES(?,?,?,?,?,? ,?,'LOCAL_ONLY',?,?,?)`,
+            target_space_id,target_album_id,album_attach_state,requires_user_approval
+          ) VALUES(?,?,?,?,?,? ,?,'LOCAL_ONLY',?,?,?,1)`,
           [draftId,destination,media.fileName,media.mimeType,media.sizeBytes,media.capturedAt ?? null,
             createdAt,targetSpaceId,targetAlbumId,targetAlbumId ? 'PENDING' : 'NOT_REQUIRED'],
         );
