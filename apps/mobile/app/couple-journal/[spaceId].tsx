@@ -251,6 +251,7 @@ export default function CoupleJournalScreen() {
             setKeyVersion(verified.keyVersion); setSafetyNumber(verified.safetyNumber);
             setCurrentUserVerified(true); setBothVerified(true);
             setEntries([...pending, ...cached.filter(entry => !pendingDeletes.has(entry.id))]);
+            cachedKey.fill(0);
             setStatusText('Sin conexión: mostrando recuerdos cifrados guardados y operaciones pendientes. Los permisos se actualizarán al reconectar.');
             setError('');
           } else setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
@@ -283,10 +284,12 @@ export default function CoupleJournalScreen() {
       const key = await loadJournalContentKey(spaceId, userId, keyVersion);
       if (!key) throw new Error('La clave privada del diario no está disponible en este dispositivo.');
       const entryId = randomUUID();
-      const encrypted = await encryptJournalEntry({
-        spaceId, entryId, keyVersion, journalKey: key, plaintext: text, randomBytes: getRandomBytesAsync,
-      });
-      key.fill(0);
+      let encrypted: Awaited<ReturnType<typeof encryptJournalEntry>>;
+      try {
+        encrypted = await encryptJournalEntry({
+          spaceId, entryId, keyVersion, journalKey: key, plaintext: text, randomBytes: getRandomBytesAsync,
+        });
+      } finally { key.fill(0); }
       const operationId = await enqueueSyncOperation({
         entityId: entryId,
         type: 'couple.journal.create',
