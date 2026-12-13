@@ -13,7 +13,7 @@ import {
   createJournalDeviceIdentity, loadJournalContentKey, loadJournalDevicePrivateKey, saveJournalContentKey,
 } from '../../src/couple-journal/device-identity';
 
-type Device = { device_id: string; user_id: string; public_key: string };
+type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean };
 type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
@@ -62,15 +62,16 @@ export default function CoupleJournalScreen() {
       await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`, {
         method: 'PUT', body: JSON.stringify(identity),
       });
-      const [devicesResult, status] = await Promise.all([
-        apiRequest<{ devices: Device[] }>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`),
-        apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`),
-      ]);
+      const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+      const activeVersion = status.currentKeyVersion ?? 1;
+      const devicesResult = await apiRequest<{ devices: Device[] }>(
+        `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys?keyVersion=${activeVersion}`,
+      );
       const ownEnvelopeResult = await apiRequest<{ envelope: ApiEnvelope | null }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}`,
       );
       let contentKey: Uint8Array | null = null;
-      let activeVersion = status.currentKeyVersion ?? 1;
+      let keyOwnerUserId = status.keyOwnerUserId ?? account.id;
 
       if (ownEnvelopeResult.envelope) {
         const envelope = ownEnvelopeResult.envelope;
@@ -87,39 +88,49 @@ export default function CoupleJournalScreen() {
             },
           });
         } finally { privateKey.fill(0); }
-        activeVersion = envelope.key_version;
-        await saveJournalContentKey(spaceId, activeVersion, contentKey);
-        setStatusText('Diario cifrado y desbloqueado en este dispositivo.');
+        keyOwnerUserId = envelope.key_owner_user_id;
+        await saveJournalContentKey(spaceId, envelope.key_version, contentKey);
+        setStatusText('Clave privada del diario desbloqueada en este dispositivo.');
       } else if (status.currentKeyVersion === null) {
         const memberIds = [...new Set(devicesResult.devices.map(device => device.user_id))];
         if (memberIds.length !== 2) {
           setStatusText('Esperando a que tu pareja abra Momentia y registre su dispositivo para preparar el cifrado.');
-          setEntries([]); setKeyVersion(null); return;
+          setEntries([]); setKeyVersion(null); setSafetyNumber(''); return;
         }
         contentKey = await loadJournalContentKey(spaceId, 1) ?? await getRandomBytesAsync(32);
         await saveJournalContentKey(spaceId, 1, contentKey);
+        keyOwnerUserId = account.id;
         setStatusText('Configurando claves privadas en los dos dispositivos…');
-        for (const device of devicesResult.devices) {
-          const envelope = await createJournalKeyEnvelope({
-            spaceId, ownerUserId: account.id, recipientUserId: device.user_id, keyVersion: 1,
-            recipientPublicKey: toBase64Url(device.public_key), journalKey: contentKey,
-            randomBytes: getRandomBytesAsync,
-          });
-          await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
-            method: 'PUT',
-            body: JSON.stringify({
-              deviceId: device.device_id, keyOwnerUserId: account.id, keyVersion: 1,
-              algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
-            }),
-          });
-        }
-        activeVersion = 1;
-        setStatusText('Claves compartidas cifradas y guardadas para los dos integrantes.');
       } else {
-        setStatusText('Este dispositivo no tiene un sobre de clave. Debes recuperar el acceso desde el dispositivo previamente vinculado; no se reemplazará la clave.');
-        setEntries([]); setKeyVersion(null); return;
+        contentKey = await loadJournalContentKey(spaceId, activeVersion);
+        keyOwnerUserId = status.keyOwnerUserId ?? '';
+        if (!contentKey || !keyOwnerUserId) {
+          setStatusText('Este dispositivo aún no tiene la clave del diario. Abre el diario desde el dispositivo vinculado para que pueda provisionar esta nueva instalación.');
+          setEntries([]); setKeyVersion(null); setSafetyNumber(''); return;
+        }
+        setStatusText('Recuperando sobres cifrados para los dispositivos autorizados…');
       }
 
+      if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
+      for (const device of devicesResult.devices) {
+        if (device.has_envelope) continue;
+        const canProvision = keyOwnerUserId === account.id || device.user_id === account.id;
+        if (!canProvision) continue;
+        const envelope = await createJournalKeyEnvelope({
+          spaceId, ownerUserId: keyOwnerUserId, recipientUserId: device.user_id,
+          keyVersion: activeVersion, recipientPublicKey: toBase64Url(device.public_key),
+          journalKey: contentKey, randomBytes: getRandomBytesAsync,
+        });
+        await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            deviceId: device.device_id,
+            ...(keyOwnerUserId !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
+            keyOwnerUserId, keyVersion: activeVersion,
+            algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
+          }),
+        });
+      }
       if (!contentKey) contentKey = await loadJournalContentKey(spaceId, activeVersion);
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
       setKeyVersion(activeVersion);
