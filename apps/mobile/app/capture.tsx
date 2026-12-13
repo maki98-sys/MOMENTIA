@@ -71,15 +71,34 @@ export default function CaptureScreen() {
         }
       }
       await refresh();
+
+      // Start the durable upload pipeline immediately after capture/selection.
+      // If the device is offline, the queue keeps the drafts for the orchestrator.
+      let syncSummary = '';
+      if (saved > 0) {
+        setSyncMessage('Fotografías guardadas. Iniciando carga y procesamiento…');
+        try {
+          const results = await syncPendingMedia();
+          const ready = results.filter(item => item.state === 'SYNCED').length;
+          const failedUploads = results.filter(item => item.state === 'FAILED').length;
+          const pending = results.filter(item => item.state === 'SKIPPED').length;
+          syncSummary = ` Carga iniciada: ${ready} lista(s), ${pending} pendiente(s) de conexión/revisión y ${failedUploads} con error.`;
+          await refresh();
+        } catch (error) {
+          syncSummary = ` Las fotografías permanecen guardadas y se reintentarán: ${error instanceof Error ? error.message : 'sincronización no disponible'}.`;
+        }
+        setSyncMessage(syncSummary.trim());
+      }
+
       if (failed > 0) {
         Alert.alert(
           'Selección guardada parcialmente',
-          `${saved} fotografía(s) guardada(s); ${failed} no se pudieron guardar. ${firstError}`,
+          `${saved} fotografía(s) guardada(s); ${failed} no se pudieron guardar. ${firstError}${syncSummary}`,
         );
       } else {
         Alert.alert(
-          'Guardado en este dispositivo',
-          `${saved} fotografía(s) guardada(s) localmente. Todavía no se han subido a MOMENTIA.`,
+          'Fotografías guardadas',
+          `${saved} fotografía(s) conservada(s) en Momentia.${syncSummary}`,
         );
       }
     } catch (error) {
