@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { EventInvitationsService } from '../src/spaces/event-invitations.service';
@@ -151,5 +151,53 @@ describe('Direct event invitations (PostgreSQL)', () => {
       .rejects.toThrow('Invitation not found.');
     const stored = await pool.query('SELECT status FROM event_invitations WHERE id=$1', [invite.id]);
     expect(stored.rows).toEqual([{ status: 'pending' }]);
+  });
+  it('creates a guest invite link, stores only its hash, and redeems it once into guest membership', async () => {
+    const link = await invitations.createLink(ownerId, spaceId, {
+      role: 'guest',
+      maxUses: 1,
+      expiresInHours: 24,
+    });
+    expect(link).toMatchObject({ space_id: spaceId, role: 'guest', max_uses: 1, uses: 0 });
+    expect(link.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+
+    const stored = await pool.query(
+      'SELECT token_hash,role,max_uses,uses FROM space_invitations WHERE id=$1',
+      [link.id],
+    );
+    expect(stored.rows).toEqual([{
+      token_hash: createHash('sha256').update(link.token).digest('hex'),
+      role: 'guest',
+      max_uses: 1,
+      uses: 0,
+    }]);
+    expect(stored.rows[0].token_hash).not.toBe(link.token);
+
+    await expect(invitations.redeemLink(inviteeId, { token: link.token }))
+      .resolves.toEqual({ spaceId, role: 'guest', uses: 1, maxUses: 1 });
+
+    const membership = await pool.query(
+      'SELECT role,state FROM space_memberships WHERE space_id=$1 AND user_id=$2',
+      [spaceId, inviteeId],
+    );
+    expect(membership.rows).toEqual([{ role: 'guest', state: 'active' }]);
+
+    await expect(invitations.redeemLink(outsiderId, { token: link.token }))
+      .rejects.toThrow('Invite link is invalid or no longer available.');
+    const usage = await pool.query('SELECT uses FROM space_invitations WHERE id=$1', [link.id]);
+    expect(usage.rows).toEqual([{ uses: 1 }]);
+  });
+
+  it('does not redeem a revoked event invite link', async () => {
+    const link = await invitations.createLink(ownerId, spaceId, { role: 'member', maxUses: 5 });
+    await expect(invitations.revokeLink(ownerId, spaceId, String(link.id)))
+      .resolves.toMatchObject({ id: link.id });
+    await expect(invitations.redeemLink(inviteeId, { token: link.token }))
+      .rejects.toThrow('Invite link is invalid or no longer available.');
+    const membership = await pool.query(
+      'SELECT id FROM space_memberships WHERE space_id=$1 AND user_id=$2',
+      [spaceId, inviteeId],
+    );
+    expect(membership.rows).toHaveLength(0);
   });
 });
