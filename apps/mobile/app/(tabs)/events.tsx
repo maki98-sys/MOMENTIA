@@ -14,6 +14,7 @@ export default function EventsScreen() {
   const [refreshKey, setRefreshKey] = useState(0);
   return (
     <View style={styles.container}>
+      <Link href="/profile" asChild><Pressable accessibilityRole="button" accessibilityLabel="Abrir mi cuenta" style={styles.profile}><Text style={styles.profileText}>●</Text></Pressable></Link>
       <CachedSpacesScreen
         refreshKey={refreshKey}
         type="ALL"
@@ -48,6 +49,8 @@ export default function EventsScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  profile: { position: 'absolute', top: 18, right: 18, zIndex: 5, width: 34, height: 34, borderRadius: 17, backgroundColor: '#30394A', alignItems: 'center', justifyContent: 'center' },
+  profileText: { color: '#D6E4FF', fontSize: 15, fontWeight: '800' },
   createPanel: { position: 'absolute', bottom: 12, left: 14, right: 14, backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 18, padding: 12 },
   createHeading: { color: '#FFFFFF', fontWeight: '800', fontSize: 12, marginBottom: 9 },
   createOptions: { flexDirection: 'row', gap: 7 },
