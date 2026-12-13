@@ -330,8 +330,14 @@ export class AlbumsService {
          LEFT JOIN space_albums al ON al.space_id = s.id
          LEFT JOIN space_album_items i ON i.album_id = al.id AND i.status = 'active'
          LEFT JOIN media_assets ma ON ma.id = i.media_asset_id AND ma.status = 'ready'
+         LEFT JOIN users item_author ON item_author.id = i.added_by AND item_author.status = 'active'
          WHERE s.status IN ('active','archived')
            AND (al.id IS NULL OR al.visibility = 'members' OR sm.role IN ('owner','admin','moderator'))
+           AND (i.id IS NULL OR (item_author.id IS NOT NULL AND NOT EXISTS (
+             SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = $1 AND b.blocked_id = i.added_by)
+                OR (b.blocker_id = i.added_by AND b.blocked_id = $1)
+           )))
            AND (ma.id IS NULL OR NOT EXISTS (
              SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = $1 AND b.blocked_id = ma.owner_id)
@@ -349,11 +355,14 @@ export class AlbumsService {
          JOIN spaces s ON s.id = al.space_id AND s.status IN ('active','archived')
          JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $1 AND sm.state = 'active'
          JOIN media_assets ma ON ma.id = i.media_asset_id AND ma.status = 'ready'
+         JOIN users item_author ON item_author.id = i.added_by AND item_author.status = 'active'
          WHERE i.status = 'active'
            AND (al.visibility = 'members' OR sm.role IN ('owner','admin','moderator'))
            AND NOT EXISTS (SELECT 1 FROM user_blocks b
              WHERE (b.blocker_id = $1 AND b.blocked_id = ma.owner_id)
-                OR (b.blocker_id = ma.owner_id AND b.blocked_id = $1))`,
+                OR (b.blocker_id = ma.owner_id AND b.blocked_id = $1)
+                OR (b.blocker_id = $1 AND b.blocked_id = i.added_by)
+                OR (b.blocker_id = i.added_by AND b.blocked_id = $1))`,
         [userId],
       );
       return {
