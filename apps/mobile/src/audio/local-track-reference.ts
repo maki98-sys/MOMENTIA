@@ -1,6 +1,6 @@
 import { fromByteArray, toByteArray } from 'base64-js';
 
-const MAX_TRACK_BYTES = 64 * 1024 * 1024;
+const MAX_TRACK_BYTES = 512 * 1024 * 1024;
 const PREFIX = 'momentia-local-v1:';
 
 export type LocalAudioTrack = { uri: string; name: string; size: number; sha256: string };
