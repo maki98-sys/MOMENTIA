@@ -20,7 +20,7 @@ import {
 type SpaceRow = { id: string; type: 'EVENT'|'CIRCLE'|'COUPLE'; status: string };
 type AudioState = {
   sequence: number; trackReference: string | null; playbackState: 'playing'|'paused';
-  positionMs: number; sentAt: number;
+  positionMs: number; sentAt: number; receivedAt: number;
 };
 
 async function scopeIsActive(scope: LanAuthorizationScope): Promise<boolean> {
@@ -41,7 +41,7 @@ function decodeAudioFrame(frame: LanSecureFrame): AudioState | null {
     return {
       sequence: Number(value.sequence), trackReference: value.trackReference as string | null,
       playbackState: value.playbackState as 'playing'|'paused',
-      positionMs: Number(value.positionMs), sentAt: Number(value.sentAt),
+      positionMs: Number(value.positionMs), sentAt: Number(value.sentAt), receivedAt: Date.now(),
     };
   } catch { return null; }
 }
@@ -61,7 +61,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   const [isHost, setIsHost] = useState(false);
   const [localTrack, setLocalTrack] = useState<LocalAudioTrack | null>(null);
   const [hostState, setHostState] = useState<AudioState>({
-    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, sentAt: Date.now(),
+    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, sentAt: Date.now(), receivedAt: Date.now(),
   });
   const [remoteState, setRemoteState] = useState<AudioState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -102,7 +102,8 @@ export function LanAudioPanel({ scope, title }: Props) {
   }, [instanceId, scope.type, scope.id]);
 
   const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'>) => {
-    const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: Date.now() };
+    const now = Date.now();
+    const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: now, receivedAt: now };
     hostStateRef.current = state;
     setHostState(state);
     const payload = new TextEncoder().encode(JSON.stringify({
@@ -230,7 +231,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   const sharedTrack = currentState?.trackReference ? decodeSharedLocalTrack(currentState.trackReference) : null;
   const trackReady = !!currentState?.trackReference && matchesSharedLocalTrack(localTrack, currentState.trackReference);
   const synchronizedPosition = currentState
-    ? currentState.positionMs + (currentState.playbackState === 'playing' ? Math.max(0, clockNow - currentState.sentAt) : 0)
+    ? currentState.positionMs + (currentState.playbackState === 'playing' ? Math.max(0, clockNow - currentState.receivedAt) : 0)
     : 0;
 
   useEffect(() => {
