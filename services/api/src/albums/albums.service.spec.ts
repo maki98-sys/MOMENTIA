@@ -283,7 +283,10 @@ describe('AlbumsService',()=>{
   expect(clientQuery.mock.calls[1][1]).toEqual(['user-1',101,null,null]);
   expect(clientQuery.mock.calls[2][0]).toContain('event_details');
   expect(clientQuery.mock.calls[2][0]).toContain('COUNT(DISTINCT i.id) FILTER (WHERE ma.id IS NOT NULL)');
+  expect(clientQuery.mock.calls[2][0]).toContain('media_owner.status = \'active\'');
+  expect(clientQuery.mock.calls[2][0]).toContain('media_owner.id IS NOT NULL');
   expect(clientQuery.mock.calls[3][0]).toContain('COUNT(DISTINCT i.id)');
+  expect(clientQuery.mock.calls[3][0]).toContain('JOIN users media_owner');
  });
 
  it('rejects invalid Digital Album cursors before opening a transaction',async()=>{
