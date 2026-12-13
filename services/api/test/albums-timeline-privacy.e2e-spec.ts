@@ -16,9 +16,11 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
   let moderatorId: string;
   let memberId: string;
   let peerId: string;
+  let guestId: string;
   let spaceId: string;
   let sharedMediaId: string;
   let privateMediaId: string;
+  let guestMediaId: string;
   let albumId: string;
   let privateAlbumId: string;
 
@@ -30,18 +32,21 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
       moderatorId = randomUUID();
       memberId = randomUUID();
       peerId = randomUUID();
+      guestId = randomUUID();
       spaceId = randomUUID();
       sharedMediaId = randomUUID();
       privateMediaId = randomUUID();
+      guestMediaId = randomUUID();
 
       await client.query(
         `INSERT INTO users(id,email_normalized,status)
-         VALUES($1,$2,'active'),($3,$4,'active'),($5,$6,'active'),($7,$8,'active')`,
+         VALUES($1,$2,'active'),($3,$4,'active'),($5,$6,'active'),($7,$8,'active'),($9,$10,'active')`,
         [
           ownerId, `album-owner-${ownerId}@momentia.test`,
           moderatorId, `album-moderator-${moderatorId}@momentia.test`,
           memberId, `album-member-${memberId}@momentia.test`,
           peerId, `album-peer-${peerId}@momentia.test`,
+          guestId, `album-guest-${guestId}@momentia.test`,
         ],
       );
       await client.query(
@@ -56,15 +61,18 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
       await client.query(
         `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
          VALUES($1,$2,'owner','active',now()),($1,$3,'moderator','active',now()),
-               ($1,$4,'member','active',now()),($1,$5,'member','active',now())`,
-        [spaceId, ownerId, moderatorId, memberId, peerId],
+               ($1,$4,'member','active',now()),($1,$5,'member','active',now()),
+               ($1,$6,'guest','active',now())`,
+        [spaceId, ownerId, moderatorId, memberId, peerId, guestId],
       );
       await client.query(
         `INSERT INTO media_assets(id,owner_id,storage_key_original,mime_type_detected,size_bytes,checksum_sha256,status)
-         VALUES($1,$2,$3,'image/jpeg',1024,$4,'ready'),($5,$6,$7,'image/jpeg',2048,$8,'ready')`,
+         VALUES($1,$2,$3,'image/jpeg',1024,$4,'ready'),($5,$6,$7,'image/jpeg',2048,$8,'ready'),
+               ($9,$10,$11,'image/jpeg',512,$12,'ready')`,
         [
           sharedMediaId, memberId, `albums/shared/${sharedMediaId}.jpg`, 'a'.repeat(64),
           privateMediaId, ownerId, `albums/private/${privateMediaId}.jpg`, 'b'.repeat(64),
+          guestMediaId, guestId, `albums/guest/${guestMediaId}.jpg`, 'c'.repeat(64),
         ],
       );
       await client.query('COMMIT');
@@ -82,12 +90,42 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
 
   afterEach(async () => {
     await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
-    await pool.query('DELETE FROM media_assets WHERE id=ANY($1::uuid[])', [[sharedMediaId, privateMediaId]]);
-    await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, moderatorId, memberId, peerId]]);
+    await pool.query('DELETE FROM media_assets WHERE id=ANY($1::uuid[])', [[sharedMediaId, privateMediaId, guestMediaId]]);
+    await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, moderatorId, memberId, peerId, guestId]]);
   });
 
   afterAll(async () => {
     await pool.end();
+  });
+
+  it('allows active guests to contribute only their own ready media to member-visible albums', async () => {
+    const item = await albums.addItem(guestId, spaceId, albumId, {
+      mediaAssetId: guestMediaId,
+      caption: 'Guest contribution',
+    });
+    expect(item).toMatchObject({
+      album_id: albumId,
+      media_asset_id: guestMediaId,
+      added_by: guestId,
+      caption: 'Guest contribution',
+    });
+
+    await expect(albums.listItems(guestId, spaceId, albumId)).resolves.toMatchObject({
+      items: [expect.objectContaining({ media_asset_id: guestMediaId })],
+    });
+    await expect(timeline.list(guestId, spaceId)).resolves.toContainEqual(
+      expect.objectContaining({ media_asset_id: guestMediaId }),
+    );
+
+    await expect(albums.addItem(guestId, spaceId, albumId, {
+      mediaAssetId: sharedMediaId,
+    })).rejects.toThrow('Ready media asset not found.');
+
+    await expect(albums.addItem(guestId, spaceId, privateAlbumId, {
+      mediaAssetId: guestMediaId,
+    })).rejects.toThrow('Album not found.');
+    await expect(albums.listItems(guestId, spaceId, privateAlbumId))
+      .rejects.toThrow('Album not found.');
   });
 
   it('hides admin-only albums and their legacy timeline entries from regular members', async () => {
