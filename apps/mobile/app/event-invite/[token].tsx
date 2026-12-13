@@ -39,10 +39,20 @@ export default function EventInviteRedemptionScreen() {
         '/event-invitations/links/redeem',
         { method: 'POST', body: JSON.stringify({ token: cleanToken }) },
       );
-      await pullServerChanges();
-      setSuccess(result.role === 'guest'
+      let syncWarning = false;
+      try {
+        await pullServerChanges();
+      } catch {
+        // The invitation is already redeemed on the server. A local refresh
+        // failure must not turn that committed action into a failed redemption.
+        syncWarning = true;
+      }
+      const confirmation = result.role === 'guest'
         ? '¡Listo! Ya tienes acceso de invitado al evento.'
-        : '¡Listo! Ya formas parte del evento.');
+        : '¡Listo! Ya formas parte del evento.';
+      setSuccess(syncWarning
+        ? confirmation + ' Tu lista no se pudo actualizar ahora; vuelve a Eventos y actualiza cuando recuperes conexión.'
+        : confirmation);
     } catch (reason) {
       redeemedRef.current = false;
       setError(reason instanceof Error ? reason.message : 'No se pudo validar la invitación.');
