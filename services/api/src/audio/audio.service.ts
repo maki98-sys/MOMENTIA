@@ -45,7 +45,7 @@ export class AudioService {
 
   async createSession(userId: string, spaceId: string, sourceProvider: unknown) {
     this.id(spaceId, 'space id');
-    const provider = sourceProvider === undefined ? 'external' : String(sourceProvider);
+    const provider = sourceProvider === undefined ? 'device_library' : String(sourceProvider);
     if (!PROVIDERS.includes(provider)) throw new BadRequestException('Unsupported audio provider.');
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
