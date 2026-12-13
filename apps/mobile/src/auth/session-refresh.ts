@@ -1,5 +1,6 @@
 import { env } from '../config/env';
 import { tokenStore } from './token-store';
+import { shouldClearRefreshSession } from './session-refresh-policy';
 
 type RefreshResponse = {
   accessToken: string;
@@ -23,7 +24,11 @@ export async function refreshMomentiaSession(): Promise<string | null> {
       body: JSON.stringify({ refreshToken }),
     });
     if (!response.ok) {
-      await tokenStore.clear();
+      if (shouldClearRefreshSession(response.status)) {
+        await tokenStore.clear();
+      }
+      // A transient service/rate-limit response must not erase a valid refresh
+      // credential; the original request remains retryable by its caller.
       return null;
     }
     const session = await response.json() as RefreshResponse;

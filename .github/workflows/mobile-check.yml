@@ -40,6 +40,8 @@ jobs:
         run: npm run test:route-policy
       - name: Authentication session event tests
         run: npm run test:session-events
+      - name: Authentication session refresh tests
+        run: npm run test:session-refresh
       - name: Resumable media upload part tests
         run: npm run test:media-upload
       - name: Manual media retry coordination tests
