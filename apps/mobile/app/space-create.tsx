@@ -42,16 +42,15 @@ export default function CreateSpaceScreen() {
     setBusy(true);
     try {
       if (isCouple) {
-        const invitation = await apiRequest<{ token: string }>('/couple-invitations', {
+        await apiRequest('/spaces/couple-invitations', {
           method: 'POST',
-          body: JSON.stringify({ inviteeUserId: partnerUserId.trim() }),
+          body: JSON.stringify({ inviteeUserId: partnerUserId.trim(), name: cleanName }),
         });
-        const inviteUrl = `momentia://couple-invite/${encodeURIComponent(invitation.token)}`;
         await Share.share({
           title: 'Invitación de Momentia',
-          message: `Te invito a crear nuestro espacio privado en Momentia. Abre este enlace desde la aplicación: ${inviteUrl}`,
+          message: `Te invitaron a compartir el espacio privado «${cleanName}» en Momentia. Abre Eventos > Invitaciones en pareja para revisar y aceptar la invitación.`,
         });
-        Alert.alert('Invitación creada', 'El espacio en pareja se activará cuando la otra persona acepte la invitación.');
+        Alert.alert('Invitación creada', 'La invitación se envió a la cuenta indicada. El espacio se activará cuando la otra persona la acepte.');
         return;
       }
       const eventDates = isEvent ? validateEventDateRange(startsAt, endsAt) : null;
@@ -86,7 +85,7 @@ export default function CreateSpaceScreen() {
         ]);
       } else {
         Alert.alert('Guardado para sincronizar', 'El espacio quedó en la cola local y se creará cuando vuelva la conexión.', [
-          { text: 'Entendido', onPress: () => router.replace('/(tabs)') },
+          { text: 'Entendido', onPress: () => router.replace('/(tabs)/events') },
         ]);
       }
     } catch (error) {
