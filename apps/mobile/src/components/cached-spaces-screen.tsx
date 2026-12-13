@@ -26,7 +26,7 @@ type SpaceRecord = {
 };
 
 type Props = {
-  type: SpaceRecord['type'];
+  type: SpaceRecord['type'] | 'ALL';
   eyebrow: string;
   title: string;
   description: string;
@@ -59,7 +59,7 @@ export function CachedSpacesScreen(props: Props) {
 
   const loadCache = useCallback(async () => {
     const rows = await getCachedSyncSection<SpaceRecord>('spaces');
-    setSpaces(rows.filter(row => row.type === props.type && row.status !== 'closed'));
+    setSpaces(rows.filter(row => (props.type === 'ALL' || row.type === props.type) && row.status !== 'closed'));
   }, [props.type]);
 
   const refresh = useCallback(async () => {
@@ -87,7 +87,7 @@ export function CachedSpacesScreen(props: Props) {
     const initialize = async () => {
       try {
         const rows = await getCachedSyncSection<SpaceRecord>('spaces');
-        if (active) setSpaces(rows.filter(row => row.type === props.type && row.status !== 'closed'));
+        if (active) setSpaces(rows.filter(row => (props.type === 'ALL' || row.type === props.type) && row.status !== 'closed'));
       } catch {
         if (active) setOffline(true);
       } finally {

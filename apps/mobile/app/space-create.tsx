@@ -6,15 +6,17 @@ import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from 
 import { refreshAuthorizedSnapshot } from '../src/storage/sync-pull';
 import { validateEventDateRange } from '../src/storage/event-dates';
 
-type SpaceType = 'EVENT' | 'CIRCLE';
+type SpaceType = 'EVENT' | 'COUPLE' | 'CIRCLE';
 type Visibility = 'private' | 'unlisted' | 'public';
 
 export default function CreateSpaceScreen() {
   const params = useLocalSearchParams<{ type?: string }>();
-  const type: SpaceType = params.type === 'CIRCLE' ? 'CIRCLE' : 'EVENT';
+  const type: SpaceType = params.type === 'COUPLE' ? 'COUPLE' : params.type === 'CIRCLE' ? 'CIRCLE' : 'EVENT';
   const isEvent = type === 'EVENT';
+  const isCouple = type === 'COUPLE';
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [partnerUserId, setPartnerUserId] = useState('');
   const [visibility, setVisibility] = useState<Visibility>('private');
   const [joinPolicy, setJoinPolicy] = useState<'invite' | 'approval'>('invite');
   const [startsAt, setStartsAt] = useState('');
@@ -27,7 +29,11 @@ export default function CreateSpaceScreen() {
       Alert.alert('Revisa el nombre', 'El nombre debe tener entre 1 y 120 caracteres.');
       return;
     }
-    if (!isEvent && description.length > 500) {
+    if (isCouple && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(partnerUserId.trim())) {
+      Alert.alert('Cuenta de tu pareja', 'Ingresa el identificador de cuenta válido de la otra persona para crear el espacio privado.');
+      return;
+    }
+    if (!isEvent && !isCouple && description.length > 500) {
       Alert.alert('Descripción demasiado larga', 'Usa hasta 500 caracteres.');
       return;
     }
@@ -45,7 +51,9 @@ export default function CreateSpaceScreen() {
               startsAt: eventDates?.startsAt ?? null,
               endsAt: eventDates?.endsAt ?? null,
             }
-          : { description: description.trim() || null, joinPolicy }),
+          : isCouple
+            ? { partnerUserId: partnerUserId.trim() }
+            : { description: description.trim() || null, joinPolicy }),
       };
 
       const operationId = await enqueueSyncOperation({
@@ -61,7 +69,7 @@ export default function CreateSpaceScreen() {
       }
       if (operation?.state === 'SYNCED') {
         try { await refreshAuthorizedSnapshot(); } catch { /* server creation is already committed */ }
-        Alert.alert(isEvent ? 'Evento creado' : 'Círculo creado', 'Ya puedes encontrarlo en tu lista.', [
+        Alert.alert(isEvent ? 'Evento creado' : isCouple ? 'Espacio en pareja creado' : 'Círculo creado', 'Ya puedes encontrarlo en tu lista.', [
           { text: 'Continuar', onPress: () => router.replace('/(tabs)') },
         ]);
       } else {
@@ -80,12 +88,12 @@ export default function CreateSpaceScreen() {
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Pressable onPress={() => router.back()} style={styles.back}><Text style={styles.backText}>‹  Volver</Text></Pressable>
-        <Text style={styles.eyebrow}>{isEvent ? 'MOMENTIA / EVENTOS' : 'MOMENTIA / CÍRCULOS'}</Text>
-        <Text style={styles.title}>{isEvent ? 'Crea un evento' : 'Crea tu círculo'}</Text>
-        <Text style={styles.subtitle}>{isEvent ? 'Invita a las personas y reúnan sus recuerdos en un solo lugar.' : 'Un espacio privado para compartir con tu gente.'}</Text>
+        <Text style={styles.eyebrow}>{isEvent ? 'MOMENTIA / EVENTOS' : isCouple ? 'MOMENTIA / EN PAREJA' : 'MOMENTIA / CÍRCULOS'}</Text>
+        <Text style={styles.title}>{isEvent ? 'Crea un evento social' : isCouple ? 'Crea un espacio en pareja' : 'Crea tu círculo privado'}</Text>
+        <Text style={styles.subtitle}>{isEvent ? 'Invita a las personas y reúnan sus recuerdos en un solo lugar.' : isCouple ? 'Un diario privado para compartir recuerdos entre dos personas.' : 'Un espacio privado para compartir con tu gente.'}</Text>
 
         <Text style={styles.label}>NOMBRE</Text>
-        <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
+        <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : isCouple ? 'Ej. Nuestros recuerdos' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
 
         {isEvent ? <>
           <Text style={[styles.label, styles.fieldGap]}>INICIO (OPCIONAL)</Text>
@@ -93,6 +101,10 @@ export default function CreateSpaceScreen() {
           <Text style={[styles.label, styles.fieldGap]}>FINALIZACIÓN (OPCIONAL)</Text>
           <TextInput value={endsAt} onChangeText={setEndsAt} editable={!busy} placeholder="2026-12-31 23:00" placeholderTextColor={colors.textSubtle} style={styles.input} />
           <Text style={styles.helper}>La hora se interpreta en la zona horaria de este dispositivo.</Text>
+        </> : isCouple ? <>
+          <Text style={[styles.label, styles.fieldGap]}>IDENTIFICADOR DE CUENTA DE TU PAREJA</Text>
+          <TextInput value={partnerUserId} onChangeText={setPartnerUserId} autoCapitalize="none" editable={!busy} placeholder="UUID de la cuenta invitada" placeholderTextColor={colors.textSubtle} style={styles.input} />
+          <Text style={styles.helper}>El espacio solo se crea para dos cuentas activas y privadas.</Text>
         </> : <>
           <Text style={[styles.label, styles.fieldGap]}>DESCRIPCIÓN</Text>
           <TextInput value={description} onChangeText={setDescription} maxLength={500} multiline textAlignVertical="top" editable={!busy} placeholder="¿De qué trata este círculo?" placeholderTextColor={colors.textSubtle} style={[styles.input, styles.textArea]} />
@@ -114,7 +126,7 @@ export default function CreateSpaceScreen() {
 
         <Text style={styles.note}>La creación se valida con tu cuenta y el límite de espacios de tu plan. Si no hay internet, se conserva la solicitud en el dispositivo.</Text>
         <Pressable disabled={busy} onPress={() => void create()} style={[styles.submit, busy && styles.disabled]}>
-          {busy ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.submitText}>{isEvent ? 'Crear evento' : 'Crear círculo'}</Text>}
+          {busy ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.submitText}>{isEvent ? 'Crear evento' : isCouple ? 'Crear espacio en pareja' : 'Crear círculo'}</Text>}
         </Pressable>
       </ScrollView>
     </KeyboardAvoidingView>

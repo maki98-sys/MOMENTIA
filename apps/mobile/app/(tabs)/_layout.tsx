@@ -1,9 +1,10 @@
 import { Tabs } from 'expo-router';
+import { Text } from 'react-native';
 import { colors } from '../../src/theme/tokens';
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{
+    <Tabs initialRouteName="events" screenOptions={{
       headerShown: false,
       tabBarActiveTintColor: colors.text,
       tabBarInactiveTintColor: colors.textSubtle,
@@ -16,11 +17,13 @@ export default function TabsLayout() {
       },
       tabBarLabelStyle: { fontSize: 10, fontWeight: '600' },
     }}>
-      <Tabs.Screen name="index" options={{ title: 'Social', tabBarLabel: 'Social', tabBarIcon: () => null }} />
-      <Tabs.Screen name="events" options={{ title: 'Eventos', tabBarLabel: 'Eventos', tabBarIcon: () => null }} />
-      <Tabs.Screen name="couple" options={{ title: 'Pareja', tabBarLabel: 'Pareja', tabBarIcon: () => null }} />
-      <Tabs.Screen name="circles" options={{ title: 'Círculos', tabBarLabel: 'Círculos', tabBarIcon: () => null }} />
-      <Tabs.Screen name="audio" options={{ title: 'Audio', tabBarLabel: 'Audio', tabBarIcon: () => null }} />
+      <Tabs.Screen name="events" options={{ title: 'Eventos', tabBarLabel: 'Eventos', tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>▦</Text> }} />
+      <Tabs.Screen name="audio" options={{ title: 'Social Audio', tabBarLabel: 'Social Audio', tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>♫</Text> }} />
+      <Tabs.Screen name="digital-album" options={{ title: 'Álbum Digital', tabBarLabel: 'Álbum Digital', tabBarIcon: ({ color }) => <Text style={{ color, fontSize: 18 }}>▤</Text> }} />
+      {/* V2 screens remain in the codebase but are not part of V1 navigation. */}
+      <Tabs.Screen name="index" options={{ href: null }} />
+      <Tabs.Screen name="couple" options={{ href: null }} />
+      <Tabs.Screen name="circles" options={{ href: null }} />
     </Tabs>
   );
 }

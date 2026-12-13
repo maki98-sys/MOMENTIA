@@ -279,4 +279,90 @@ export class AlbumsService {
     });
   }
 
+
+  /**
+   * Personal Digital Album: aggregates only ready media that remains visible
+   * through an active membership in the source event/circle/couple album.
+   * It deliberately references the original asset and album; it never copies media.
+   */
+  async listDigitalAlbum(userId: string, limit = 60) {
+    const pageSize = Math.min(Math.max(Number(limit) || 60, 1), 100);
+    return this.db.transaction(async client => {
+      await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+      const items = await client.query(
+        `SELECT i.id AS item_id, ma.id AS media_asset_id, ma.owner_id AS media_owner_id,
+                i.added_by, i.caption, i.occurred_at, i.created_at AS added_at,
+                ma.mime_type_detected, ma.size_bytes, ma.width, ma.height,
+                al.id AS album_id, al.name AS album_name,
+                s.id AS event_id, s.name AS event_name, s.type AS event_type,
+                s.owner_id AS event_owner_id, s.created_at AS event_created_at,
+                ed.starts_at AS event_starts_at, ed.ends_at AS event_ends_at,
+                CASE WHEN ma.owner_id = $1 THEN 'sent' ELSE 'received' END AS direction
+         FROM space_album_items i
+         JOIN space_albums al ON al.id = i.album_id
+         JOIN spaces s ON s.id = al.space_id AND s.status IN ('active','archived')
+         JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $1 AND sm.state = 'active'
+         JOIN media_assets ma ON ma.id = i.media_asset_id AND ma.status = 'ready'
+         JOIN users media_owner ON media_owner.id = ma.owner_id AND media_owner.status = 'active'
+         JOIN users item_author ON item_author.id = i.added_by AND item_author.status = 'active'
+         LEFT JOIN event_details ed ON ed.space_id = s.id
+         WHERE i.status = 'active'
+           AND (al.visibility = 'members' OR sm.role IN ('owner','admin','moderator'))
+           AND NOT EXISTS (
+             SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = $1 AND b.blocked_id = ma.owner_id)
+                OR (b.blocker_id = ma.owner_id AND b.blocked_id = $1)
+                OR (b.blocker_id = $1 AND b.blocked_id = i.added_by)
+                OR (b.blocker_id = i.added_by AND b.blocked_id = $1)
+           )
+         ORDER BY COALESCE(ed.starts_at, s.created_at) DESC, i.created_at DESC, i.id DESC
+         LIMIT $2`,
+        [userId, pageSize],
+      );
+      const events = await client.query(
+        `SELECT s.id AS event_id, s.name AS event_name, s.type AS event_type,
+                s.owner_id AS event_owner_id, s.created_at AS event_created_at,
+                ed.starts_at AS event_starts_at, ed.ends_at AS event_ends_at,
+                COUNT(DISTINCT i.id)::int AS photo_count
+         FROM spaces s
+         JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $1 AND sm.state = 'active'
+         LEFT JOIN event_details ed ON ed.space_id = s.id
+         LEFT JOIN space_albums al ON al.space_id = s.id
+         LEFT JOIN space_album_items i ON i.album_id = al.id AND i.status = 'active'
+         LEFT JOIN media_assets ma ON ma.id = i.media_asset_id AND ma.status = 'ready'
+         WHERE s.status IN ('active','archived')
+           AND (al.id IS NULL OR al.visibility = 'members' OR sm.role IN ('owner','admin','moderator'))
+           AND (ma.id IS NULL OR NOT EXISTS (
+             SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = $1 AND b.blocked_id = ma.owner_id)
+                OR (b.blocker_id = ma.owner_id AND b.blocked_id = $1)
+           ))
+         GROUP BY s.id, s.name, s.type, s.owner_id, s.created_at, ed.starts_at, ed.ends_at
+         ORDER BY COALESCE(ed.starts_at, s.created_at) DESC, s.created_at DESC
+         LIMIT 100`,
+        [userId],
+      );
+      const total = await client.query(
+        `SELECT COUNT(DISTINCT i.id)::int AS total
+         FROM space_album_items i
+         JOIN space_albums al ON al.id = i.album_id
+         JOIN spaces s ON s.id = al.space_id AND s.status IN ('active','archived')
+         JOIN space_memberships sm ON sm.space_id = s.id AND sm.user_id = $1 AND sm.state = 'active'
+         JOIN media_assets ma ON ma.id = i.media_asset_id AND ma.status = 'ready'
+         WHERE i.status = 'active'
+           AND (al.visibility = 'members' OR sm.role IN ('owner','admin','moderator'))
+           AND NOT EXISTS (SELECT 1 FROM user_blocks b
+             WHERE (b.blocker_id = $1 AND b.blocked_id = ma.owner_id)
+                OR (b.blocker_id = ma.owner_id AND b.blocked_id = $1))`,
+        [userId],
+      );
+      return {
+        items: items.rows,
+        events: events.rows,
+        total: Number(total.rows[0]?.total ?? 0),
+        limit: pageSize,
+      };
+    });
+  }
+
 }
