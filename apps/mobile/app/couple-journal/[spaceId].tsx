@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
+import { apiRequest } from '../../src/api/client';
+import {
+  createJournalKeyEnvelope, decryptJournalEntry, encryptJournalEntry, openJournalKeyEnvelope,
+  type JournalKeyEnvelope,
+} from '../../src/couple-journal/crypto';
+import {
+  createJournalDeviceIdentity, loadJournalContentKey, loadJournalDevicePrivateKey, saveJournalContentKey,
+} from '../../src/couple-journal/device-identity';
+
+type Device = { device_id: string; user_id: string; public_key: string };
+type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number };
+type ApiEnvelope = {
+  key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
+  encrypted_key: string; nonce: string;
+};
+type ApiEntry = {
+  id: string; author_id: string; ciphertext: string; nonce: string;
+  encryption_version: number; key_version: number; created_at: string; updated_at: string;
+};
+type Entry = ApiEntry & { plaintext: string | null };
+type Account = { id: string };
+
+function toBase64Url(value: string): string {
+  return value.replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+}
+function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+}
+
+export default function CoupleJournalScreen() {
+  const params = useLocalSearchParams<{ spaceId: string; name?: string }>();
+  const spaceId = String(params.spaceId ?? '');
+  const spaceName = String(params.name ?? 'Nuestro espacio');
+  const [userId, setUserId] = useState('');
+  const [deviceId, setDeviceId] = useState('');
+  const [keyVersion, setKeyVersion] = useState<number | null>(null);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [draft, setDraft] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [statusText, setStatusText] = useState('Preparando el espacio privado…');
+
+  const load = useCallback(async () => {
+    if (!spaceId) return;
+    setLoading(true); setError('');
+    try {
+      const account = await apiRequest<Account>('/me');
+      setUserId(account.id);
+      const identity = await createJournalDeviceIdentity(spaceId);
+      setDeviceId(identity.deviceId);
+      await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`, {
+        method: 'PUT', body: JSON.stringify(identity),
+      });
+      const [devicesResult, status] = await Promise.all([
+        apiRequest<{ devices: Device[] }>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`),
+        apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`),
+      ]);
+      const ownEnvelopeResult = await apiRequest<{ envelope: ApiEnvelope | null }>(
+        `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}`,
+      );
+      let contentKey: Uint8Array | null = null;
+      let activeVersion = status.currentKeyVersion ?? 1;
+
+      if (ownEnvelopeResult.envelope) {
+        const envelope = ownEnvelopeResult.envelope;
+        const privateKey = await loadJournalDevicePrivateKey(spaceId, identity.deviceId);
+        try {
+          contentKey = openJournalKeyEnvelope({
+            spaceId, ownerUserId: envelope.key_owner_user_id, recipientUserId: account.id,
+            keyVersion: envelope.key_version, recipientPrivateKey: privateKey,
+            envelope: {
+              algorithm: envelope.algorithm,
+              encryptedKey: envelope.encrypted_key,
+              nonce: envelope.nonce,
+              keyVersion: envelope.key_version,
+            },
+          });
+        } finally { privateKey.fill(0); }
+        activeVersion = envelope.key_version;
+        await saveJournalContentKey(spaceId, activeVersion, contentKey);
+        setStatusText('Diario cifrado y desbloqueado en este dispositivo.');
+      } else if (status.currentKeyVersion === null) {
+        const memberIds = [...new Set(devicesResult.devices.map(device => device.user_id))];
+        if (memberIds.length !== 2) {
+          setStatusText('Esperando a que tu pareja abra Momentia y registre su dispositivo para preparar el cifrado.');
+          setEntries([]); setKeyVersion(null); return;
+        }
+        contentKey = await loadJournalContentKey(spaceId, 1) ?? await getRandomBytesAsync(32);
+        await saveJournalContentKey(spaceId, 1, contentKey);
+        setStatusText('Configurando claves privadas en los dos dispositivos…');
+        for (const device of devicesResult.devices) {
+          const envelope = await createJournalKeyEnvelope({
+            spaceId, ownerUserId: account.id, recipientUserId: device.user_id, keyVersion: 1,
+            recipientPublicKey: toBase64Url(device.public_key), journalKey: contentKey,
+            randomBytes: getRandomBytesAsync,
+          });
+          await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              deviceId: device.device_id, keyOwnerUserId: account.id, keyVersion: 1,
+              algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
+            }),
+          });
+        }
+        activeVersion = 1;
+        setStatusText('Claves compartidas cifradas y guardadas para los dos integrantes.');
+      } else {
+        setStatusText('Este dispositivo no tiene un sobre de clave. Debes recuperar el acceso desde el dispositivo previamente vinculado; no se reemplazará la clave.');
+        setEntries([]); setKeyVersion(null); return;
+      }
+
+      if (!contentKey) contentKey = await loadJournalContentKey(spaceId, activeVersion);
+      if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
+      setKeyVersion(activeVersion);
+      const rows = await apiRequest<ApiEntry[]>(
+        `/spaces/${encodeURIComponent(spaceId)}/couple-journal?deviceId=${encodeURIComponent(identity.deviceId)}&limit=100`,
+      );
+      const decrypted: Entry[] = rows.map(row => {
+        try {
+          return {
+            ...row,
+            plaintext: decryptJournalEntry({
+              spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: contentKey!,
+              ciphertext: row.ciphertext, nonce: row.nonce,
+            }),
+          };
+        } catch { return { ...row, plaintext: null }; }
+      });
+      setEntries(decrypted);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
+    } finally { setLoading(false); }
+  }, [spaceId]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const saveEntry = async () => {
+    const text = draft.trim();
+    if (!text || !deviceId || !userId || keyVersion === null) return;
+    setBusy(true); setError('');
+    try {
+      const key = await loadJournalContentKey(spaceId, keyVersion);
+      if (!key) throw new Error('La clave privada del diario no está disponible en este dispositivo.');
+      const entryId = randomUUID();
+      const encrypted = await encryptJournalEntry({
+        spaceId, entryId, keyVersion, journalKey: key, plaintext: text, randomBytes: getRandomBytesAsync,
+      });
+      key.fill(0);
+      await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal`, {
+        method: 'POST', body: JSON.stringify({ entryId, ...encrypted }),
+      });
+      setDraft('');
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo guardar el recuerdo.');
+    } finally { setBusy(false); }
+  };
+
+  const deleteEntry = (entry: Entry) => {
+    if (entry.author_id !== userId) return;
+    Alert.alert('Eliminar recuerdo', 'Se eliminará el recuerdo cifrado del espacio compartido.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: () => {
+        void (async () => {
+          setBusy(true);
+          try {
+            await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
+            await load();
+          } catch (reason) { setError(reason instanceof Error ? reason.message : 'No se pudo eliminar el recuerdo.'); }
+          finally { setBusy(false); }
+        })();
+      } },
+    ]);
+  };
+
+  return (
+    <ScrollView style={styles.safe} contentContainerStyle={styles.content}>
+      <Text style={styles.eyebrow}>MOMENTIA / DIARIO PRIVADO</Text>
+      <Text style={styles.title}>{spaceName}</Text>
+      <Text style={styles.subtitle}>Tus recuerdos se cifran en este dispositivo antes de enviarse. El servidor almacena únicamente el contenido cifrado y los sobres de clave.</Text>
+      <View style={styles.statusCard}>
+        <Text style={styles.statusTitle}>Protección del diario</Text>
+        <Text style={styles.statusText}>{statusText}</Text>
+        {deviceId ? <Text style={styles.device}>Dispositivo vinculado · {deviceId.slice(0, 8)}</Text> : null}
+        <Pressable onPress={() => void load()} style={styles.refresh}><Text style={styles.refreshText}>Comprobar estado</Text></Pressable>
+      </View>
+      {keyVersion !== null ? <View style={styles.composer}>
+        <Text style={styles.sectionTitle}>Guardar un recuerdo</Text>
+        <TextInput
+          value={draft} onChangeText={setDraft} multiline maxLength={8000}
+          placeholder="Escribe algo que quieras conservar…"
+          placeholderTextColor="#8D98AA" style={styles.input}
+        />
+        <Pressable disabled={busy || !draft.trim()} onPress={() => void saveEntry()} style={[styles.primary, (busy || !draft.trim()) && styles.disabled]}>
+          <Text style={styles.primaryText}>Cifrar y guardar</Text>
+        </Pressable>
+      </View> : null}
+      <Text style={styles.sectionTitle}>Nuestros recuerdos ({entries.length})</Text>
+      {loading ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 16 }} /> : null}
+      {!loading && entries.length === 0 ? <Text style={styles.empty}>Todavía no hay recuerdos disponibles en este dispositivo.</Text> : null}
+      {entries.map(entry => <View key={entry.id} style={styles.entry}>
+        <Text style={styles.date}>{formatDate(entry.created_at)}{entry.author_id === userId ? ' · Tú' : ' · Pareja'}</Text>
+        <Text style={styles.entryText}>{entry.plaintext ?? 'No se pudo autenticar o descifrar este recuerdo en este dispositivo.'}</Text>
+        {entry.author_id === userId ? <Pressable onPress={() => deleteEntry(entry)} style={styles.delete}><Text style={styles.deleteText}>Eliminar</Text></Pressable> : null}
+      </View>)}
+      {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      {busy ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 14 }} /> : null}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#10131A' }, content: { padding: 22, paddingTop: 34, paddingBottom: 56 },
+  eyebrow: { color: '#98A5BA', fontSize: 10, letterSpacing: 2, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 28, fontWeight: '800', marginTop: 10 },
+  subtitle: { color: '#AAB4C5', fontSize: 13, lineHeight: 20, marginTop: 8 }, statusCard: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 20 },
+  statusTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' }, statusText: { color: '#C5D0E0', fontSize: 12, lineHeight: 18, marginTop: 7 },
+  device: { color: '#8D9BB0', fontSize: 10, marginTop: 8 }, refresh: { alignSelf: 'flex-start', paddingVertical: 8 }, refreshText: { color: '#D6E4FF', fontSize: 11, fontWeight: '700' },
+  composer: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 18, marginBottom: 22 },
+  sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 20, marginBottom: 10 }, input: { minHeight: 120, maxHeight: 220, textAlignVertical: 'top', color: '#FFFFFF', backgroundColor: '#252D3B', borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 20, marginTop: 8 },
+  primary: { backgroundColor: '#D6E4FF', borderRadius: 11, padding: 13, alignItems: 'center', marginTop: 12 }, primaryText: { color: '#10131A', fontSize: 12, fontWeight: '800' }, disabled: { opacity: 0.5 },
+  empty: { color: '#AAB4C5', fontSize: 12, lineHeight: 18, marginTop: 6 }, entry: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 10 },
+  date: { color: '#8D9BB0', fontSize: 10, fontWeight: '700' }, entryText: { color: '#F2F5FA', fontSize: 13, lineHeight: 21, marginTop: 10 }, delete: { alignSelf: 'flex-end', paddingTop: 12 }, deleteText: { color: '#F0A09A', fontSize: 10, fontWeight: '700' },
+  error: { color: '#F0A09A', fontSize: 12, lineHeight: 18, marginTop: 16 },
+});
