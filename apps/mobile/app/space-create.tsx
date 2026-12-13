@@ -57,14 +57,14 @@ export default function CreateSpaceScreen() {
       const payload: Record<string, unknown> = {
         type,
         name: cleanName,
-        visibility,
+        visibility: type === 'CIRCLE' ? 'private' : visibility,
         ...(isEvent
           ? {
               timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
               startsAt: eventDates?.startsAt ?? null,
               endsAt: eventDates?.endsAt ?? null,
             }
-          : { description: description.trim() || null, joinPolicy }),
+          : { description: description.trim() || null, joinPolicy: 'invite' }),
       };
 
       const operationId = await enqueueSyncOperation({
@@ -128,14 +128,16 @@ export default function CreateSpaceScreen() {
           </View>
         </>}
 
-        <Text style={[styles.label, styles.fieldGap]}>VISIBILIDAD</Text>
-        <View style={styles.chips}>
-          {(['private', 'unlisted', 'public'] as Visibility[]).map(value => (
-            <Pressable key={value} onPress={() => setVisibility(value)} style={[styles.chip, visibility === value && styles.chipSelected]}>
-              <Text style={[styles.chipText, visibility === value && styles.chipTextSelected]}>{value === 'private' ? 'Privado' : value === 'unlisted' ? 'Por enlace' : 'Público'}</Text>
-            </Pressable>
-          ))}
-        </View>
+        {isEvent ? <>
+          <Text style={[styles.label, styles.fieldGap]}>VISIBILIDAD</Text>
+          <View style={styles.chips}>
+            {(['private', 'unlisted', 'public'] as Visibility[]).map(value => (
+              <Pressable key={value} onPress={() => setVisibility(value)} style={[styles.chip, visibility === value && styles.chipSelected]}>
+                <Text style={[styles.chipText, visibility === value && styles.chipTextSelected]}>{value === 'private' ? 'Privado' : value === 'unlisted' ? 'Por enlace' : 'Público'}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </> : isCouple ? null : <Text style={[styles.helper, styles.fieldGap]}>Este círculo será privado y solo permitirá el ingreso mediante invitación.</Text>}
 
         <Text style={styles.note}>La creación se valida con tu cuenta y el límite de espacios de tu plan. Si no hay internet, se conserva la solicitud en el dispositivo.</Text>
         <Pressable disabled={busy} onPress={() => void create()} style={[styles.submit, busy && styles.disabled]}>
