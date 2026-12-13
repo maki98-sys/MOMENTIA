@@ -26,6 +26,21 @@ function typeLabel(type: DigitalAlbumEvent['event_type']) {
   return type === 'COUPLE' ? 'En pareja' : type === 'CIRCLE' ? 'Círculo privado' : 'Evento social';
 }
 
+function DigitalAlbumPhoto({ assetId, token }: { assetId: string; token: string }) {
+  const [useOriginal, setUseOriginal] = useState(false);
+  const path = useOriginal
+    ? `/media/assets/${encodeURIComponent(assetId)}/content`
+    : `/media/assets/${encodeURIComponent(assetId)}/variants/display/content`;
+  return (
+    <Image
+      source={{ uri: `${env.apiUrl}${path}`, headers: { Authorization: `Bearer ${token}` } }}
+      style={styles.thumbnail}
+      resizeMode="cover"
+      onError={() => { if (!useOriginal) setUseOriginal(true); }}
+    />
+  );
+}
+
 export default function DigitalAlbumScreen() {
   const [data, setData] = useState<DigitalAlbumResponse | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -92,7 +107,7 @@ export default function DigitalAlbumScreen() {
       {!loading && visibleItems.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Todavía no tienes fotografías</Text><Text style={styles.emptyText}>Cuando compartas o recibas fotos en un evento autorizado, aparecerán aquí.</Text></View> : null}
       {visibleItems.map(item => (
         <View key={item.item_id} style={styles.photoRow}>
-          {token ? <Image source={{ uri: `${env.apiUrl}/media/assets/${encodeURIComponent(item.media_asset_id)}/content`, headers: { Authorization: `Bearer ${token}` } }} style={styles.thumbnail} /> : <View style={styles.thumbnail} />}
+          {token ? <DigitalAlbumPhoto assetId={item.media_asset_id} token={token} /> : <View style={styles.thumbnail} />}
           <View style={styles.photoDetails}>
             <Text style={styles.eventName}>{item.event_name}</Text>
             <Text style={styles.metadata}>{typeLabel(item.event_type)} · {dateLabel(item.event_starts_at || item.event_created_at)}</Text>
