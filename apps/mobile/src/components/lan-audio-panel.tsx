@@ -23,6 +23,7 @@ type AudioState = {
   trackReference: string | null;
   playbackState: 'playing'|'paused';
   positionMs: number;
+  sentAt: number;
   receivedAt: number;
 };
 
@@ -38,12 +39,13 @@ function decodeAudioFrame(frame: LanSecureFrame): AudioState | null {
     if (value.type !== 'momentia-audio-state' || !Number.isSafeInteger(value.sequence)
       || typeof value.playbackState !== 'string' || !['playing','paused'].includes(value.playbackState)
       || !Number.isFinite(value.positionMs) || Number(value.positionMs) < 0
+      || !Number.isFinite(value.sentAt) || Number(value.sentAt) <= 0
       || (value.trackReference !== null && typeof value.trackReference !== 'string')) return null;
     if (value.trackReference !== null && !decodeSharedLocalTrack(value.trackReference)) return null;
     return {
       sequence: Number(value.sequence), trackReference: value.trackReference as string | null,
       playbackState: value.playbackState as 'playing'|'paused', positionMs: Number(value.positionMs),
-      receivedAt: Date.now(),
+      sentAt: Number(value.sentAt), receivedAt: Date.now(),
     };
   } catch { return null; }
 }
@@ -62,7 +64,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   const [isHost, setIsHost] = useState(false);
   const [localTrack, setLocalTrack] = useState<LocalAudioTrack | null>(null);
   const [hostState, setHostState] = useState<AudioState>({
-    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, receivedAt: Date.now(),
+    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, sentAt: Date.now(), receivedAt: Date.now(),
   });
   const [remoteState, setRemoteState] = useState<AudioState | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,13 +99,14 @@ export function LanAudioPanel({ scope, title }: Props) {
     return scopeIsActive(requested);
   }, [instanceId, scope.type, scope.id]);
 
-  const sendState = useCallback((next: Omit<AudioState,'sequence'|'receivedAt'>) => {
-    const state: AudioState = { ...next, sequence: ++sequenceRef.current, receivedAt: Date.now() };
+  const sendState = useCallback((next: Omit<AudioState,'sequence'|'receivedAt'|'sentAt'>) => {
+    const now = Date.now();
+    const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: now, receivedAt: now };
     setHostState(state);
     try {
       connectionRef.current?.send('control', new TextEncoder().encode(JSON.stringify({
         type: 'momentia-audio-state', sequence: state.sequence, trackReference: state.trackReference,
-        playbackState: state.playbackState, positionMs: state.positionMs,
+        playbackState: state.playbackState, positionMs: state.positionMs, sentAt: state.sentAt,
       })));
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo enviar el control de audio LAN.'); }
   }, []);
@@ -212,9 +215,13 @@ export function LanAudioPanel({ scope, title }: Props) {
     }
     const target = synchronizedPosition / 1000;
     if (Math.abs(playerStatus.currentTime - target) > 1.2) player.seekTo(Math.max(0, target));
-    if (currentState.playbackState === 'playing' && !playerStatus.playing) player.play();
-    else if (currentState.playbackState === 'paused' && playerStatus.playing) player.pause();
-  }, [currentState?.sequence, trackReady, playerStatus.isLoaded, playerStatus.playing, clockNow]);
+    if (currentState.playbackState === 'playing') {
+      player.setActiveForLockScreen(true, { title: sharedTrack?.name ?? 'Música local', artist: 'Momentia Social Audio' });
+      if (!playerStatus.playing) player.play();
+    } else if (playerStatus.playing) {
+      player.pause(); player.setActiveForLockScreen(false);
+    }
+  }, [currentState?.sequence, trackReady, playerStatus.isLoaded, playerStatus.playing, clockNow, sharedTrack?.name]);
 
   useEffect(() => {
     if (!currentState || currentState.playbackState !== 'playing') return;
