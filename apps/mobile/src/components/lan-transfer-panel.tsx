@@ -10,8 +10,9 @@ import type { LanTcpSecureConnection } from '../storage/lan-tcp-transport';
 import { startLanDiscovery, type LanDiscoverySession, type LanPeer } from '../storage/lan-discovery';
 import {
   connectLanDurableAuthenticatedPeer, startLanDurableAuthenticatedHost,
-  type LanDurableTransferEndpoint, type LanAuthenticatedHost,
+  type LanAuthenticatedHost,
 } from '../storage/lan-session';
+import type { LanDurableTransferEndpoint } from '../storage/lan-durable-transfer';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import { getLanInstanceId } from '../storage/lan-device-identity';
 import { decodeLanPairingCode, encodeLanPairingCode } from '../storage/lan-pairing-code';
@@ -70,7 +71,7 @@ async function createPhotoBundle(
 ): Promise<Record<string, unknown> | null> {
   if (!draft.local_uri || !draft.mime_type || !IMAGE_MIME_TYPES.has(draft.mime_type)) return null;
   if (scope.type === 'ALBUM' ? draft.target_album_id !== scope.id : draft.target_space_id !== scope.id) return null;
-  const info = await FileSystem.getInfoAsync(draft.local_uri, { size: true });
+  const info = await FileSystem.getInfoAsync(draft.local_uri);
   if (!info.exists || typeof info.size !== 'number' || info.size < 1 || info.size > MAX_LAN_PHOTO_BYTES) return null;
   const encoded = await FileSystem.readAsStringAsync(draft.local_uri, { encoding: FileSystem.EncodingType.Base64 });
   const bytes = toByteArray(encoded);
