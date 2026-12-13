@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
+import { sha256 } from '@noble/hashes/sha256';
+import { bytesToHex } from '@noble/hashes/utils';
 import { apiRequest } from '../../src/api/client';
 import {
   createJournalKeyEnvelope, decryptJournalEntry, encryptJournalEntry, openJournalKeyEnvelope,
@@ -39,6 +41,9 @@ export default function CoupleJournalScreen() {
   const [userId, setUserId] = useState('');
   const [deviceId, setDeviceId] = useState('');
   const [keyVersion, setKeyVersion] = useState<number | null>(null);
+  const [safetyNumber, setSafetyNumber] = useState('');
+  const [currentUserVerified, setCurrentUserVerified] = useState(false);
+  const [bothVerified, setBothVerified] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
@@ -118,6 +123,25 @@ export default function CoupleJournalScreen() {
       if (!contentKey) contentKey = await loadJournalContentKey(spaceId, activeVersion);
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
       setKeyVersion(activeVersion);
+      const canonicalRoster = devicesResult.devices
+        .map(device => `${device.user_id}:${device.device_id}:${toBase64Url(device.public_key)}`)
+        .sort()
+        .join('|');
+      const fingerprint = bytesToHex(sha256(new TextEncoder().encode(`MOMENTIA-COUPLE-SAFETY-V1|${spaceId}|${canonicalRoster}`)));
+      setSafetyNumber(fingerprint);
+      const verification = await apiRequest<{ verifiedCount: number; currentUserVerified: boolean; verified: boolean }>(
+        `/spaces/${encodeURIComponent(spaceId)}/couple-journal/verification?keyVersion=${activeVersion}&safetyNumber=${fingerprint}`,
+      );
+      setCurrentUserVerified(verification.currentUserVerified);
+      setBothVerified(verification.verified);
+      if (!verification.verified) {
+        setEntries([]);
+        setStatusText(verification.currentUserVerified
+          ? 'Tu confirmación está guardada. Falta que tu pareja compare y confirme el mismo código.'
+          : 'Compara este código de seguridad con tu pareja. Solo después de que ambos lo confirmen se mostrarán los recuerdos.');
+        return;
+      }
+      setStatusText('Código de seguridad confirmado por ambos. Diario cifrado y desbloqueado.');
       const rows = await apiRequest<ApiEntry[]>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal?deviceId=${encodeURIComponent(identity.deviceId)}&limit=100`,
       );
@@ -139,6 +163,20 @@ export default function CoupleJournalScreen() {
   }, [spaceId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const confirmSafetyNumber = async () => {
+    if (!deviceId || keyVersion === null || !safetyNumber) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/verification`, {
+        method: 'PUT',
+        body: JSON.stringify({ deviceId, keyVersion, safetyNumber }),
+      });
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudo confirmar el código de seguridad.');
+    } finally { setBusy(false); }
+  };
 
   const saveEntry = async () => {
     const text = draft.trim();
@@ -190,7 +228,17 @@ export default function CoupleJournalScreen() {
         {deviceId ? <Text style={styles.device}>Dispositivo vinculado · {deviceId.slice(0, 8)}</Text> : null}
         <Pressable onPress={() => void load()} style={styles.refresh}><Text style={styles.refreshText}>Comprobar estado</Text></Pressable>
       </View>
-      {keyVersion !== null ? <View style={styles.composer}>
+      {!!safetyNumber && keyVersion !== null ? <View style={styles.statusCard}>
+        <Text style={styles.statusTitle}>Código de seguridad compartido</Text>
+        <Text selectable style={styles.safetyNumber}>{safetyNumber.match(/.{1,4}/g)?.join(' ')}</Text>
+        <Text style={styles.statusText}>Compara los 64 caracteres con tu pareja por un canal independiente. Si no coinciden, no confirmes y no escribas en el diario.</Text>
+        {!bothVerified && !currentUserVerified ? <Pressable disabled={busy} onPress={() => void confirmSafetyNumber()} style={styles.primary}>
+          <Text style={styles.primaryText}>Confirmo que coincide</Text>
+        </Pressable> : null}
+        {currentUserVerified && !bothVerified ? <Text style={styles.statusText}>Tu confirmación quedó registrada. Esperando a tu pareja.</Text> : null}
+        {bothVerified ? <Text style={styles.verified}>✓ Ambos dispositivos confirmaron el mismo código.</Text> : null}
+      </View> : null}
+      {keyVersion !== null && bothVerified ? <View style={styles.composer}>
         <Text style={styles.sectionTitle}>Guardar un recuerdo</Text>
         <TextInput
           value={draft} onChangeText={setDraft} multiline maxLength={8000}
@@ -204,11 +252,11 @@ export default function CoupleJournalScreen() {
       <Text style={styles.sectionTitle}>Nuestros recuerdos ({entries.length})</Text>
       {loading ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 16 }} /> : null}
       {!loading && entries.length === 0 ? <Text style={styles.empty}>Todavía no hay recuerdos disponibles en este dispositivo.</Text> : null}
-      {entries.map(entry => <View key={entry.id} style={styles.entry}>
+      {bothVerified ? entries.map(entry => <View key={entry.id} style={styles.entry}>
         <Text style={styles.date}>{formatDate(entry.created_at)}{entry.author_id === userId ? ' · Tú' : ' · Pareja'}</Text>
         <Text style={styles.entryText}>{entry.plaintext ?? 'No se pudo autenticar o descifrar este recuerdo en este dispositivo.'}</Text>
         {entry.author_id === userId ? <Pressable onPress={() => deleteEntry(entry)} style={styles.delete}><Text style={styles.deleteText}>Eliminar</Text></Pressable> : null}
-      </View>)}
+      </View>) : null}
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {busy ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 14 }} /> : null}
     </ScrollView>
@@ -224,6 +272,7 @@ const styles = StyleSheet.create({
   composer: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 18, marginBottom: 22 },
   sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 20, marginBottom: 10 }, input: { minHeight: 120, maxHeight: 220, textAlignVertical: 'top', color: '#FFFFFF', backgroundColor: '#252D3B', borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 20, marginTop: 8 },
   primary: { backgroundColor: '#D6E4FF', borderRadius: 11, padding: 13, alignItems: 'center', marginTop: 12 }, primaryText: { color: '#10131A', fontSize: 12, fontWeight: '800' }, disabled: { opacity: 0.5 },
+  safetyNumber: { color: '#FFFFFF', fontSize: 18, letterSpacing: 1.2, lineHeight: 28, fontWeight: '800', marginTop: 12 }, verified: { color: '#9BC7A5', fontSize: 11, fontWeight: '800', marginTop: 10 },
   empty: { color: '#AAB4C5', fontSize: 12, lineHeight: 18, marginTop: 6 }, entry: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 14, padding: 14, marginTop: 10 },
   date: { color: '#8D9BB0', fontSize: 10, fontWeight: '700' }, entryText: { color: '#F2F5FA', fontSize: 13, lineHeight: 21, marginTop: 10 }, delete: { alignSelf: 'flex-end', paddingTop: 12 }, deleteText: { color: '#F0A09A', fontSize: 10, fontWeight: '700' },
   error: { color: '#F0A09A', fontSize: 12, lineHeight: 18, marginTop: 16 },
