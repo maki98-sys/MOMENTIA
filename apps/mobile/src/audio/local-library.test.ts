@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeSharedLocalTrack, encodeSharedLocalTrack, matchesSharedLocalTrack, type LocalAudioTrack } from './local-library';
+import { decodeSharedLocalTrack, encodeSharedLocalTrack, matchesSharedLocalTrack, type LocalAudioTrack } from './local-track-reference';
 
 const track: LocalAudioTrack = {
   uri: 'file:///private/song.mp3',
