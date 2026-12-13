@@ -57,7 +57,7 @@ export default function CoupleJournalScreen() {
     try {
       const account = await apiRequest<Account>('/me');
       setUserId(account.id);
-      const identity = await createJournalDeviceIdentity(spaceId);
+      const identity = await createJournalDeviceIdentity(spaceId, account.id);
       setDeviceId(identity.deviceId);
       await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`, {
         method: 'PUT', body: JSON.stringify(identity),
@@ -79,7 +79,7 @@ export default function CoupleJournalScreen() {
 
       if (ownEnvelopeResult.envelope) {
         const envelope = ownEnvelopeResult.envelope;
-        const privateKey = await loadJournalDevicePrivateKey(spaceId, identity.deviceId);
+        const privateKey = await loadJournalDevicePrivateKey(spaceId, account.id, identity.deviceId);
         try {
           contentKey = openJournalKeyEnvelope({
             spaceId, ownerUserId: envelope.key_owner_user_id, recipientUserId: account.id,
@@ -101,12 +101,12 @@ export default function CoupleJournalScreen() {
           setStatusText('Esperando a que tu pareja abra Momentia y registre su dispositivo para preparar el cifrado.');
           setEntries([]); setKeyVersion(null); setSafetyNumber(''); return;
         }
-        contentKey = await loadJournalContentKey(spaceId, 1) ?? await getRandomBytesAsync(32);
-        await saveJournalContentKey(spaceId, 1, contentKey);
+        contentKey = await loadJournalContentKey(spaceId, account.id, 1) ?? await getRandomBytesAsync(32);
+        await saveJournalContentKey(spaceId, account.id, 1, contentKey);
         keyOwnerUserId = account.id;
         setStatusText('Configurando claves privadas en los dos dispositivos…');
       } else {
-        contentKey = await loadJournalContentKey(spaceId, activeVersion);
+        contentKey = await loadJournalContentKey(spaceId, account.id, activeVersion);
         keyOwnerUserId = status.keyOwnerUserId ?? '';
         if (!contentKey || !keyOwnerUserId) {
           setStatusText('Este dispositivo aún no tiene la clave del diario. Abre el diario desde el dispositivo vinculado para que pueda provisionar esta nueva instalación.');
@@ -135,7 +135,7 @@ export default function CoupleJournalScreen() {
           }),
         });
       }
-      if (!contentKey) contentKey = await loadJournalContentKey(spaceId, activeVersion);
+      if (!contentKey) contentKey = await loadJournalContentKey(spaceId, account.id, activeVersion);
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
       setKeyVersion(activeVersion);
       const canonicalRoster = devicesResult.devices
@@ -198,7 +198,7 @@ export default function CoupleJournalScreen() {
     if (!text || !deviceId || !userId || keyVersion === null) return;
     setBusy(true); setError('');
     try {
-      const key = await loadJournalContentKey(spaceId, keyVersion);
+      const key = await loadJournalContentKey(spaceId, userId, keyVersion);
       if (!key) throw new Error('La clave privada del diario no está disponible en este dispositivo.');
       const entryId = randomUUID();
       const encrypted = await encryptJournalEntry({
