@@ -256,16 +256,21 @@ export class CoupleJournalService {
   });
  }
 
- async listDeviceKeys(spaceId:string,userId:string){
+ async listDeviceKeys(spaceId:string,userId:string,keyVersion?:string){
+  const version=keyVersion===undefined?undefined:Number(keyVersion);
+  if(version!==undefined&&(!Number.isSafeInteger(version)||version<1||version>1000000)) throw new BadRequestException('Invalid key version.');
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const result=await client.query(
-    `SELECT d.device_id,d.user_id,encode(d.public_key,'base64') public_key,d.created_at,d.last_seen_at
+    `SELECT d.device_id,d.user_id,encode(d.public_key,'base64') public_key,d.created_at,d.last_seen_at,
+            EXISTS (SELECT 1 FROM couple_space_device_key_envelopes e
+                    WHERE e.space_id=d.space_id AND e.user_id=d.user_id AND e.device_id=d.device_id
+                      AND ($2::integer IS NULL OR e.key_version=$2)) has_envelope
      FROM couple_journal_device_keys d
      JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
      WHERE d.space_id=$1 AND d.revoked_at IS NULL
-     ORDER BY d.created_at ASC`,[spaceId]);
+     ORDER BY d.created_at ASC`,[spaceId,version??null]);
    return {devices:result.rows};
   });
  }
@@ -273,12 +278,15 @@ export class CoupleJournalService {
  async putDeviceKeyEnvelope(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device key envelope is required.');
   const v=input as Record<string,unknown>;
-  if(Object.keys(v).some(k=>!['deviceId','keyOwnerUserId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
+  if(Object.keys(v).some(k=>!['deviceId','sourceDeviceId','keyOwnerUserId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
   const deviceId=String(v.deviceId??'');
-  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
+  const sourceDeviceId=v.sourceDeviceId===undefined?undefined:String(v.sourceDeviceId);
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if(!uuid.test(deviceId)||(sourceDeviceId!==undefined&&!uuid.test(sourceDeviceId))) throw new BadRequestException('Invalid device identifier.');
   const keyVersion=Number(v.keyVersion);
   if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
-  if(v.keyOwnerUserId!==userId) throw new BadRequestException('Only the key owner can initialize this journal key version.');
+  const keyOwnerUserId=String(v.keyOwnerUserId??'');
+  if(!uuid.test(keyOwnerUserId)) throw new BadRequestException('Invalid key owner identifier.');
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
   const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
   const nonce=this.decode(v.nonce,12,12,'nonce');
@@ -291,10 +299,18 @@ export class CoupleJournalService {
      JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
      WHERE d.space_id=$1 AND d.device_id=$2 AND d.revoked_at IS NULL`,[spaceId,deviceId]);
    if(!target.rowCount) throw new NotFoundException('Active journal device not found.');
+   if(keyOwnerUserId!==userId){
+    if(target.rows[0].user_id!==userId||!sourceDeviceId) throw new BadRequestException('Only the key owner may provision a partner device.');
+    const source=await client.query(
+     `SELECT 1 FROM couple_space_device_key_envelopes
+      WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND key_version=$4 AND key_owner_user_id=$5`,
+     [spaceId,userId,sourceDeviceId,keyVersion,keyOwnerUserId]);
+    if(!source.rowCount) throw new ConflictException('This device cannot re-wrap a journal key it does not already hold.');
+   }
    const ownerCheck=await client.query(
     `SELECT DISTINCT key_owner_user_id FROM couple_space_device_key_envelopes
      WHERE space_id=$1 AND key_version=$2`,[spaceId,keyVersion]);
-   if(ownerCheck.rows.some((row:any)=>row.key_owner_user_id!==userId)) throw new ConflictException('This key version has already been initialized by the other partner.');
+   if(ownerCheck.rows.some((row:any)=>row.key_owner_user_id!==keyOwnerUserId)) throw new ConflictException('This key version has already been initialized by the other partner.');
    const result=await client.query(
     `INSERT INTO couple_space_device_key_envelopes(space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,encrypted_key,nonce)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8)
@@ -303,8 +319,8 @@ export class CoupleJournalService {
        encrypted_key=EXCLUDED.encrypted_key,nonce=EXCLUDED.nonce,updated_at=now()
        WHERE couple_space_device_key_envelopes.key_owner_user_id=EXCLUDED.key_owner_user_id
      RETURNING id,space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,created_at,updated_at`,
-    [spaceId,target.rows[0].user_id,userId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
-   if(!result.rowCount) throw new ConflictException('A different key envelope already exists for this device and key version.');
+    [spaceId,target.rows[0].user_id,keyOwnerUserId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
+   if(!result.rowCount) throw new ConflictException('A different key owner already exists for this device and key version.');
    return result.rows[0];
   });
  }
