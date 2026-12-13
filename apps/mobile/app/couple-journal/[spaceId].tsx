@@ -5,12 +5,16 @@ import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { apiRequest } from '../../src/api/client';
+import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../../src/storage/offline-queue';
+import { getCachedSyncSection } from '../../src/storage/sync-pull';
+import { cacheEncryptedJournalEntries, getCachedEncryptedJournalEntries } from '../../src/couple-journal/journal-cache';
 import {
   createJournalKeyEnvelope, decryptJournalEntry, encryptJournalEntry, openJournalKeyEnvelope,
   type JournalKeyEnvelope,
 } from '../../src/couple-journal/crypto';
 import {
-  createJournalDeviceIdentity, loadJournalContentKey, loadJournalDevicePrivateKey, saveJournalContentKey,
+  clearJournalVerifiedState, createJournalDeviceIdentity, loadJournalContentKey, loadJournalDevicePrivateKey,
+  loadJournalVerifiedState, saveJournalContentKey, saveJournalVerifiedState,
 } from '../../src/couple-journal/device-identity';
 
 type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean };
@@ -23,7 +27,7 @@ type ApiEntry = {
   id: string; author_id: string; ciphertext: string; nonce: string;
   encryption_version: number; key_version: number; created_at: string; updated_at: string;
 };
-type Entry = ApiEntry & { plaintext: string | null };
+type Entry = ApiEntry & { plaintext: string | null; pending?: boolean };
 type Account = { id: string };
 
 function toBase64Url(value: string): string {
@@ -93,7 +97,7 @@ export default function CoupleJournalScreen() {
           });
         } finally { privateKey.fill(0); }
         keyOwnerUserId = envelope.key_owner_user_id;
-        await saveJournalContentKey(spaceId, envelope.key_version, contentKey);
+        await saveJournalContentKey(spaceId, account.id, envelope.key_version, contentKey);
         setStatusText('Clave privada del diario desbloqueada en este dispositivo.');
       } else if (status.currentKeyVersion === null) {
         const memberIds = [...new Set(devicesResult.devices.map(device => device.user_id))];
@@ -150,16 +154,20 @@ export default function CoupleJournalScreen() {
       setCurrentUserVerified(verification.currentUserVerified);
       setBothVerified(verification.verified);
       if (!verification.verified) {
+        await clearJournalVerifiedState(spaceId, account.id);
         setEntries([]);
         setStatusText(verification.currentUserVerified
           ? 'Tu confirmación está guardada. Falta que tu pareja compare y confirme el mismo código.'
           : 'Compara este código de seguridad con tu pareja. Solo después de que ambos lo confirmen se mostrarán los recuerdos.');
         return;
       }
+      await saveJournalVerifiedState(spaceId, account.id, { keyVersion: activeVersion, safetyNumber: fingerprint });
       setStatusText('Código de seguridad confirmado por ambos. Diario cifrado y desbloqueado.');
+      await syncPendingOperations().catch(() => []);
       const rows = await apiRequest<ApiEntry[]>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal?deviceId=${encodeURIComponent(identity.deviceId)}&limit=100`,
       );
+      await cacheEncryptedJournalEntries(spaceId, rows);
       const decrypted: Entry[] = rows.map(row => {
         try {
           return {
@@ -171,9 +179,77 @@ export default function CoupleJournalScreen() {
           };
         } catch { return { ...row, plaintext: null }; }
       });
-      setEntries(decrypted);
+      const operations = await listSyncOperations(500);
+      const pending: Entry[] = [];
+      for (const operation of operations) {
+        if (operation.operation_type !== 'couple.journal.create'
+          || ['SYNCED','CANCELLED'].includes(operation.state)) continue;
+        try {
+          const payload = JSON.parse(operation.payload_json) as {
+            spaceId?: string; entryId?: string; ciphertext?: string; nonce?: string; keyVersion?: number;
+          };
+          if (payload.spaceId !== spaceId || !payload.entryId || !payload.ciphertext || !payload.nonce
+            || payload.keyVersion !== activeVersion) continue;
+          pending.push({
+            id: payload.entryId, author_id: account.id, ciphertext: payload.ciphertext, nonce: payload.nonce,
+            encryption_version: 1, key_version: activeVersion, created_at: operation.created_at,
+            updated_at: operation.updated_at, pending: true,
+            plaintext: decryptJournalEntry({
+              spaceId, entryId: payload.entryId, keyVersion: activeVersion,
+              journalKey: contentKey!, ciphertext: payload.ciphertext, nonce: payload.nonce,
+            }),
+          });
+        } catch { /* Invalid local queue rows are not rendered as plaintext. */ }
+      }
+      setEntries([...pending, ...decrypted]);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
+      const profiles = await getCachedSyncSection<Account>('profile').catch(() => []);
+      const offlineAccount = profiles[0];
+      if (offlineAccount?.id) {
+        setUserId(offlineAccount.id);
+        const verified = await loadJournalVerifiedState(spaceId, offlineAccount.id).catch(() => null);
+        if (verified) {
+          const cachedKey = await loadJournalContentKey(spaceId, offlineAccount.id, verified.keyVersion).catch(() => null);
+          if (cachedKey) {
+            const cachedRows = await getCachedEncryptedJournalEntries(spaceId).catch(() => []);
+            const cached: Entry[] = cachedRows.map(row => {
+              try {
+                return { ...row, plaintext: decryptJournalEntry({
+                  spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: cachedKey,
+                  ciphertext: row.ciphertext, nonce: row.nonce,
+                }) };
+              } catch { return { ...row, plaintext: null }; }
+            });
+            const operations = await listSyncOperations(500).catch(() => []);
+            const pending: Entry[] = [];
+            for (const operation of operations) {
+              if (operation.operation_type !== 'couple.journal.create'
+                || ['SYNCED','CANCELLED'].includes(operation.state)) continue;
+              try {
+                const payload = JSON.parse(operation.payload_json) as {
+                  spaceId?: string; entryId?: string; ciphertext?: string; nonce?: string; keyVersion?: number;
+                };
+                if (payload.spaceId !== spaceId || !payload.entryId || !payload.ciphertext || !payload.nonce
+                  || payload.keyVersion !== verified.keyVersion) continue;
+                pending.push({
+                  id: payload.entryId, author_id: offlineAccount.id, ciphertext: payload.ciphertext, nonce: payload.nonce,
+                  encryption_version: 1, key_version: verified.keyVersion, created_at: operation.created_at,
+                  updated_at: operation.updated_at, pending: true,
+                  plaintext: decryptJournalEntry({
+                    spaceId, entryId: payload.entryId, keyVersion: verified.keyVersion, journalKey: cachedKey,
+                    ciphertext: payload.ciphertext, nonce: payload.nonce,
+                  }),
+                });
+              } catch { /* Do not display unverified local payloads. */ }
+            }
+            setKeyVersion(verified.keyVersion); setSafetyNumber(verified.safetyNumber);
+            setCurrentUserVerified(true); setBothVerified(true);
+            setEntries([...pending, ...cached]);
+            setStatusText('Sin conexión: mostrando recuerdos cifrados guardados y operaciones pendientes. Los permisos se actualizarán al reconectar.');
+            setError('');
+          } else setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
+        } else setError(reason instanceof Error ? reason.message : 'No hay una verificación local previa para abrir el diario sin conexión.');
+      } else setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
     } finally { setLoading(false); }
   }, [spaceId]);
 
@@ -195,7 +271,7 @@ export default function CoupleJournalScreen() {
 
   const saveEntry = async () => {
     const text = draft.trim();
-    if (!text || !deviceId || !userId || keyVersion === null) return;
+    if (!text || !userId || keyVersion === null || !bothVerified) return;
     setBusy(true); setError('');
     try {
       const key = await loadJournalContentKey(spaceId, userId, keyVersion);
@@ -205,11 +281,27 @@ export default function CoupleJournalScreen() {
         spaceId, entryId, keyVersion, journalKey: key, plaintext: text, randomBytes: getRandomBytesAsync,
       });
       key.fill(0);
-      await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal`, {
-        method: 'POST', body: JSON.stringify({ entryId, ...encrypted }),
+      const operationId = await enqueueSyncOperation({
+        entityId: entryId,
+        type: 'couple.journal.create',
+        payload: {
+          spaceId, entryId, ciphertext: encrypted.ciphertext, nonce: encrypted.nonce,
+          encryptionVersion: encrypted.encryptionVersion, keyVersion: encrypted.keyVersion,
+        },
       });
+      const createdAt = new Date().toISOString();
+      setEntries(current => [{
+        id: entryId, author_id: userId, ciphertext: encrypted.ciphertext, nonce: encrypted.nonce,
+        encryption_version: encrypted.encryptionVersion, key_version: encrypted.keyVersion,
+        created_at: createdAt, updated_at: createdAt, plaintext: text, pending: true,
+      }, ...current]);
       setDraft('');
-      await load();
+      const results = await syncPendingOperations().catch(() => []);
+      const result = results.find(item => item.operationId === operationId);
+      if (result?.state === 'SYNCED') await load();
+      else if (result?.state === 'FAILED_PERMANENT') {
+        setError('El servidor rechazó la sincronización. El recuerdo cifrado permanece guardado localmente; revisa permisos o vuelve a conectar.');
+      }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'No se pudo guardar el recuerdo.');
     } finally { setBusy(false); }
@@ -268,7 +360,7 @@ export default function CoupleJournalScreen() {
       {loading ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 16 }} /> : null}
       {!loading && entries.length === 0 ? <Text style={styles.empty}>Todavía no hay recuerdos disponibles en este dispositivo.</Text> : null}
       {bothVerified ? entries.map(entry => <View key={entry.id} style={styles.entry}>
-        <Text style={styles.date}>{formatDate(entry.created_at)}{entry.author_id === userId ? ' · Tú' : ' · Pareja'}</Text>
+        <Text style={styles.date}>{formatDate(entry.created_at)}{entry.pending ? ' · Pendiente de sincronización' : entry.author_id === userId ? ' · Tú' : ' · Pareja'}</Text>
         <Text style={styles.entryText}>{entry.plaintext ?? 'No se pudo autenticar o descifrar este recuerdo en este dispositivo.'}</Text>
         {entry.author_id === userId ? <Pressable onPress={() => deleteEntry(entry)} style={styles.delete}><Text style={styles.deleteText}>Eliminar</Text></Pressable> : null}
       </View>) : null}
