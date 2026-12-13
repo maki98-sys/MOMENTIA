@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '../api/client';
 import * as FileSystem from 'expo-file-system/legacy';
 import { fromByteArray, toByteArray } from 'base64-js';
 import { sha256 } from '@noble/hashes/sha256';
@@ -32,9 +33,17 @@ async function hasLocalScopeAccess(scope: LanAuthorizationScope): Promise<boolea
   return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
 }
 
+async function hasCurrentOrCachedAuthorization(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return hasLocalScopeAccess(scope);
+}
+
 async function createPortableBundle(scope: LanAuthorizationScope): Promise<Record<string, unknown>> {
-  await refreshAuthorizedSnapshot().catch(() => undefined);
-  if (!await hasLocalScopeAccess(scope)) throw new Error('Este dispositivo no tiene una membresía activa en el alcance seleccionado.');
+  if (!await hasCurrentOrCachedAuthorization(scope)) throw new Error('Este dispositivo no tiene una membresía activa en el alcance seleccionado.');
   const [spaces, posts, timeline, albums] = await Promise.all([
     getCachedSyncSection<Record<string, unknown>>('spaces'),
     getCachedSyncSection<Record<string, unknown>>('posts'),
@@ -179,8 +188,7 @@ export function LanTransferPanel({ scope, title }: Props) {
       endpointRef.current?.close(); endpointRef.current = null;
       connectionRef.current?.close(); connectionRef.current = null;
       setEndpoint(null); setQrPayload('');
-      await refreshAuthorizedSnapshot().catch(() => undefined);
-      if (!await hasLocalScopeAccess(scope)) throw new Error('El servidor no confirma el acceso y tampoco hay una membresía local activa.');
+      if (!await hasCurrentOrCachedAuthorization(scope)) throw new Error('El servidor no confirma el acceso y tampoco hay una membresía local activa.');
       const secret = await createLanPairingSecret();
       const host = await startLanDurableAuthenticatedHost({
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope,
