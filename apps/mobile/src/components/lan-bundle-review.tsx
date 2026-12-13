@@ -32,8 +32,8 @@ async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
   if (scope.type !== 'ALBUM') {
     return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
   }
-  const albums = await getCachedSyncSection<{ id: string; space_id: string }>('albums');
-  const album = albums.find(item => item.id === scope.id);
+  const albums = await getCachedSyncSection<{ album_id: string; space_id: string }>('albums');
+  const album = albums.find(item => item.album_id === scope.id);
   return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
 }
 
