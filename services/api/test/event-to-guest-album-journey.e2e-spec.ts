@@ -39,7 +39,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         name: 'End-to-end shared memories',
         visibility: 'private',
         timezone: 'UTC',
-      }) as unknown as { id: string };
+      });
       spaceId = String(created.id);
 
       const initialAlbums = await albums.list(ownerId, spaceId);
