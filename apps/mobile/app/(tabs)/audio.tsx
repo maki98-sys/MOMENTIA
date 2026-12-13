@@ -7,6 +7,7 @@ import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../../src/stora
 import { AudioRealtimeClient, type AudioConnectionState } from '../../src/audio/audio-realtime';
 import { estimateSynchronizedPositionMs } from '../../src/audio/playback-clock';
 import { decodeSharedLocalTrack, encodeSharedLocalTrack, matchesSharedLocalTrack, pickLocalAudioTrack, type LocalAudioTrack } from '../../src/audio/local-library';
+import { LanAudioPanel } from '../../src/components/lan-audio-panel';
 
 type Space = { id: string; name: string; type: 'EVENT' | 'CIRCLE' | 'COUPLE'; status: string; role: string };
 type QueueItem = { id: string; added_by: string; provider_track_reference: string; position: number; state: 'queued' | 'current'; upvotes: number; downvotes: number; vote_score: number };
@@ -286,6 +287,9 @@ export default function AudioScreen() {
       </View> : null}
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       {busy ? <ActivityIndicator color="#D6E4FF" style={{ marginTop: 16 }} /> : null}
+      {selectedSpace && (selectedSpace.type === 'EVENT' || selectedSpace.type === 'CIRCLE')
+        ? <LanAudioPanel scope={{ type: selectedSpace.type, id: selectedSpace.id }} title={selectedSpace.name} />
+        : null}
       <Pressable onPress={() => selectedSpace && void run(() => refreshSession(selectedSpace))} style={styles.refresh}><Text style={styles.refreshText}>Actualizar estado</Text></Pressable>
     </ScrollView>
   );
