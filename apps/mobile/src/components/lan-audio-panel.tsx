@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '../api/client';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import QRCode from 'react-native-qrcode-svg';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
@@ -47,6 +48,15 @@ function decodeAudioFrame(frame: LanSecureFrame): AudioState | null {
 }
 
 type Props = { scope: LanAuthorizationScope; title: string };
+
+async function hasCurrentOrCachedAuthorization(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return scopeIsActive(scope);
+}
 
 export function LanAudioPanel({ scope, title }: Props) {
   const [instanceId, setInstanceId] = useState('');
@@ -97,8 +107,7 @@ export function LanAudioPanel({ scope, title }: Props) {
 
   const authorize = useCallback(async (peerId: string, requested: LanAuthorizationScope) => {
     if (!instanceId || peerId === instanceId || requested.type !== scope.type || requested.id !== scope.id) return false;
-    await refreshAuthorizedSnapshot().catch(() => undefined);
-    return scopeIsActive(requested);
+    return hasCurrentOrCachedAuthorization(requested);
   }, [instanceId, scope.type, scope.id]);
 
   const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'|'receivedAt'>) => {
@@ -149,8 +158,7 @@ export function LanAudioPanel({ scope, title }: Props) {
       for (const connection of hostConnectionsRef.current.values()) connection.close();
       hostConnectionsRef.current.clear();
       setConnected(false); setConnectedCount(0); setRemoteState(null);
-      await refreshAuthorizedSnapshot().catch(() => undefined);
-      if (!await scopeIsActive(scope)) throw new Error('No hay una membresía activa guardada para este espacio.');
+      if (!await hasCurrentOrCachedAuthorization(scope)) throw new Error('No hay una membresía activa guardada para este espacio.');
       const secret = await createLanPairingSecret();
       const expiresAt = Date.now() + 120_000;
       const host = await startLanAuthenticatedGroupHost({
