@@ -207,6 +207,54 @@ test("does not create a duplicate when a matching upload is already processing",
   }
 });
 
+
+test("recovers the same content when the selected file has been renamed", async () => {
+  const previous = { window: globalThis.window, fetch: globalThis.fetch, crypto: globalThis.crypto, File: globalThis.File };
+  globalThis.window = { MOMENTIA_CONFIG: { apiUrl: "https://api.momentia.test/api/v1", firebaseApiKey: "test-web-key" } };
+  Object.defineProperty(globalThis, "crypto", { value: webcrypto, configurable: true });
+  globalThis.File = File;
+  const uploadId = "123e4567-e89b-42d3-a456-426614174000";
+  const mediaAssetId = "123e4567-e89b-42d3-a456-426614174001";
+  const bytes = Buffer.from("same-photo-after-device-rename");
+  const file = new File([bytes], "renamed-by-phone.jpg", { type: "image/jpeg" });
+  const checksum = createHash("sha256").update(bytes).digest("hex");
+  const calls = [];
+  const json = value => new Response(JSON.stringify(value), { status: 200, headers: { "Content-Type": "application/json" } });
+  globalThis.fetch = async (input, options = {}) => {
+    const url = String(input);
+    const method = options.method ?? "GET";
+    calls.push({ url, method });
+    if (url.includes("accounts:signInWithPassword")) return json({ idToken: "firebase-id-token" });
+    if (url.includes("accounts:lookup")) return json({ users: [{ emailVerified: true }] });
+    if (url.endsWith("/auth/sessions") && method === "POST") return json({ accessToken: "momentia-access", refreshToken: "momentia-refresh" });
+    if (url.endsWith("/auth/sessions/current") && method === "DELETE") return new Response(null, { status: 204 });
+    if (url.endsWith("/media/uploads?limit=100")) return json([{
+      id: uploadId, state: "completed", original_filename: "original-name.jpg", size_bytes: file.size,
+      checksum_sha256: checksum, media_asset_id: mediaAssetId
+    }]);
+    if (url.endsWith("/media/uploads/" + uploadId) && method === "GET") {
+      return json({ id: uploadId, state: "completed", asset_status: "ready", media_asset_id: mediaAssetId, size_bytes: file.size, checksum_sha256: checksum });
+    }
+    if (url.endsWith("/media/uploads") && method === "POST") throw new Error("Must reuse the content-matching upload.");
+    if (url.endsWith("/complete") || url.includes("/parts/")) throw new Error("Completed upload must not be sent again.");
+    throw new Error("Unexpected request: " + method + " " + url);
+  };
+  try {
+    await signIn("guest@example.test", "correct-horse-battery");
+    const result = await uploadGuestPhoto(file);
+    assert.equal(result, mediaAssetId);
+    assert.equal(calls.some(call => call.url.endsWith("/media/uploads") && call.method === "POST"), false);
+    assert.equal(calls.some(call => call.url.endsWith("/complete")), false);
+    assert.equal(calls.some(call => call.url.includes("/parts/")), false);
+  } finally {
+    await closeSession().catch(() => undefined);
+    globalThis.window = previous.window;
+    globalThis.fetch = previous.fetch;
+    globalThis.File = previous.File;
+    Object.defineProperty(globalThis, "crypto", { value: previous.crypto, configurable: true });
+  }
+});
+
 test("rejects malformed guest upload part manifests", async () => {
   const { validateReceivedUploadParts } = await import("../src/api.js");
   const valid = { partNumber: 0, sizeBytes: 5, checksumSha256: "a".repeat(64) };
