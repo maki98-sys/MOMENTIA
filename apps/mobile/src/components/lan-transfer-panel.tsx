@@ -55,6 +55,15 @@ async function createPortableBundle(scope: LanAuthorizationScope): Promise<Recor
 const MAX_LAN_PHOTO_BYTES = 4 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
 
+function stableBundleTransferId(scope: LanAuthorizationScope, bundle: Record<string, unknown>): string {
+  const digest = sha256(new TextEncoder().encode(`MOMENTIA-LAN-BUNDLE-V1|${scope.type}|${scope.id}|${JSON.stringify(bundle)}`));
+  const bytes = digest.slice(0,16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2,'0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
+
 function stablePhotoTransferId(scope: LanAuthorizationScope, draftId: string): string {
   const digest = sha256(new TextEncoder().encode(`MOMENTIA-LAN-PHOTO-V1|${scope.type}|${scope.id}|${draftId}`));
   const bytes = digest.slice(0,16);
@@ -243,7 +252,7 @@ export function LanTransferPanel({ scope, title }: Props) {
     setBusy(true); setNotice('Preparando el paquete local y buscando fotografías disponibles…');
     try {
       const bundle = await createPortableBundle(scope);
-      const receipt = await endpoint.sendBundle(bundle);
+      const receipt = await endpoint.sendBundle(bundle, async () => stableBundleTransferId(scope, bundle));
       const drafts = await listMediaDrafts();
       let transferred = 0;
       let duplicates = 0;
