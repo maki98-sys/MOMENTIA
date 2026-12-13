@@ -92,6 +92,118 @@ export async function startLanAuthenticatedHost(
   };
 }
 
+export type LanAuthenticatedGroupHostOptions = Omit<SharedSessionOptions, 'expectedPeerInstanceId'|'onFrame'|'onClose'> & {
+  onFrame(peerInstanceId: string, frame: LanSecureFrame): void;
+  onConnection(peerInstanceId: string, connection: LanTcpSecureConnection): void;
+  onClose?(peerInstanceId: string): void;
+  onError?(error: Error): void;
+  onExpired?(): void;
+  maxPeers?: number;
+  expiresAt?: number;
+};
+
+export type LanAuthenticatedGroupHost = {
+  port: number;
+  expiresAt: number;
+  stop(): void;
+};
+
+/**
+ * Hosts a short-lived group invitation. The same QR secret is accepted by
+ * up to four distinct peer identities until expiry; every peer still performs
+ * mutual HMAC proof, local scope authorization and encrypted scope ACK.
+ */
+export async function startLanAuthenticatedGroupHost(
+  options: LanAuthenticatedGroupHostOptions,
+): Promise<LanAuthenticatedGroupHost> {
+  const maxPeers = options.maxPeers ?? 4;
+  const expiresAt = options.expiresAt ?? Date.now() + 120_000;
+  if (!Number.isInteger(maxPeers) || maxPeers < 1 || maxPeers > 4
+    || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now() || expiresAt > Date.now() + 5 * 60_000) {
+    throw new Error('La invitación grupal LAN tiene límites o expiración inválidos.');
+  }
+  const pendingPeers = new Set<string>();
+  const activePeers = new Map<string, LanTcpSecureConnection>();
+  const closedPeers = new Set<string>();
+  let stopped = false;
+  let tcpHost: LanTcpHost | null = null;
+  const close = () => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(expiryTimer);
+    for (const connection of activePeers.values()) connection.close();
+    activePeers.clear();
+    pendingPeers.clear();
+    tcpHost?.stop();
+    options.onExpired?.();
+  };
+  const expiryTimer = setTimeout(close, Math.max(0, expiresAt - Date.now()));
+
+  try {
+    tcpHost = await startLanTcpHost({
+      instanceId: options.instanceId,
+      onError: options.onError,
+      onConnection(socket) {
+        if (stopped || Date.now() >= expiresAt || activePeers.size + pendingPeers.size >= maxPeers) {
+          socket.destroy();
+          return;
+        }
+        let peerInstanceId: string | null = null;
+        void establishLanAuthenticatedConnection({
+          socket: socket as LanSocket,
+          role: 'responder',
+          instanceId: options.instanceId,
+          expectedPeerInstanceId: '*',
+          pairingSecret: options.pairingSecret,
+          scope: options.scope,
+          authorize: options.authorize,
+          onPeerIdentity(id) {
+            if (stopped || activePeers.size + pendingPeers.size >= maxPeers
+              || activePeers.has(id) || pendingPeers.has(id)) {
+              throw new Error('Este dispositivo ya está conectado o se alcanzó el límite de participantes LAN.');
+            }
+            peerInstanceId = id;
+            pendingPeers.add(id);
+          },
+          onFrame(frame) {
+            if (peerInstanceId) options.onFrame(peerInstanceId, frame);
+          },
+          onClose() {
+            if (!peerInstanceId) return;
+            pendingPeers.delete(peerInstanceId);
+            activePeers.delete(peerInstanceId);
+            closedPeers.add(peerInstanceId);
+            options.onClose?.(peerInstanceId);
+          },
+          timeoutMs: options.timeoutMs,
+          randomBytes: options.randomBytes,
+        }).then(connection => {
+          if (!peerInstanceId || stopped || closedPeers.has(peerInstanceId)) {
+            connection.close();
+            return;
+          }
+          pendingPeers.delete(peerInstanceId);
+          activePeers.set(peerInstanceId, connection);
+          options.onConnection(peerInstanceId, connection);
+        }).catch(error => {
+          if (peerInstanceId) pendingPeers.delete(peerInstanceId);
+          options.onError?.(error instanceof Error ? error : new Error('Falló el emparejamiento grupal LAN.'));
+        });
+      },
+    });
+  } catch (error) {
+    clearTimeout(expiryTimer);
+    stopped = true;
+    throw error;
+  }
+
+  return {
+    port: tcpHost.port,
+    expiresAt,
+    stop: close,
+  };
+}
+
 export type ConnectLanAuthenticatedPeerOptions = SharedSessionOptions & {
   host: string;
   port: number;
