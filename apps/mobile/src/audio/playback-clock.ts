@@ -1,7 +1,7 @@
 export type PlaybackClockSnapshot = {
   position_ms: number;
   playback_state: string;
-  updated_at?: string | null;
+  playback_updated_at?: string | null;
 };
 
 /**
@@ -10,8 +10,8 @@ export type PlaybackClockSnapshot = {
  */
 export function estimateSynchronizedPositionMs(snapshot: PlaybackClockSnapshot, nowMs = Date.now()): number {
   const position = Number.isFinite(snapshot.position_ms) ? Math.max(0, snapshot.position_ms) : 0;
-  if (snapshot.playback_state !== 'playing' || !snapshot.updated_at) return position;
-  const updatedAt = Date.parse(snapshot.updated_at);
+  if (snapshot.playback_state !== 'playing' || !snapshot.playback_updated_at) return position;
+  const updatedAt = Date.parse(snapshot.playback_updated_at);
   if (!Number.isFinite(updatedAt) || updatedAt > nowMs) return position;
   return position + Math.max(0, nowMs - updatedAt);
 }

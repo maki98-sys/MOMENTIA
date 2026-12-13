@@ -11,6 +11,7 @@ type Participant = { user_id: string; role: string; display_name: string | null 
 type AudioSession = {
   id: string; space_id: string; host_user_id: string; state: 'created' | 'playing' | 'paused' | 'ended';
   updated_at?: string;
+  playback_updated_at?: string;
   source_provider: string; position_ms: number; playback_state: string; server_version: number;
   current_item_id: string | null; queue: QueueItem[]; participants: Participant[];
 };

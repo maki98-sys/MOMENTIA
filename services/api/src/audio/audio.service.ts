@@ -57,7 +57,7 @@ export class AudioService {
       if (existing.rowCount) throw new ConflictException('An audio session is already active in this space.');
       const result = await client.query(`INSERT INTO audio_sessions(space_id,host_user_id,source_provider,state,playback_state)
         VALUES($1,$2,$3,'created','paused')
-        RETURNING id,space_id,host_user_id,state,source_provider,position_ms,playback_state,server_version,created_at,updated_at`, [spaceId,userId,provider]);
+        RETURNING id,space_id,host_user_id,state,source_provider,position_ms,playback_state,server_version,created_at,updated_at,playback_updated_at`, [spaceId,userId,provider]);
       const session = result.rows[0];
       await client.query(`INSERT INTO audio_participants(session_id,user_id,role,last_heartbeat_at)
         VALUES($1,$2,'host',now()) ON CONFLICT(session_id,user_id) WHERE device_id IS NULL
@@ -72,7 +72,7 @@ export class AudioService {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
       await this.assertSpaceMember(client,userId,spaceId);
-      const r = await client.query(`SELECT id,space_id,host_user_id,state,source_provider,provider_context_id,current_item_id,position_ms,playback_state,scheduled_at,server_version,created_at,updated_at
+      const r = await client.query(`SELECT id,space_id,host_user_id,state,source_provider,provider_context_id,current_item_id,position_ms,playback_state,scheduled_at,server_version,created_at,updated_at,playback_updated_at
         FROM audio_sessions WHERE space_id=$1 AND state IN ('created','playing','paused') ORDER BY created_at DESC LIMIT 1`, [spaceId]);
       if (!r.rowCount) return { session: null };
       return { session: await this.withQueue(r.rows[0],client) };
@@ -376,7 +376,7 @@ export class AudioService {
         position_ms=CASE WHEN $4 THEN $5 WHEN $8 THEN 0 ELSE position_ms END,
         current_item_id=CASE WHEN $7 THEN $6 ELSE COALESCE($6,current_item_id) END,
         server_version=server_version+1,updated_at=now()
-        WHERE id=$1 RETURNING id,state,playback_state,position_ms,current_item_id,server_version,updated_at`,
+        WHERE id=$1 RETURNING id,state,playback_state,position_ms,current_item_id,server_version,updated_at,playback_updated_at`,
         [sessionId,state ?? null,playback ?? null,action==='seek',position,itemId,clearCurrentItem,resetPosition]);
       if (itemId !== null) await client.query(`UPDATE audio_queue_items SET state=CASE WHEN id=$1 THEN 'current' WHEN state='current' THEN 'played' ELSE state END WHERE session_id=$2 AND state IN ('queued','current')`, [itemId,sessionId]);
       if (action === 'end' || (action === 'next' && itemId === null)) await client.query(`UPDATE audio_queue_items SET state='played' WHERE session_id=$1 AND state IN ('queued','current')`, [sessionId]);
