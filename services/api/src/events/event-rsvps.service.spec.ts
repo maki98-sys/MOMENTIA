@@ -24,8 +24,10 @@ describe('EventRsvpsService',()=>{
     });
     expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
     expect(clientQuery.mock.calls[2][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[2][0]).toContain("sm.state='active'");
     expect(clientQuery.mock.calls[3][0]).toContain('FROM event_rsvps WHERE space_id=$1 AND user_id=$2');
     expect(clientQuery.mock.calls[4][0]).toContain("u.status='active'");
+    expect(clientQuery.mock.calls[4][0]).toContain("sm.state='active'");
   });
 
   it('does not return RSVP counts to a user without active membership',async()=>{

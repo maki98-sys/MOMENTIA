@@ -29,6 +29,7 @@ describe('MembershipsService', () => {
     expect(clientQuery).toHaveBeenCalledTimes(2);
     expect(clientQuery.mock.calls[1][1]).toEqual(['s1','u1']);
     expect(clientQuery.mock.calls[1][0]).toContain('LEFT JOIN user_profiles');
+    expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
     expect(clientQuery.mock.calls[1][0]).toContain("caller.state = 'active'");
     expect(clientQuery.mock.calls[1][0]).toContain("s.status IN ('active','archived')");
     expect(clientQuery.mock.calls[1][0]).toContain('NOT EXISTS');
