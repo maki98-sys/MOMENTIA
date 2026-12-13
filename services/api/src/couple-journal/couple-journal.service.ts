@@ -68,12 +68,14 @@ export class CoupleJournalService {
  async create(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Encrypted journal payload is required.');
   const v=input as Record<string,unknown>;
-  if(Object.keys(v).some(k=>!['ciphertext','nonce','encryptionVersion','keyVersion'].includes(k))) throw new BadRequestException('Unsupported journal fields.');
+  if(Object.keys(v).some(k=>!['entryId','ciphertext','nonce','encryptionVersion','keyVersion'].includes(k))) throw new BadRequestException('Unsupported journal fields.');
   const ciphertext=this.decode(v.ciphertext,1,65536,'ciphertext');
   const nonce=this.decode(v.nonce,12,24,'nonce');
   if(v.encryptionVersion!==undefined&&v.encryptionVersion!==1) throw new BadRequestException('Unsupported encryption version.');
   const keyVersion=v.keyVersion===undefined?1:Number(v.keyVersion);
   if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid journal key version.');
+  const id=v.entryId===undefined?randomUUID():String(v.entryId);
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('Invalid journal entry identifier.');
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
@@ -311,6 +313,26 @@ export class CoupleJournalService {
      RETURNING device_id`,[spaceId,userId,deviceId]);
    if(!result.rowCount) throw new NotFoundException('Active journal device not found.');
    return {revoked:true,deviceId};
+  });
+ }
+
+
+ async getDeviceKeyStatus(spaceId:string,userId:string){
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `SELECT key_version,key_owner_user_id,count(*)::int envelope_count
+     FROM couple_space_device_key_envelopes
+     WHERE space_id=$1
+     GROUP BY key_version,key_owner_user_id
+     ORDER BY key_version DESC LIMIT 1`,[spaceId]);
+   if(!result.rowCount) return {currentKeyVersion:null,keyOwnerUserId:null,envelopeCount:0};
+   return {
+    currentKeyVersion:Number(result.rows[0].key_version),
+    keyOwnerUserId:result.rows[0].key_owner_user_id,
+    envelopeCount:Number(result.rows[0].envelope_count),
+   };
   });
  }
 
