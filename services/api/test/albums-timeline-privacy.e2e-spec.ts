@@ -53,11 +53,11 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
       );
       await client.query(
         `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
-         VALUES($1,'CIRCLE',$2,'Album privacy E2E','private','active')`,
+         VALUES($1,'EVENT',$2,'Album privacy E2E','private','active')`,
         [spaceId, ownerId],
       );
       await client.query(
-        "INSERT INTO circle_details(space_id,description,join_policy) VALUES($1,'Album privacy test','approval')",
+        "INSERT INTO event_details(space_id,starts_at,ends_at,timezone) VALUES($1,now()+interval '1 day',now()+interval '2 days','UTC')",
         [spaceId],
       );
       await client.query(
