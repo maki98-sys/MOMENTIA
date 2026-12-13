@@ -7,6 +7,7 @@ const PRIVATE_KEY_PREFIX = 'momentia.couple-journal.device-key.v1.';
 const PUBLIC_KEY_PREFIX = 'momentia.couple-journal.device-public.v1.';
 const CURRENT_DEVICE_PREFIX = 'momentia.couple-journal.current-device.v1.';
 const CONTENT_KEY_PREFIX = 'momentia.couple-journal.content-key.v1.';
+const VERIFIED_PREFIX = 'momentia.couple-journal.verified.v1.';
 const KEY_BYTES = 32;
 
 export type JournalDeviceIdentity = { deviceId: string; publicKey: string };
@@ -70,4 +71,27 @@ export async function deleteJournalDevicePrivateKey(spaceId: string, deviceId: s
     SecureStore.deleteItemAsync(`${PUBLIC_KEY_PREFIX}${spaceId}.${deviceId}`),
     SecureStore.deleteItemAsync(CURRENT_DEVICE_PREFIX + spaceId),
   ]);
+}
+
+export type JournalVerifiedState = { keyVersion: number; safetyNumber: string };
+
+export async function saveJournalVerifiedState(spaceId: string, state: JournalVerifiedState): Promise<void> {
+  if (!spaceId || !Number.isSafeInteger(state.keyVersion) || state.keyVersion < 1
+    || !/^[0-9a-f]{64}$/.test(state.safetyNumber)) throw new Error('Invalid journal verification state.');
+  await SecureStore.setItemAsync(VERIFIED_PREFIX + spaceId, JSON.stringify(state));
+}
+
+export async function loadJournalVerifiedState(spaceId: string): Promise<JournalVerifiedState | null> {
+  const value = await SecureStore.getItemAsync(VERIFIED_PREFIX + spaceId);
+  if (!value) return null;
+  try {
+    const parsed = JSON.parse(value) as JournalVerifiedState;
+    if (!Number.isSafeInteger(parsed.keyVersion) || parsed.keyVersion < 1
+      || !/^[0-9a-f]{64}$/.test(parsed.safetyNumber)) return null;
+    return parsed;
+  } catch { return null; }
+}
+
+export async function clearJournalVerifiedState(spaceId: string): Promise<void> {
+  await SecureStore.deleteItemAsync(VERIFIED_PREFIX + spaceId);
 }
