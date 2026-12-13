@@ -5,9 +5,9 @@ import { getRandomBytesAsync, randomUUID } from 'expo-crypto';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { apiRequest } from '../../src/api/client';
-import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../../src/storage/offline-queue';
+import { cancelSyncOperation, enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../../src/storage/offline-queue';
 import { getCachedSyncSection } from '../../src/storage/sync-pull';
-import { cacheEncryptedJournalEntries, getCachedEncryptedJournalEntries } from '../../src/couple-journal/journal-cache';
+import { cacheEncryptedJournalEntries, deleteCachedEncryptedJournalEntry, getCachedEncryptedJournalEntries } from '../../src/couple-journal/journal-cache';
 import {
   createJournalKeyEnvelope, decryptJournalEntry, encryptJournalEntry, openJournalKeyEnvelope,
   type JournalKeyEnvelope,
@@ -180,6 +180,9 @@ export default function CoupleJournalScreen() {
         } catch { return { ...row, plaintext: null }; }
       });
       const operations = await listSyncOperations(500);
+      const pendingDeletes = new Set(operations.filter(operation => operation.operation_type === 'couple.journal.remove'
+        && ['QUEUED','UPLOADING','FAILED_RETRYABLE','SERVER_PROCESSING'].includes(operation.state))
+        .map(operation => { try { return String((JSON.parse(operation.payload_json) as { entryId?: string }).entryId ?? ''); } catch { return ''; } }));
       const pending: Entry[] = [];
       for (const operation of operations) {
         if (operation.operation_type !== 'couple.journal.create'
@@ -201,7 +204,7 @@ export default function CoupleJournalScreen() {
           });
         } catch { /* Invalid local queue rows are not rendered as plaintext. */ }
       }
-      setEntries([...pending, ...decrypted]);
+      setEntries([...pending, ...decrypted.filter(entry => !pendingDeletes.has(entry.id))]);
     } catch (reason) {
       const profiles = await getCachedSyncSection<Account>('profile').catch(() => []);
       const offlineAccount = profiles[0];
@@ -221,6 +224,9 @@ export default function CoupleJournalScreen() {
               } catch { return { ...row, plaintext: null }; }
             });
             const operations = await listSyncOperations(500).catch(() => []);
+            const pendingDeletes = new Set(operations.filter(operation => operation.operation_type === 'couple.journal.remove'
+              && ['QUEUED','UPLOADING','FAILED_RETRYABLE','SERVER_PROCESSING'].includes(operation.state))
+              .map(operation => { try { return String((JSON.parse(operation.payload_json) as { entryId?: string }).entryId ?? ''); } catch { return ''; } }));
             const pending: Entry[] = [];
             for (const operation of operations) {
               if (operation.operation_type !== 'couple.journal.create'
@@ -244,7 +250,7 @@ export default function CoupleJournalScreen() {
             }
             setKeyVersion(verified.keyVersion); setSafetyNumber(verified.safetyNumber);
             setCurrentUserVerified(true); setBothVerified(true);
-            setEntries([...pending, ...cached]);
+            setEntries([...pending, ...cached.filter(entry => !pendingDeletes.has(entry.id))]);
             setStatusText('Sin conexión: mostrando recuerdos cifrados guardados y operaciones pendientes. Los permisos se actualizarán al reconectar.');
             setError('');
           } else setError(reason instanceof Error ? reason.message : 'No se pudo abrir el diario privado.');
@@ -315,14 +321,35 @@ export default function CoupleJournalScreen() {
         void (async () => {
           setBusy(true);
           try {
-            await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/${encodeURIComponent(entry.id)}`, { method: 'DELETE' });
-            await load();
-          } catch (reason) { setError(reason instanceof Error ? reason.message : 'No se pudo eliminar el recuerdo.'); }
-          finally { setBusy(false); }
+            const operations = await listSyncOperations(500);
+            if (entry.pending) {
+              const createOperation = operations.find(operation =>
+                operation.operation_type === 'couple.journal.create' && operation.entity_id === entry.id
+                && ['QUEUED','FAILED_RETRYABLE','FAILED_PERMANENT'].includes(operation.state));
+              if (createOperation) await cancelSyncOperation(createOperation.operation_id);
+              setEntries(current => current.filter(item => item.id !== entry.id));
+            } else {
+              await enqueueSyncOperation({
+                entityId: entry.id,
+                type: 'couple.journal.remove',
+                payload: { spaceId, entryId: entry.id },
+              });
+              await deleteCachedEncryptedJournalEntry(spaceId, entry.id);
+              setEntries(current => current.filter(item => item.id !== entry.id));
+              const results = await syncPendingOperations().catch(() => []);
+              const removal = results.find(item => item.operationId === entry.id);
+              if (removal?.state === 'FAILED_PERMANENT') {
+                setError('El servidor no aceptó eliminar el recuerdo. Actualiza el diario cuando tengas conexión.');
+              }
+            }
+          } catch (reason) {
+            setError(reason instanceof Error ? reason.message : 'No se pudo eliminar el recuerdo.');
+          } finally { setBusy(false); }
         })();
       } },
     ]);
   };
+
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.content}>
