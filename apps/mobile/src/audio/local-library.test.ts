@@ -6,7 +6,7 @@ const track: LocalAudioTrack = {
   uri: 'file:///private/song.mp3',
   name: 'Mi canción.mp3',
   size: 12345,
-  sha256: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12345678',
+  sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
 };
 
 test('shares metadata and content hash without exposing a device file URI', () => {
@@ -20,7 +20,7 @@ test('shares metadata and content hash without exposing a device file URI', () =
 test('matches the same local audio bytes on another device', () => {
   const reference = encodeSharedLocalTrack(track);
   assert.equal(matchesSharedLocalTrack({ ...track, uri: 'content://different-device-uri' }, reference), true);
-  assert.equal(matchesSharedLocalTrack({ ...track, sha256: 'differenthashdifferenthashdifferenthash123456' }, reference), false);
+  assert.equal(matchesSharedLocalTrack({ ...track, sha256: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' }, reference), false);
 });
 
 test('rejects provider URLs and malformed local references', () => {
