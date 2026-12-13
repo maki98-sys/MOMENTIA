@@ -44,6 +44,16 @@ export class CoupleJournalService {
     FOR UPDATE OF s`,[spaceId,userId]);
   if(!r.rowCount) throw new NotFoundException('Couple space not found.');
  }
+ private async assertJournalKeyVerified(client:any,spaceId:string,keyVersion:number){
+  const verification=await client.query(
+   `SELECT count(DISTINCT user_id)::int total,count(DISTINCT safety_number)::int safety_numbers
+    FROM couple_journal_key_verifications
+    WHERE space_id=$1 AND key_version=$2`,[spaceId,keyVersion]);
+  if(Number(verification.rows[0]?.total)!==2||Number(verification.rows[0]?.safety_numbers)!==1) {
+   throw new ConflictException('Both partners must compare and confirm the same journal safety number before accessing entries.');
+  }
+ }
+
  async list(spaceId:string,userId:string,limit=30,deviceId?:string){
   const n=Math.min(Math.max(Number(limit)||30,1),100);
   return this.db.transaction(async client=>{
@@ -53,6 +63,13 @@ export class CoupleJournalService {
     `SELECT e.id,e.author_id,e.ciphertext,e.nonce,e.encryption_version,e.key_version,e.created_at,e.updated_at
      FROM couple_journal_entries e
      WHERE e.space_id=$1 AND e.deleted_at IS NULL
+       AND EXISTS (
+         SELECT 1 FROM couple_journal_key_verifications mine
+         WHERE mine.space_id=e.space_id AND mine.user_id=$2 AND mine.key_version=e.key_version
+           AND (SELECT count(DISTINCT peer.user_id) FROM couple_journal_key_verifications peer
+                WHERE peer.space_id=e.space_id AND peer.key_version=e.key_version
+                  AND peer.safety_number=mine.safety_number)=2
+       )
        AND (
          EXISTS (SELECT 1 FROM couple_space_key_envelopes envelope
                  WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
@@ -95,6 +112,7 @@ export class CoupleJournalService {
      ) available
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before creating entries.');
+   await this.assertJournalKeyVerified(client,spaceId,keyVersion);
    const r=await client.query(
     `INSERT INTO couple_journal_entries(id,space_id,author_id,ciphertext,nonce,encryption_version,key_version)
      VALUES($1,$2,$3,$4,$5,1,$6)
@@ -129,6 +147,7 @@ export class CoupleJournalService {
      ) available
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before updating entries.');
+   await this.assertJournalKeyVerified(client,spaceId,keyVersion);
    const result=await client.query(
     `UPDATE couple_journal_entries
      SET ciphertext=$4,nonce=$5,encryption_version=1,key_version=$6,updated_at=now()
@@ -335,6 +354,57 @@ export class CoupleJournalService {
     currentKeyVersion:Number(result.rows[0].key_version),
     keyOwnerUserId:result.rows[0].key_owner_user_id,
     envelopeCount:Number(result.rows[0].envelope_count),
+   };
+  });
+ }
+
+
+ async putKeyVerification(spaceId:string,userId:string,input:unknown){
+  if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Journal safety-number verification is required.');
+  const v=input as Record<string,unknown>;
+  if(Object.keys(v).some(k=>!['deviceId','keyVersion','safetyNumber'].includes(k))) throw new BadRequestException('Unsupported verification fields.');
+  const deviceId=String(v.deviceId??'');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
+  const keyVersion=Number(v.keyVersion);
+  if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
+  if(typeof v.safetyNumber!=='string'||!/^[0-9a-f]{64}$/.test(v.safetyNumber)) throw new BadRequestException('Invalid journal safety number.');
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const ownEnvelope=await client.query(
+    `SELECT 1 FROM couple_space_device_key_envelopes
+     WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND key_version=$4`,
+    [spaceId,userId,deviceId,keyVersion]);
+   if(!ownEnvelope.rowCount) throw new ConflictException('This device has no envelope for the requested journal key.');
+   const result=await client.query(
+    `INSERT INTO couple_journal_key_verifications(space_id,user_id,key_version,safety_number)
+     VALUES($1,$2,$3,$4)
+     ON CONFLICT(space_id,user_id,key_version) DO UPDATE SET verified_at=now()
+       WHERE couple_journal_key_verifications.safety_number=EXCLUDED.safety_number
+     RETURNING space_id,user_id,key_version,verified_at`,
+    [spaceId,userId,keyVersion,v.safetyNumber]);
+   if(!result.rowCount) throw new ConflictException('The safety number does not match the value already confirmed by your partner. Check the devices and compare again.');
+   return result.rows[0];
+  });
+ }
+
+ async getKeyVerificationStatus(spaceId:string,userId:string,keyVersion:string,safetyNumber:string){
+  const version=Number(keyVersion);
+  if(!Number.isSafeInteger(version)||version<1||version>1000000) throw new BadRequestException('Invalid key version.');
+  if(!/^[0-9a-f]{64}$/.test(safetyNumber)) throw new BadRequestException('Invalid journal safety number.');
+  return this.db.transaction(async client=>{
+   await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
+   await this.assertCouple(client,spaceId,userId);
+   const result=await client.query(
+    `SELECT count(DISTINCT user_id)::int verified_count,
+            bool_or(user_id=$2) current_user_verified
+     FROM couple_journal_key_verifications
+     WHERE space_id=$1 AND key_version=$3 AND safety_number=$4`,
+    [spaceId,userId,version,safetyNumber]);
+   return {
+    verifiedCount:Number(result.rows[0]?.verified_count??0),
+    currentUserVerified:result.rows[0]?.current_user_verified===true,
+    verified:Number(result.rows[0]?.verified_count??0)===2,
    };
   });
  }
