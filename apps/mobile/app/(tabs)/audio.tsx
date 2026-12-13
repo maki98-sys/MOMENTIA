@@ -120,6 +120,7 @@ export default function AudioScreen() {
 
   const current = session?.queue?.find(item => item.id === session.current_item_id)
     ?? session?.queue?.find(item => item.state === 'current');
+  const firstQueued = session?.queue?.find(item => item.state === 'queued');
   const isHost = !!session && session.host_user_id === userId;
   const isParticipant = !!session?.participants?.some(person => person.user_id === userId);
   const synchronizedPosition = session ? estimateSynchronizedPositionMs(session, clockNow) : 0;
@@ -263,7 +264,7 @@ export default function AudioScreen() {
           <Pressable disabled={busy} onPress={chooseLocalTrack} style={styles.secondary}><Text style={styles.secondaryText}>{localTrack ? `Cambiar audio · ${localTrack.name}` : 'Elegir música de este teléfono'}</Text></Pressable>
           <Pressable disabled={busy || !localTrack} onPress={addTrack} style={[styles.secondary, (!localTrack || busy) && styles.disabled]}><Text style={styles.secondaryText}>Añadir esta pista a la cola</Text></Pressable>
           {isHost ? <View style={styles.controls}>
-            <Pressable disabled={busy || !current} onPress={() => playback('play', current?.id)} style={styles.control}><Text style={styles.controlText}>Reproducir</Text></Pressable>
+            <Pressable disabled={busy || !(current || firstQueued)} onPress={() => playback('play', current?.id ?? firstQueued?.id)} style={styles.control}><Text style={styles.controlText}>Reproducir</Text></Pressable>
             <Pressable disabled={busy} onPress={() => playback('pause')} style={styles.control}><Text style={styles.controlText}>Pausar</Text></Pressable>
             <Pressable disabled={busy} onPress={() => playback('seek')} style={styles.control}><Text style={styles.controlText}>Sincronizar posición</Text></Pressable>
             <Pressable disabled={busy} onPress={() => playback('next')} style={styles.control}><Text style={styles.controlText}>Siguiente</Text></Pressable>
