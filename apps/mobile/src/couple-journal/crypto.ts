@@ -1,3 +1,4 @@
+import { fromByteArray, toByteArray } from 'base64-js';
 import { gcm } from '@noble/ciphers/aes.js';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf';
@@ -5,6 +6,14 @@ import { sha256 } from '@noble/hashes/sha256';
 
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
+const encodeApiBase64 = (value: Uint8Array) => fromByteArray(value);
+const decodeApiBase64 = (value: string) => {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value)) throw new Error('Invalid journal payload encoding.');
+  const decoded = toByteArray(value);
+  if (fromByteArray(decoded) !== value) throw new Error('Non-canonical journal payload encoding.');
+  return decoded;
+};
+
 const ENVELOPE_ALGORITHM = 'X25519-HKDF-SHA256-AES256GCM' as const;
 const VERSION = 1;
 const encoder = new TextEncoder();
@@ -76,7 +85,7 @@ export async function createJournalKeyEnvelope(input: {
     const combined = new Uint8Array(ephemeralPublic.length + ciphertext.length);
     combined.set(ephemeralPublic);
     combined.set(ciphertext, ephemeralPublic.length);
-    return { algorithm: ENVELOPE_ALGORITHM, encryptedKey: encodeJournalBase64Url(combined), nonce: encodeJournalBase64Url(nonce), keyVersion: input.keyVersion };
+    return { algorithm: ENVELOPE_ALGORITHM, encryptedKey: encodeApiBase64(combined), nonce: encodeApiBase64(nonce), keyVersion: input.keyVersion };
   } finally {
     ephemeralPrivate.fill(0); shared.fill(0); key.fill(0);
   }
@@ -89,8 +98,8 @@ export function openJournalKeyEnvelope(input: {
   if (input.envelope.algorithm !== ENVELOPE_ALGORITHM || input.envelope.keyVersion !== input.keyVersion) {
     throw new Error('Unsupported or mismatched couple journal key envelope.');
   }
-  const combined = decodeJournalBase64Url(input.envelope.encryptedKey);
-  const nonce = decodeJournalBase64Url(input.envelope.nonce);
+  const combined = decodeApiBase64(input.envelope.encryptedKey);
+  const nonce = decodeApiBase64(input.envelope.nonce);
   if (combined.length !== 32 + KEY_BYTES + 16 || nonce.length !== NONCE_BYTES) throw new Error('Malformed couple journal key envelope.');
   const ephemeralPublic = combined.slice(0, 32);
   const shared = x25519.getSharedSecret(input.recipientPrivateKey, ephemeralPublic);
@@ -118,14 +127,14 @@ export async function encryptJournalEntry(input: {
   const nonce = await input.randomBytes(NONCE_BYTES);
   const aad = entryAad(input.spaceId, input.entryId, input.keyVersion);
   const ciphertext = gcm(input.journalKey, nonce, aad).encrypt(encoder.encode(input.plaintext));
-  return { ciphertext: encodeJournalBase64Url(ciphertext), nonce: encodeJournalBase64Url(nonce), encryptionVersion: 1, keyVersion: input.keyVersion };
+  return { ciphertext: encodeApiBase64(ciphertext), nonce: encodeApiBase64(nonce), encryptionVersion: 1, keyVersion: input.keyVersion };
 }
 
 export function decryptJournalEntry(input: {
   spaceId: string; entryId: string; keyVersion: number; journalKey: Uint8Array;
   ciphertext: string; nonce: string;
 }): string {
-  const plaintext = gcm(input.journalKey, decodeJournalBase64Url(input.nonce), entryAad(input.spaceId, input.entryId, input.keyVersion))
-    .decrypt(decodeJournalBase64Url(input.ciphertext));
+  const plaintext = gcm(input.journalKey, decodeApiBase64(input.nonce), entryAad(input.spaceId, input.entryId, input.keyVersion))
+    .decrypt(decodeApiBase64(input.ciphertext));
   return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
 }
