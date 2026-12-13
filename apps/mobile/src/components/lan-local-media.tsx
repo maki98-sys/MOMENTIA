@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
-import { listMediaDrafts, type MediaDraft } from '../storage/media-drafts';
+import { approveMediaDraftSync, listMediaDrafts, type MediaDraft } from '../storage/media-drafts';
+import { syncPendingMedia } from '../storage/media-sync';
 
 type Props = { scope: LanAuthorizationScope };
 
 export function LanLocalMedia({ scope }: Props) {
   const [drafts, setDrafts] = useState<MediaDraft[]>([]);
   const [loading, setLoading] = useState(true);
+  const [approving, setApproving] = useState<string | null>(null);
   const reload = useCallback(async () => {
     setLoading(true);
     try {
@@ -35,6 +37,16 @@ export function LanLocalMedia({ scope }: Props) {
           <Image source={{ uri: draft.local_uri }} style={styles.image} resizeMode="cover" />
           <Text style={styles.fileName} numberOfLines={2}>{draft.file_name}</Text>
           <Text style={styles.state}>{draft.sync_state === 'SYNCED' ? 'Sincronizada' : draft.sync_state === 'FAILED' ? 'Requiere revisión' : 'Solo en este teléfono'}</Text>
+          {draft.requires_user_approval === 1 ? <Pressable disabled={approving === draft.draft_id} onPress={() => {
+            void (async () => {
+              setApproving(draft.draft_id);
+              try {
+                await approveMediaDraftSync(draft.draft_id);
+                await syncPendingMedia();
+                await reload();
+              } finally { setApproving(null); }
+            })();
+          }} style={styles.approve}><Text style={styles.approveText}>{approving === draft.draft_id ? 'Autorizando…' : 'Autorizar sincronización'}</Text></Pressable> : null}
         </View>)}
       </ScrollView>}
     </View>
@@ -52,4 +64,6 @@ const styles = StyleSheet.create({
   image: { width: 116, height: 116, borderRadius: 10, backgroundColor: '#30394A' },
   fileName: { color: '#E5EAF2', fontSize: 9, lineHeight: 13, marginTop: 6 },
   state: { color: '#AAB4C5', fontSize: 9, marginTop: 4 },
+  approve: { backgroundColor: '#D6E4FF', padding: 7, borderRadius: 7, marginTop: 7 },
+  approveText: { color: '#10131A', fontSize: 8, fontWeight: '800', textAlign: 'center' },
 });
