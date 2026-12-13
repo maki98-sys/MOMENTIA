@@ -118,6 +118,14 @@ The controlled-beta gates still require the full two-account event journey, nati
 - Online event creation now creates the initial member-visible `Momentos del evento` album in the same transaction (#371; API Check and API Coverage passed).
 - Offline-created events now receive the same default album when the queued event is replayed by sync, also in the same transaction (#372; API Check and API Coverage passed before merge; post-merge API Check `49118771387` and API Coverage `49118771327` completed successfully).
 
-These changes strengthen the event → invitation → capture → upload → processing → album path and close the online/offline default-album inconsistency. They do not establish the complete two-device acceptance journey or native background execution. The next focused validation is durable album-attachment recovery after process restart; the regression test is tracked separately in PR #373 and must pass its Mobile Check before integration.
+These changes strengthen the event → invitation → capture → upload → processing → album path and close the online/offline default-album inconsistency. They do not establish the complete two-device acceptance journey or native background execution. Durable album-attachment recovery after process restart is now covered by a real SQLite close/reopen regression test in PR #373. The Mobile Check passed on the exact PR head commit (`5b2cd486`), and PR #373 was merged as `f12abee40e9137d31e3d6c184983a2d5fa48fc84` on 2026-12-13. This validates persistence/query eligibility after restart; it does not simulate native OS background execution or a physical-device lifecycle.
 
 The release gates remain unchanged: source and CI evidence do not substitute for Firebase/provider configuration, staging deployment, two-account acceptance, and Android/iOS device validation. Physical-device tests and APK installation are tracked separately from code-completion progress.
+
+
+## Evidence update — PR #373 (2026-12-13)
+
+- The pending album-attachment query is now shared by the mobile sync implementation and its SQLite regression test.
+- A real SQLite database is closed and reopened between writing a SYNCED/PENDING draft and querying due work. The test verifies the event/album target IDs and remote asset ID survive, future-backoff rows are excluded until due, and drafts without an album target are not selected.
+- Mobile Check passed on PR head `5b2cd486b5381f707f051fe2b97b077c444b253e` (push run `49118875260`); PR #373 merged as `f12abee40e9137d31e3d6c184983a2d5fa48fc84`.
+- This is persistence and query-layer evidence, not proof of native OS background execution or Android/iOS physical-device acceptance.
