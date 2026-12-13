@@ -430,6 +430,13 @@ export class SyncService {
         `INSERT INTO event_details(space_id,starts_at,ends_at,timezone)
          VALUES($1,$2,$3,$4)`, [space.id,startsAt,endsAt,timezone],
       );
+      // Keep offline-created events consistent with online-created events:
+      // every event must have its shared member-visible album from the start.
+      await client.query(
+        `INSERT INTO space_albums(space_id,created_by,name,description,visibility,sort_mode)
+         VALUES($1,$2,'Momentos del evento','Álbum compartido del evento.','members','captured_at')`,
+        [space.id,userId],
+      );
     } else {
       await client.query(
         `INSERT INTO circle_details(space_id,description,join_policy)
