@@ -40,6 +40,7 @@ export type LanAuthenticatedConnectionOptions = {
     scope: LanAuthorizationScope,
   ): Promise<boolean>;
   onFrame(frame: LanSecureFrame): void;
+  onPeerIdentity?: (peerInstanceId: string) => void;
   onClose?: () => void;
   timeoutMs?: number;
   randomBytes?: LanRandomBytes;
@@ -75,6 +76,7 @@ export async function establishLanAuthenticatedConnection(
     throw new Error('La conexión LAN requiere autorización explícita del recurso.');
   }
 
+  let authenticatedPeerInstanceId = expectedPeerInstanceId;
   let sessionKey: Uint8Array | null = null;
   let channel: ReturnType<typeof createLanSecureChannel> | null = null;
   let connection: LanTcpSecureConnection | null = null;
@@ -89,6 +91,10 @@ export async function establishLanAuthenticatedConnection(
       pairingSecret,
       timeoutMs,
       randomBytes: options.randomBytes,
+      onPeerIdentity(peerInstanceId) {
+        authenticatedPeerInstanceId = peerInstanceId;
+        options.onPeerIdentity?.(peerInstanceId);
+      },
     });
 
     const authorized = await new Promise<boolean>((resolve, reject) => {
@@ -97,7 +103,7 @@ export async function establishLanAuthenticatedConnection(
         reject(new Error('La comprobación de permisos LAN agotó el tiempo límite.'));
       }, timeoutMs);
       Promise.resolve()
-        .then(() => options.authorize(expectedPeerInstanceId, scope))
+        .then(() => options.authorize(authenticatedPeerInstanceId, scope))
         .then(value => {
           clearTimeout(timer);
           resolve(value);
@@ -113,8 +119,8 @@ export async function establishLanAuthenticatedConnection(
     channel = createLanSecureChannel({
       sessionKey,
       localRole: role,
-      initiatorId: role === 'initiator' ? instanceId : expectedPeerInstanceId,
-      responderId: role === 'responder' ? instanceId : expectedPeerInstanceId,
+      initiatorId: role === 'initiator' ? instanceId : authenticatedPeerInstanceId,
+      responderId: role === 'responder' ? instanceId : authenticatedPeerInstanceId,
     });
     destroyLanSessionKey(sessionKey);
     sessionKey = null;
