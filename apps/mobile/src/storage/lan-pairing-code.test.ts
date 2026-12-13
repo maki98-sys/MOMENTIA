@@ -13,3 +13,13 @@ test('rejects a pairing code for another event or a malformed secret',()=>{
   assert.throws(()=>decodeLanPairingCode(encodeLanPairingCode(code),{...scope,id:'123e4567-e89b-42d3-a456-426614174002'}));
   assert.throws(()=>encodeLanPairingCode({...code,secret:'bad'}));
 });
+
+test('rejects expired group QR invitations', () => {
+  const expired = JSON.stringify({ ...code, expiresAt: Date.now() - 1 });
+  assert.throws(() => decodeLanPairingCode(expired, scope), /QR/);
+});
+
+test('accepts a bounded future expiry on group QR invitations', () => {
+  const withExpiry = { ...code, expiresAt: Date.now() + 120000 };
+  assert.deepEqual(decodeLanPairingCode(encodeLanPairingCode(withExpiry), scope), withExpiry);
+});
