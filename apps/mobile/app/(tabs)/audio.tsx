@@ -40,15 +40,32 @@ export default function AudioScreen() {
   const realtime = useRef<AudioRealtimeClient | null>(null);
 
   const loadSpaces = useCallback(async () => {
-    await refreshAuthorizedSnapshot();
-    const [rows, account] = await Promise.all([
-      getCachedSyncSection<Space>('spaces'),
-      apiRequest<Account>('/me'),
-    ]);
-    setUserId(account.id);
+    setError('');
+    let snapshotUnavailable = false;
+    try {
+      await refreshAuthorizedSnapshot();
+    } catch {
+      // Keep the last authorized local snapshot available when the network is down.
+      snapshotUnavailable = true;
+    }
+
+    const rows = await getCachedSyncSection<Space>('spaces');
     const eligible = rows.filter(space => space.status === 'active' && ['EVENT', 'CIRCLE', 'COUPLE'].includes(space.type));
     setSpaces(eligible);
     if (!selectedSpace && eligible.length) setSelectedSpace(eligible[0]);
+
+    try {
+      const account = await apiRequest<Account>('/me');
+      setUserId(account.id);
+    } catch {
+      // A cached space list is still useful offline; privileged controls remain unavailable
+      // until the account can be verified against the server again.
+      if (!snapshotUnavailable) setError('No se pudo verificar tu cuenta. Conéctate para administrar sesiones.');
+    }
+
+    if (snapshotUnavailable) {
+      setError('Sin conexión: se muestran tus espacios guardados. Las sesiones de Social Audio necesitan conexión.');
+    }
   }, [selectedSpace]);
 
   const refreshSession = useCallback(async (space: Space) => {
