@@ -165,6 +165,10 @@ export function LanTransferPanel({ scope, title }: Props) {
     if (!instanceId) return;
     setBusy(true); setNotice('');
     try {
+      hostRef.current?.stop(); hostRef.current = null;
+      endpointRef.current?.close(); endpointRef.current = null;
+      connectionRef.current?.close(); connectionRef.current = null;
+      setEndpoint(null); setQrPayload('');
       await refreshAuthorizedSnapshot().catch(() => undefined);
       if (!await hasLocalScopeAccess(scope)) throw new Error('El servidor no confirma el acceso y tampoco hay una membresía local activa.');
       const secret = await createLanPairingSecret();
@@ -175,14 +179,17 @@ export function LanTransferPanel({ scope, title }: Props) {
           setNotice(error.message + ' Genera un QR nuevo para otro intento.');
           hostRef.current?.stop(); hostRef.current = null; setQrPayload('');
         },
-        onClose() { endpointRef.current?.close(); endpointRef.current = null; connectionRef.current = null; setEndpoint(null); },
+        onClose() {
+          endpointRef.current?.close(); endpointRef.current = null;
+          connectionRef.current = null; setEndpoint(null);
+          hostRef.current?.stop(); hostRef.current = null;
+        },
         onEndpoint(endpointValue, connection) {
           endpointRef.current = endpointValue; connectionRef.current = connection; setEndpoint(endpointValue); setQrPayload('');
           setScanning(false); stopDiscovery();
           setNotice('Conexión autenticada y cifrada. Ya puedes enviar el paquete local.');
         },
       });
-      hostRef.current?.stop();
       hostRef.current = host;
       setSelectedPeer(peer);
       setQrPayload(encodeLanPairingCode({
