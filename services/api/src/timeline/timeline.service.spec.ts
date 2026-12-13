@@ -33,6 +33,7 @@ describe('TimelineService',()=>{
   expect(sql).toContain('media_block.blocker_id=m.owner_id AND media_block.blocked_id=$1');
   expect(sql).toContain("p.audience='public'");
   expect(sql).toContain("private_album.visibility='admins'");
+  expect(sql).toContain("private_item.status='active'");
   expect(sql).toContain("shared_album.visibility='members'");
   expect(sql).toContain("sm.role IN ('owner','admin','moderator')");
   expect(clientQuery.mock.calls[1][1]).toEqual(['u1','s1',null,null,30]);
