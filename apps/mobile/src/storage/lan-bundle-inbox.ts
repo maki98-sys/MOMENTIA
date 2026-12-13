@@ -1,5 +1,5 @@
 import { sha256 } from '@noble/hashes/sha256';
-import { fromByteArray } from 'base64-js';
+import { fromByteArray, toByteArray } from 'base64-js';
 import type * as SQLite from 'expo-sqlite';
 import {
   createLanTransferReceiver,
@@ -21,6 +21,10 @@ type PortableBundle = {
   scope: LanAuthorizationScope;
   exportedAt: string;
   sections: Partial<Record<PortableSection, Array<Record<string, unknown>>>>;
+  mediaFiles?: Array<{
+    fileName: string; mimeType: string; sizeBytes: number; sha256: string;
+    dataBase64: string; capturedAt?: string; targetAlbumId?: string | null;
+  }>;
 };
 
 export type LanBundleInboxRecord = {
@@ -83,6 +87,38 @@ function validateRows(
   return rows.every(row => row.space_id === scope.id);
 }
 
+function validateMediaFiles(value: unknown, scope: LanAuthorizationScope, sections: Record<string, unknown>): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value) || value.length > 1) return false;
+  const albumRows = Array.isArray(sections.albums) ? sections.albums as Array<Record<string, unknown>> : [];
+  for (const item of value) {
+    if (!isRecord(item)
+      || Object.keys(item).some(key => !['fileName','mimeType','sizeBytes','sha256','dataBase64','capturedAt','targetAlbumId'].includes(key))
+      || typeof item.fileName !== 'string' || !/^[A-Za-z0-9 _().-]{1,180}$/.test(item.fileName)
+      || typeof item.mimeType !== 'string' || !['image/jpeg','image/png','image/webp','image/heic','image/heif'].includes(item.mimeType)
+      || !Number.isSafeInteger(item.sizeBytes) || Number(item.sizeBytes) < 1 || Number(item.sizeBytes) > 4 * 1024 * 1024
+      || typeof item.sha256 !== 'string' || !HASH.test(item.sha256)
+      || typeof item.dataBase64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(item.dataBase64)
+      || (item.capturedAt !== undefined && (typeof item.capturedAt !== 'string' || !Number.isFinite(Date.parse(item.capturedAt))))
+      || (item.targetAlbumId !== undefined && item.targetAlbumId !== null && (typeof item.targetAlbumId !== 'string' || !UUID.test(item.targetAlbumId)))) return false;
+    const albumId = item.targetAlbumId === undefined ? null : item.targetAlbumId;
+    if (scope.type === 'ALBUM' && albumId !== null && albumId !== scope.id) return false;
+    if (scope.type === 'ALBUM' && albumId === null && scope.id.length === 0) return false;
+    if (scope.type !== 'ALBUM' && albumId !== null
+      && !albumRows.some(row => row.album_id === albumId && row.space_id === scope.id)) return false;
+    let bytes: Uint8Array;
+    try {
+      bytes = toByteArray(item.dataBase64);
+      if (fromByteArray(bytes) !== item.dataBase64 || bytes.length !== item.sizeBytes || digest(bytes) !== item.sha256) {
+        bytes.fill(0);
+        return false;
+      }
+      bytes.fill(0);
+    } catch { return false; }
+  }
+  return true;
+}
+
 export function validatePortableBundle(value: unknown, expectedScope: LanAuthorizationScope): PortableBundle {
   if (!isRecord(value)
     || value.protocol !== 'MOMENTIA-LAN-BUNDLE'
@@ -93,7 +129,7 @@ export function validatePortableBundle(value: unknown, expectedScope: LanAuthori
     || typeof value.exportedAt !== 'string'
     || !Number.isFinite(Date.parse(value.exportedAt))
     || !isRecord(value.sections)
-    || Object.keys(value).some(key => !['protocol', 'version', 'scope', 'exportedAt', 'sections'].includes(key))
+    || Object.keys(value).some(key => !['protocol', 'version', 'scope', 'exportedAt', 'sections', 'mediaFiles'].includes(key))
     || Object.keys(value.sections).some(key => !(SECTIONS as readonly string[]).includes(key))) {
     throw new Error('El paquete LAN no cumple el formato portable permitido.');
   }
@@ -107,6 +143,8 @@ export function validatePortableBundle(value: unknown, expectedScope: LanAuthori
     || !validateRows('spaces', sections.spaces, expectedScope)) {
     throw new Error('El paquete LAN no contiene el espacio autorizado.');
   }
+
+  if (!validateMediaFiles(value.mediaFiles, expectedScope, sections)) throw new Error('El paquete LAN contiene una fotografía inválida o fuera del alcance autorizado.');
 
   for (const [section, rows] of Object.entries(sections)) {
     if (!validateRows(section as PortableSection, rows, expectedScope)) {
