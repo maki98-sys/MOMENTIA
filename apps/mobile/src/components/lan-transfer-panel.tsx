@@ -3,6 +3,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import QRCode from 'react-native-qrcode-svg';
 import { createLanPairingSecret } from '../storage/lan-handshake';
+import type { LanTcpSecureConnection } from '../storage/lan-tcp-transport';
 import { startLanDiscovery, type LanDiscoverySession, type LanPeer } from '../storage/lan-discovery';
 import {
   connectLanDurableAuthenticatedPeer, startLanDurableAuthenticatedHost,
@@ -62,6 +63,7 @@ export function LanTransferPanel({ scope, title }: Props) {
   const discoveryRef = useRef<LanDiscoverySession | null>(null);
   const hostRef = useRef<LanAuthenticatedHost | null>(null);
   const endpointRef = useRef<LanDurableTransferEndpoint | null>(null);
+  const connectionRef = useRef<LanTcpSecureConnection | null>(null);
   const scannedRef = useRef(false);
 
   useEffect(() => {
@@ -70,6 +72,7 @@ export function LanTransferPanel({ scope, title }: Props) {
       discoveryRef.current?.stop();
       hostRef.current?.stop();
       endpointRef.current?.close();
+      connectionRef.current?.close();
     };
   }, []);
 
@@ -116,8 +119,8 @@ export function LanTransferPanel({ scope, title }: Props) {
       const host = await startLanDurableAuthenticatedHost({
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope,
         authorize, onError: error => setNotice(error.message),
-        onEndpoint(endpointValue) {
-          endpointRef.current = endpointValue; setEndpoint(endpointValue); setQrPayload('');
+        onEndpoint(endpointValue, connection) {
+          endpointRef.current = endpointValue; connectionRef.current = connection; setEndpoint(endpointValue); setQrPayload('');
           setScanning(false); stopDiscovery();
           setNotice('Conexión autenticada y cifrada. Ya puedes enviar el paquete local.');
         },
@@ -142,7 +145,7 @@ export function LanTransferPanel({ scope, title }: Props) {
       const code = decodeLanPairingCode(data, scope);
       const peer = peers.find(item => item.instanceId === code.instanceId);
       if (!peer || peer.port !== code.port) throw new Error('No se encontró el teléfono del QR en la red local. Inicia el descubrimiento y vuelve a escanear.');
-      await connectLanDurableAuthenticatedPeer({
+      const connected = await connectLanDurableAuthenticatedPeer({
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize,
         onError: error => setNotice(error.message),
@@ -153,6 +156,7 @@ export function LanTransferPanel({ scope, title }: Props) {
           setNotice('Conexión autenticada y cifrada. Ya puedes enviar el paquete local.');
         },
       });
+      connectionRef.current = connected.connection;
     } catch (error) {
       scannedRef.current = false;
       setNotice(error instanceof Error ? error.message : 'No se pudo completar el emparejamiento LAN.');
@@ -184,7 +188,8 @@ export function LanTransferPanel({ scope, title }: Props) {
   };
 
   const closeConnection = () => {
-    endpointRef.current?.close(); endpointRef.current = null; setEndpoint(null);
+    endpointRef.current?.close(); endpointRef.current = null;
+    connectionRef.current?.close(); connectionRef.current = null; setEndpoint(null);
     hostRef.current?.stop(); hostRef.current = null; setQrPayload('');
     setSelectedPeer(null); setScanning(false); stopDiscovery();
     setNotice('Sesión LAN cerrada. Para volver a conectar debes generar un QR nuevo.');
@@ -207,6 +212,7 @@ export function LanTransferPanel({ scope, title }: Props) {
           <CameraView style={StyleSheet.absoluteFill} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanQr} />
           <Pressable onPress={() => { setScanning(false); scannedRef.current = false; }} style={styles.cancelScan}><Text style={styles.buttonText}>Cancelar escaneo</Text></Pressable>
         </View> : null}
+        {qrPayload ? <Pressable onPress={closeConnection} style={styles.close}><Text style={styles.closeText}>Cancelar QR y cerrar</Text></Pressable> : null}
         {qrPayload ? <View style={styles.qrPanel}>
           <Text style={styles.description}>QR de un solo uso · {selectedPeer?.name ?? 'Dispositivo seleccionado'}</Text>
           <QRCode value={qrPayload} size={220} backgroundColor="#FFFFFF" color="#10131A" />
