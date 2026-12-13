@@ -163,6 +163,7 @@ export async function startLanAuthenticatedGroupHost(
               throw new Error('Este dispositivo ya está conectado o se alcanzó el límite de participantes LAN.');
             }
             peerInstanceId = id;
+            closedPeers.delete(id);
             pendingPeers.add(id);
           },
           onFrame(frame) {
