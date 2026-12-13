@@ -280,12 +280,13 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
 
   // Reuse an owned incomplete upload when the selected file matches exactly.
   const recentUploads = await authorizedJson("/media/uploads?limit=100");
-  const matching = (Array.isArray(recentUploads) ? recentUploads : []).find(upload =>
-    upload.original_filename === file.name &&
+  const contentMatches = (Array.isArray(recentUploads) ? recentUploads : []).filter(upload =>
     Number(upload.size_bytes) === file.size &&
     String(upload.checksum_sha256 ?? "").toLowerCase() === checksumSha256 &&
     ["created", "uploading", "uploaded", "processing", "completed"].includes(upload.state)
   );
+  // Prefer the original filename, but recover the same bytes even if the device renamed the file.
+  const matching = contentMatches.find(upload => upload.original_filename === file.name) ?? contentMatches[0];
 
   let upload;
   let receivedParts = new Map();
