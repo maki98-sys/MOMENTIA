@@ -3,10 +3,10 @@
 **Versión:** 1.1  
 **Repositorio:** `maki98-sys/MOMENTIA`  
 **Rama de referencia:** `main`  
-**Última actualización de estado:** 2026-12-12. PR #335–#341 integradas. HEAD funcional actualizado tras PR #340: `0539199379d3958bc081167bb84db70bb5e1f03e`. PR #333 cierra la revocación durante transferencias multimedia activas; PR #334 limita concurrencia para proteger el pool PostgreSQL. CI post-merge API y cobertura de ambas PR completado con `success` (API #334 run `48998171029`; coverage #334 run `48998171087`). Auditoría adicional de RSVP, álbumes, privacidad, social y sesiones documentada en el addendum. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. No hay porcentaje global vigente publicado; la matriz trazable sigue pendiente.
+**Última actualización de estado:** 2026-12-13. Evidencias recientes de PR #373, #376 y documentación #375/#377 integradas. HEAD de referencia actual: `60d21f28e397de1ad10a8335cd488f31cdc332ad`. PR #333 cierra la revocación durante transferencias multimedia activas; PR #334 limita concurrencia para proteger el pool PostgreSQL. CI post-merge API y cobertura de ambas PR completado con `success` (API #334 run `48998171029`; coverage #334 run `48998171087`). Auditoría adicional de RSVP, álbumes, privacidad, social y sesiones documentada en el addendum. Workflow Android Debug APK preparado, pendiente de URL HTTPS de staging y secreto Firebase. El último valor provisional comunicado es 46.5%; no equivale a una nueva medición ponderada. La matriz trazable sigue pendiente.
 
 
-> **Aviso de vigencia — 2026-12-12:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda `docs/audits/addendum-2026-12-12-pr314-322.md` y `docs/audits/addendum-2026-12-12-pr337-341.md` registran cambios posteriores y sus workflows. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
+> **Aviso de vigencia — 2026-12-13:** las tablas de fases, porcentajes y módulos que siguen son cortes históricos, no el estado actualizado de cada entrega. Los addenda `docs/audits/addendum-2026-12-12-pr314-322.md` y `docs/audits/addendum-2026-12-12-pr337-341.md` registran cambios posteriores y sus workflows. No reportar el 35.18%, 37% ni otros porcentajes antiguos como avance vigente. La próxima medición global se calculará desde una matriz trazable de requisitos, código y CI. Las pruebas físicas, APK y descargas se registrarán aparte como aceptación de dispositivo; no se descontarán del porcentaje de trabajo de código que puede completarse antes.
 
 > Este archivo es la fuente única del avance. Los porcentajes se actualizan solo cuando existe código, pruebas y evidencia verificable. Documentar una función no significa que esté programada.
 
@@ -888,3 +888,19 @@ La prueba de recuperación terminal usa SQLite de Node con archivo real y reinic
 ## Actualización de evidencia — PR #349
 
 PR #349 añade una prueba PostgreSQL E2E del rechazo de moderación: el asset queda en cuarentena con `moderation_scan_status='rejected'`, no se crean variantes ni publicación, el upload no pasa a completed, el propietario ve el veredicto y el contenido no se puede descargar. API Check y cobertura pasaron antes y después del merge; el post-merge API Check `49031596583` y cobertura `49031596570` terminaron en success. Merge commit: `dd0b701225a83657d1393d4a5a03792830aaea56`. Esta prueba simula el veredicto del scanner; no ejecuta un antivirus real ni sustituye pruebas físicas. Ver `docs/audits/addendum-2026-12-12-pr349.md`.
+
+
+---
+
+## Estado consolidado — 2026-12-13 (PR #373, #375, #376 y #377)
+
+**HEAD de referencia:** `60d21f28e397de1ad10a8335cd488f31cdc332ad`.
+
+- PR #373: recuperación persistente de asociación de borradores multimedia al álbum tras cerrar y reabrir SQLite; Mobile Check pasó. Merge commit `f12abee40e9137d31e3d6c184983a2d5fa48fc84`.
+- PR #375: sincronización documental del MVP release gate.
+- PR #376: E2E PostgreSQL de recorrido continuo: creación de evento, álbum inicial automático, invitación y canje de invitado, contribución de media propia y visibilidad en álbum y timeline. API Check run `49120556320` y API Coverage run `49120556317` pasaron en el head `296ff00a138535f0d212dabcfbd53cfca4888a20`. Merge commit `28455ed4d5208401951e77218bb42cde6f39105b`.
+- PR #377: registra la evidencia anterior en `docs/mvp-release-gate.md`; merge commit `60d21f28e397de1ad10a8335cd488f31cdc332ad`.
+- La PR #376 añade evidencia del lado del servicio/API con PostgreSQL, pero no demuestra por sí sola el recorrido real en dos cuentas ni la aceptación en Android/iOS.
+- El release gate sigue separando código/CI de configuración Firebase y staging, despliegue operativo y aceptación física. La generación/instalación del APK y las pruebas en teléfonos no se descuentan del porcentaje de código.
+- **Porcentaje global:** se conserva el último valor provisional comunicado de 46.5% como referencia de seguimiento; esta actualización documental no lo recalcula ni lo incrementa. La matriz ponderada trazable sigue pendiente para emitir una medición auditada nueva.
+- **Siguiente prioridad técnica:** cerrar los huecos de integración móvil del recorrido evento → invitación → captura/carga → procesamiento → álbum, además de recuperación/revocación offline; no reabrir trabajo ya validado ni perseguir funcionalidades post-MVP.
