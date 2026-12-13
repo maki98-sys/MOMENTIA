@@ -30,13 +30,11 @@ self.addEventListener("fetch", event => {
   // itself changed for every asset release.
   if (SHELL_PATHS.has(url.pathname)) {
     event.respondWith(
-      fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          void caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
+      fetch(request).then(async response => {
+        if (!response.ok) return (await caches.match(request)) || response;
+        await caches.open(CACHE_NAME).then(cache => cache.put(request, response.clone()));
         return response;
-      }).catch(() => caches.match(request))
+      }).catch(async () => (await caches.match(request)) || Response.error())
     );
     return;
   }
