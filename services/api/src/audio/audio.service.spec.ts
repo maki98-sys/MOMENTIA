@@ -251,4 +251,13 @@ describe('AudioService', () => {
     expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('INSERT INTO audio_votes'))).toBe(false);
   });
 
+
+  it('allows only local device-library sessions and rejects external provider references', async () => {
+    await expect(service.createSession('user-1', '11111111-1111-4111-8111-111111111111', 'spotify'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.addQueueItem('user-1', '11111111-1111-4111-8111-111111111111', 'https://spotify.com/track/1'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
 });
