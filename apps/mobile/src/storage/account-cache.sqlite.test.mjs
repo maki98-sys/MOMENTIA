@@ -45,6 +45,8 @@ test('deletes only media draft files inside Momentia private directory', async (
     [
       'file:///app/documents/momentia-media/photo-1.jpg',
       'file:///app/documents/momentia-media/photo-2.jpg',
+      'file:///app/documents/momentia-media/../secrets.db',
+      'file:///app/documents/momentia-media/subfolder/photo.jpg',
       'file:///app/documents/other/photo.jpg',
       'file:///shared/photo.jpg',
     ],

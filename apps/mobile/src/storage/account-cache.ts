@@ -26,6 +26,10 @@ export async function deleteOwnedMediaDraftFiles(
   const root = documentDirectory.endsWith('/') ? documentDirectory : documentDirectory + '/';
   const ownedPrefix = root + 'momentia-media/';
   await Promise.all(localUris
-    .filter(uri => uri.startsWith(ownedPrefix))
+    .filter(uri => {
+      if (!uri.startsWith(ownedPrefix)) return false;
+      const filename = uri.slice(ownedPrefix.length);
+      return /^[A-Za-z0-9_-]+\\.[A-Za-z0-9]+$/.test(filename);
+    })
     .map(uri => deleteFile(uri).catch(() => undefined)));
 }
