@@ -55,6 +55,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   const [scanning, setScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [qrPayload, setQrPayload] = useState('');
+  const [qrExpiresAt, setQrExpiresAt] = useState<number | null>(null);
   const [connected, setConnected] = useState(false);
   const [connectedCount, setConnectedCount] = useState(0);
   const [isHost, setIsHost] = useState(false);
@@ -71,7 +72,9 @@ export function LanAudioPanel({ scope, title }: Props) {
   const clientConnectionRef = useRef<LanTcpSecureConnection | null>(null);
   const hostConnectionsRef = useRef<Map<string,LanTcpSecureConnection>>(new Map());
   const sequenceRef = useRef(0);
+  const hostStateRef = useRef(hostState);
   const scannedRef = useRef(false);
+  useEffect(() => { hostStateRef.current = hostState; }, [hostState]);
   const player = useAudioPlayer(localTrack?.uri ?? null, { updateInterval: 500 });
   const playerStatus = useAudioPlayerStatus(player);
 
@@ -159,19 +162,20 @@ export function LanAudioPanel({ scope, title }: Props) {
         },
         onExpired() {
           hostRef.current = null; hostConnectionsRef.current.clear();
-          setConnected(false); setConnectedCount(0); setIsHost(false); setQrPayload('');
+          setConnected(false); setConnectedCount(0); setIsHost(false); setQrPayload(''); setQrExpiresAt(null);
           setNotice('La invitación de grupo expiró o se cerró. Genera un QR nuevo.');
         },
         onConnection(peerId, connection) {
           hostConnectionsRef.current.set(peerId, connection);
           const count = hostConnectionsRef.current.size;
           setConnectedCount(count); setConnected(true); setIsHost(true);
-          const state = hostState;
+          const state = hostStateRef.current;
           sendState({ trackReference: state.trackReference, playbackState: state.playbackState, positionMs: state.positionMs });
           setNotice(`Teléfonos conectados: ${count}/4. El anfitrión controla la reproducción.`);
         },
       });
       hostRef.current = host; setIsHost(true);
+      setQrExpiresAt(expiresAt);
       setQrPayload(encodeLanPairingCode({
         protocol:'MOMENTIA-LAN-PAIR',version:1,instanceId,secret,scope,port:host.port,expiresAt,
       }));
@@ -264,11 +268,11 @@ export function LanAudioPanel({ scope, title }: Props) {
     for (const connection of hostConnectionsRef.current.values()) connection.close();
     hostConnectionsRef.current.clear();
     stopDiscovery(); setConnected(false); setConnectedCount(0); setIsHost(false);
-    setScanning(false); setQrPayload(''); setRemoteState(null); sequenceRef.current = 0;
+    setScanning(false); setQrPayload(''); setQrExpiresAt(null); setRemoteState(null); sequenceRef.current = 0;
     setNotice('Sesión LAN cerrada.');
   };
 
-  const hostExpiry = qrPayload ? decodeLanPairingCode(qrPayload, scope).expiresAt : undefined;
+  const hostExpiry = qrExpiresAt ?? undefined;
 
   return (
     <View style={styles.card}>
