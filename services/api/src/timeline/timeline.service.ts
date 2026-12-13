@@ -60,6 +60,7 @@ export class TimelineService {
              WHERE private_album.space_id=t.space_id
                AND private_album.visibility='admins'
                AND private_item.media_asset_id=t.media_asset_id
+               AND private_item.status='active'
            )
            OR EXISTS (
              SELECT 1 FROM space_album_items shared_item
