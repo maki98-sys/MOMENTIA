@@ -78,6 +78,11 @@ export default function CoupleJournalScreen() {
       const ownEnvelopeResult = await apiRequest<{ envelope: ApiEnvelope | null }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}`,
       );
+      const registeredSelf = devicesResult.devices.find(device =>
+        device.device_id === identity.deviceId && device.user_id === account.id);
+      if (!registeredSelf || toBase64Url(registeredSelf.public_key) !== identity.publicKey) {
+        throw new Error('La clave pública de este dispositivo no coincide con su clave privada segura. Se bloqueó el diario para evitar un intercambio de claves manipulado.');
+      }
       let contentKey: Uint8Array | null = null;
       let keyOwnerUserId = status.keyOwnerUserId ?? account.id;
 
