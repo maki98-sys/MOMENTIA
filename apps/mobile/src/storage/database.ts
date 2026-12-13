@@ -161,6 +161,7 @@ export function getLocalDatabase() {
         ["album_attach_state", "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
         ['album_attach_retry_at', 'TEXT'],
         ['album_attach_attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
+        ['requires_user_approval', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [name, type] of additions) {
         if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
