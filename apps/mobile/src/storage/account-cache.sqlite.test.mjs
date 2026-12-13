@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { clearAccountScopedLocalData } from './account-cache.ts';
+import { clearAccountScopedLocalData, deleteOwnedMediaDraftFiles } from './account-cache.ts';
 
 test('clears account-scoped offline tables and dependent LAN rows', async () => {
   const sqlite = new DatabaseSync(':memory:');
@@ -37,4 +37,28 @@ test('clears account-scoped offline tables and dependent LAN rows', async () => 
   } finally {
     sqlite.close();
   }
+});
+
+test('deletes only media draft files inside Momentia private directory', async () => {
+  const deleted = [];
+  await deleteOwnedMediaDraftFiles(
+    [
+      'file:///app/documents/momentia-media/photo-1.jpg',
+      'file:///app/documents/momentia-media/photo-2.jpg',
+      'file:///app/documents/other/photo.jpg',
+      'file:///shared/photo.jpg',
+    ],
+    'file:///app/documents/',
+    async uri => { deleted.push(uri); },
+  );
+  assert.deepEqual(deleted, [
+    'file:///app/documents/momentia-media/photo-1.jpg',
+    'file:///app/documents/momentia-media/photo-2.jpg',
+  ]);
+});
+
+test('does not delete any media files when app storage root is unavailable', async () => {
+  let calls = 0;
+  await deleteOwnedMediaDraftFiles(['file:///app/documents/momentia-media/photo.jpg'], null, async () => { calls += 1; });
+  assert.equal(calls, 0);
 });

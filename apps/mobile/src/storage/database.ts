@@ -1,5 +1,6 @@
 import * as SQLite from 'expo-sqlite';
-import { clearAccountScopedLocalData as clearAccountCache } from './account-cache';
+import * as FileSystem from 'expo-file-system/legacy';
+import { clearAccountScopedLocalData as clearAccountCache, deleteOwnedMediaDraftFiles } from './account-cache';
 
 const DATABASE_NAME = 'momentia.db';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -161,6 +162,12 @@ export function getLocalDatabase() {
 
 export async function clearAccountScopedLocalData(): Promise<void> {
   const db = await getLocalDatabase();
+  const drafts = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM media_drafts');
   await db.withTransactionAsync(async () => clearAccountCache(db));
+  await deleteOwnedMediaDraftFiles(
+    drafts.map(draft => draft.local_uri),
+    FileSystem.documentDirectory,
+    uri => FileSystem.deleteAsync(uri, { idempotent: true }),
+  );
 }
 

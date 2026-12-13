@@ -15,3 +15,17 @@ export async function clearAccountScopedLocalData(db: SqliteExecutor): Promise<v
   await db.runAsync('DELETE FROM lan_imported_bundles');
   await db.runAsync('DELETE FROM media_drafts');
 }
+
+/** Remove only files created in this app's private media-draft directory. */
+export async function deleteOwnedMediaDraftFiles(
+  localUris: string[],
+  documentDirectory: string | null,
+  deleteFile: (uri: string) => Promise<unknown>,
+): Promise<void> {
+  if (!documentDirectory) return;
+  const root = documentDirectory.endsWith('/') ? documentDirectory : documentDirectory + '/';
+  const ownedPrefix = root + 'momentia-media/';
+  await Promise.all(localUris
+    .filter(uri => uri.startsWith(ownedPrefix))
+    .map(uri => deleteFile(uri).catch(() => undefined)));
+}
