@@ -26,7 +26,7 @@ export default function CreateSpaceScreen() {
 
   const create = async () => {
     const cleanName = name.trim();
-    if (!isCouple && (!cleanName || cleanName.length > 120)) {
+    if (!cleanName || cleanName.length > 120) {
       Alert.alert('Revisa el nombre', 'El nombre debe tener entre 1 y 120 caracteres.');
       return;
     }
@@ -82,7 +82,7 @@ export default function CreateSpaceScreen() {
       if (operation?.state === 'SYNCED') {
         try { await refreshAuthorizedSnapshot(); } catch { /* server creation is already committed */ }
         Alert.alert(isEvent ? 'Evento creado' : isCouple ? 'Espacio en pareja creado' : 'Círculo creado', 'Ya puedes encontrarlo en tu lista.', [
-          { text: 'Continuar', onPress: () => router.replace('/(tabs)') },
+          { text: 'Continuar', onPress: () => router.replace('/(tabs)/events') },
         ]);
       } else {
         Alert.alert('Guardado para sincronizar', 'El espacio quedó en la cola local y se creará cuando vuelva la conexión.', [
