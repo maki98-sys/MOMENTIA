@@ -50,9 +50,15 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const r=await client.query(
-    `SELECT id,author_id,ciphertext,nonce,encryption_version,key_version,created_at,updated_at
-     FROM couple_journal_entries WHERE space_id=$1 AND deleted_at IS NULL
-     ORDER BY created_at DESC LIMIT $2`,[spaceId,n]);
+    `SELECT e.id,e.author_id,e.ciphertext,e.nonce,e.encryption_version,e.key_version,e.created_at,e.updated_at
+     FROM couple_journal_entries e
+     WHERE e.space_id=$1 AND e.deleted_at IS NULL
+       AND EXISTS (
+         SELECT 1 FROM couple_space_key_envelopes envelope
+         WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
+           AND envelope.key_version=e.key_version
+       )
+     ORDER BY e.created_at DESC LIMIT $3`,[spaceId,userId,n]);
    return r.rows.map(x=>({...x,ciphertext:Buffer.from(x.ciphertext).toString('base64'),nonce:Buffer.from(x.nonce).toString('base64')}));
   });
  }
@@ -167,7 +173,7 @@ export class CoupleJournalService {
 
  async getKeyEnvelope(spaceId:string,userId:string,keyVersion?:string) {
   const version=keyVersion===undefined?undefined:Number(keyVersion);
-  if(version!==undefined&&(!Number.isSafeInteger(version)||version<1)) throw new BadRequestException('Invalid key version.');
+  if(version!==undefined&&(!Number.isSafeInteger(version)||version<1||version>1000000)) throw new BadRequestException('Invalid key version.');
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);

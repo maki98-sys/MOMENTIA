@@ -63,7 +63,9 @@ describe('CoupleJournalService',()=>{
    ...row,ciphertext:row.ciphertext.toString('base64'),nonce:row.nonce.toString('base64'),
   }]);
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
-  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space',100]);
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_key_envelopes');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('envelope.user_id=$2');
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',100]);
  });
 
  it('clamps a non-positive journal page size to one',async()=>{
@@ -156,6 +158,7 @@ describe('CoupleJournalService',()=>{
 
  it('rejects invalid key versions when retrieving an envelope',async()=>{
   await expect(service.getKeyEnvelope('space','user','0')).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.getKeyEnvelope('space','user','1000001')).rejects.toBeInstanceOf(BadRequestException);
  });
 
  it('returns null when the caller has no key envelope',async()=>{
