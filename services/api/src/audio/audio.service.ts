@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { DatabaseService } from '../database/database.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PROVIDERS = ['spotify', 'apple_music', 'youtube_music', 'external'];
+const PROVIDERS = ['device_library', 'spotify', 'apple_music', 'youtube_music', 'external'];
 
 @Injectable()
 export class AudioService {
