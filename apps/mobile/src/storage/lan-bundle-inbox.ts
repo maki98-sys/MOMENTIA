@@ -79,7 +79,7 @@ function validateRows(
   }
   if (section === 'albums') {
     if (scope.type === 'ALBUM') {
-      return rows.length >= 1 && rows.every(row => row.album_id === scope.id);
+      return rows.length >= 1 && rows.every(row => row.album_id === scope.id && typeof row.space_id === 'string' && UUID.test(row.space_id));
     }
     return rows.every(row => row.space_id === scope.id);
   }
