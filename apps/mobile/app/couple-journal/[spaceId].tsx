@@ -25,7 +25,7 @@ type Entry = ApiEntry & { plaintext: string | null };
 type Account = { id: string };
 
 function toBase64Url(value: string): string {
-  return value.replace(/=/g, '').replace(/\\+/g, '-').replace(/\\//g, '_');
+  return value.replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
 }
 function formatDate(value: string): string {
   const date = new Date(value);
