@@ -165,10 +165,14 @@ describe('SpacesService', () => {
       .mockResolvedValueOnce({ rows: [{ total: 0 }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [{ id: 'event-1', type: 'EVENT', name: 'Launch' }], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [], rowCount: 1 })
       .mockResolvedValueOnce({ rows: [], rowCount: 1 });
     transaction.mockImplementationOnce(async (work: (client: unknown) => Promise<unknown>) => work({ query: clientQuery }));
     await service.create('user-1', { type: 'EVENT', name: 'Launch', visibility: 'private' });
     expect(clientQuery.mock.calls[5][0]).toContain('event_details');
+    expect(clientQuery.mock.calls[6][0]).toContain('INSERT INTO space_albums');
+    expect(clientQuery.mock.calls[6][0]).toContain("'Momentos del evento'");
+    expect(clientQuery.mock.calls[6][1]).toEqual(['event-1', 'user-1']);
   });
 
   it('discovers public approval circles under the shared authorization lock', async () => {
