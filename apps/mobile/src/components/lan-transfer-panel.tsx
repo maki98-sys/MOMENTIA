@@ -54,6 +54,15 @@ async function createPortableBundle(scope: LanAuthorizationScope): Promise<Recor
 const MAX_LAN_PHOTO_BYTES = 4 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
 
+function stablePhotoTransferId(scope: LanAuthorizationScope, draftId: string): string {
+  const digest = sha256(new TextEncoder().encode(`MOMENTIA-LAN-PHOTO-V1|${scope.type}|${scope.id}|${draftId}`));
+  const bytes = digest.slice(0,16);
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2,'0')).join('');
+  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+}
+
 async function createPhotoBundle(
   scope: LanAuthorizationScope,
   metadataBundle: Record<string, unknown>,
@@ -227,21 +236,19 @@ export function LanTransferPanel({ scope, title }: Props) {
     try {
       const bundle = await createPortableBundle(scope);
       const receipt = await endpoint.sendBundle(bundle);
-      if (receipt.receipt === 'DUPLICATE') {
-        setNotice('El otro teléfono ya tenía este paquete. No se duplicó.');
-        return;
-      }
       const drafts = await listMediaDrafts();
       let transferred = 0;
+      let duplicates = 0;
       let skipped = 0;
       for (const draft of drafts) {
         if (scope.type === 'ALBUM' ? draft.target_album_id !== scope.id : draft.target_space_id !== scope.id) continue;
         const photoBundle = await createPhotoBundle(scope, bundle, draft).catch(() => null);
         if (!photoBundle) { skipped += 1; continue; }
-        await endpoint.sendBundle(photoBundle);
-        transferred += 1;
+        const photoReceipt = await endpoint.sendBundle(photoBundle, async () => stablePhotoTransferId(scope, draft.draft_id));
+        if (photoReceipt.receipt === 'DUPLICATE') duplicates += 1;
+        else transferred += 1;
       }
-      setNotice(`Paquete de datos guardado y ${transferred} fotografía(s) original(es) transferida(s). ${skipped ? `${skipped} archivo(s) omitido(s) por formato, tamaño o disponibilidad.` : ''}`);
+      setNotice(`Paquete de datos ${receipt.receipt === 'DUPLICATE' ? 'ya existente' : 'guardado'}; ${transferred} fotografía(s) original(es) transferida(s), ${duplicates} ya recibida(s). ${skipped ? `${skipped} archivo(s) omitido(s) por formato, tamaño o disponibilidad.` : ''}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No se pudo transferir el paquete LAN.');
     } finally { setBusy(false); }
