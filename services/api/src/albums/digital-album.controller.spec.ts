@@ -24,6 +24,6 @@ describe('DigitalAlbumController', () => {
 
   it('uses a default page size when the query is missing', () => {
     controller.list(request);
-    expect(listDigitalAlbum).toHaveBeenCalledWith(request.userId, 60);
+    expect(listDigitalAlbum).toHaveBeenCalledWith(request.userId, 60, undefined, undefined);
   });
 });
