@@ -59,9 +59,9 @@ describe('CoupleJournalService',()=>{
  it('lists encrypted entries as base64 and clamps the requested limit',async()=>{
   const row={id:'entry',author_id:'user',ciphertext:Buffer.from('secret'),nonce:Buffer.alloc(12),encryption_version:1,key_version:1};
   const h=harness([empty,enabled,couple,{rows:[row],rowCount:1}]);
-  await expect(h.service.list('space','user',1000)).resolves.toEqual([{
-   ...row,ciphertext:row.ciphertext.toString('base64'),nonce:row.nonce.toString('base64'),
-  }]);
+  await expect(h.service.list('space','user',1000)).resolves.toEqual([
+   {...row,ciphertext:row.ciphertext.toString('base64'),nonce:row.nonce.toString('base64')},
+  ]);
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_key_envelopes');
   expect(h.clientQuery.mock.calls[3][0]).toContain('envelope.user_id=$2');
@@ -71,7 +71,7 @@ describe('CoupleJournalService',()=>{
  it('clamps a non-positive journal page size to one',async()=>{
   const h=harness([empty,enabled,couple,{rows:[],rowCount:0}]);
   await expect(h.service.list('space','user',-10)).resolves.toEqual([]);
-  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space',1]);
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',1]);
  });
 
  it('requires both partners to have the requested key envelope before creating an entry',async()=>{
