@@ -1,13 +1,17 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Alert, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { listMediaDrafts, MediaDraft, saveMediaDraft } from '../src/storage/media-drafts';
 import { syncPendingMedia } from '../src/storage/media-sync';
 import { getSelectedCaptureAssets, MAX_LIBRARY_PHOTO_SELECTION } from '../src/storage/media-selection';
+import { apiRequest } from '../src/api/client';
 
 export default function CaptureScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ spaceId?: string; albumId?: string }>();
+  const targetSpaceId = typeof params.spaceId === 'string' ? params.spaceId : '';
+  const targetAlbumId = typeof params.albumId === 'string' ? params.albumId : '';
   const [drafts, setDrafts] = useState<MediaDraft[]>([]);
   const [busy, setBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
@@ -59,11 +63,13 @@ export default function CaptureScreen() {
       if (!selectedAssets.length) return;
 
       let saved = 0;
+      const savedDraftIds: string[] = [];
       let failed = 0;
       let firstError = '';
       for (const asset of selectedAssets) {
         try {
-          await saveMediaDraft(asset);
+          const draft = await saveMediaDraft(asset);
+          savedDraftIds.push(draft.draft_id);
           saved += 1;
         } catch (error) {
           failed += 1;
@@ -82,7 +88,32 @@ export default function CaptureScreen() {
           const ready = results.filter(item => item.state === 'SYNCED').length;
           const failedUploads = results.filter(item => item.state === 'FAILED').length;
           const pending = results.filter(item => item.state === 'SKIPPED').length;
-          syncSummary = ` Carga iniciada: ${ready} lista(s), ${pending} pendiente(s) de conexión/revisión y ${failedUploads} con error.`;
+          let attached = 0;
+          let attachFailures = 0;
+          if (targetSpaceId && targetAlbumId) {
+            const currentDrafts = await listMediaDrafts();
+            const syncedDrafts = currentDrafts.filter(draft =>
+              savedDraftIds.includes(draft.draft_id) &&
+              draft.sync_state === 'SYNCED' &&
+              typeof draft.remote_media_asset_id === 'string' &&
+              draft.remote_media_asset_id.length > 0
+            );
+            for (const draft of syncedDrafts) {
+              try {
+                await apiRequest(
+                  `/spaces/${encodeURIComponent(targetSpaceId)}/albums/${encodeURIComponent(targetAlbumId)}/items`,
+                  { method: 'POST', body: JSON.stringify({ mediaAssetId: draft.remote_media_asset_id }) },
+                );
+                attached += 1;
+              } catch {
+                attachFailures += 1;
+              }
+            }
+          }
+          const albumSummary = targetAlbumId
+            ? ` ${attached} añadida(s) al álbum; ${attachFailures} pendiente(s) de añadir.`
+            : '';
+          syncSummary = ` Carga iniciada: ${ready} lista(s), ${pending} pendiente(s) de conexión/revisión y ${failedUploads} con error.${albumSummary}`;
           await refresh();
         } catch (error) {
           syncSummary = ` Las fotografías permanecen guardadas y se reintentarán: ${error instanceof Error ? error.message : 'sincronización no disponible'}.`;
