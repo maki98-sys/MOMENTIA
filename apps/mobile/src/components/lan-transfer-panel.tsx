@@ -98,7 +98,7 @@ export function LanTransferPanel({ scope, title }: Props) {
         onPeer(peer) {
           setPeers(current => [...current.filter(item => item.instanceId !== peer.instanceId), peer]);
         },
-        onPeerRemoved(instance => setPeers(current => current.filter(peer => peer.instanceId !== instance)),
+        onPeerRemoved(instance => setPeers(current => current.filter(peer => peer.instanceId !== instance))),
         onError(error) { setNotice(error.message); },
       });
       discoveryRef.current = session;
@@ -118,7 +118,12 @@ export function LanTransferPanel({ scope, title }: Props) {
       const secret = await createLanPairingSecret();
       const host = await startLanDurableAuthenticatedHost({
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope,
-        authorize, onError: error => setNotice(error.message),
+        authorize,
+        onError: error => {
+          setNotice(error.message + ' Genera un QR nuevo para otro intento.');
+          hostRef.current?.stop(); hostRef.current = null; setQrPayload('');
+        },
+        onClose() { endpointRef.current?.close(); endpointRef.current = null; connectionRef.current = null; setEndpoint(null); },
         onEndpoint(endpointValue, connection) {
           endpointRef.current = endpointValue; connectionRef.current = connection; setEndpoint(endpointValue); setQrPayload('');
           setScanning(false); stopDiscovery();
@@ -149,9 +154,9 @@ export function LanTransferPanel({ scope, title }: Props) {
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize,
         onError: error => setNotice(error.message),
-        onClose() { setEndpoint(null); endpointRef.current?.close(); setNotice('La conexión LAN se cerró.'); },
-        onEndpoint(endpointValue) {
-          endpointRef.current = endpointValue; setEndpoint(endpointValue);
+        onClose() { setEndpoint(null); endpointRef.current?.close(); endpointRef.current = null; connectionRef.current = null; setNotice('La conexión LAN se cerró.'); },
+        onEndpoint(endpointValue, connection) {
+          endpointRef.current = endpointValue; connectionRef.current = connection; setEndpoint(endpointValue);
           setScanning(false); stopDiscovery();
           setNotice('Conexión autenticada y cifrada. Ya puedes enviar el paquete local.');
         },
