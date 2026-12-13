@@ -219,14 +219,16 @@ export default function SpaceAlbumsScreen() {
     };
   }, [refresh]);
 
-  // Refresh the approved-media picker whenever the member returns from capture.
-  // This keeps the album flow connected without exposing quarantined uploads.
+  // Refresh the album itself when returning from capture. A photo may have
+  // finished processing and been attached by the durable retry queue while
+  // this screen was unfocused, so refreshing only the picker would leave the
+  // shared album visibly stale until the user tapped "Actualizar".
   useFocusEffect(useCallback(() => {
     if (!selected) return;
-    void loadApprovedMedia().catch(reason => {
-      setError(reason instanceof Error ? reason.message : 'No se pudieron actualizar las fotografías aprobadas.');
+    void Promise.all([loadItems(selected), loadAlbums()]).catch(reason => {
+      setError(reason instanceof Error ? reason.message : 'No se pudo actualizar el álbum.');
     });
-  }, [selected?.id, loadApprovedMedia]));
+  }, [selected?.id, loadItems, loadAlbums]));
 
   const beginEditAlbum = () => {
     if (!selected) return;
