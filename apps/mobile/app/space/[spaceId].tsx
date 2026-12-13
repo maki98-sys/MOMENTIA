@@ -6,6 +6,7 @@ import { env } from '../../src/config/env';
 import { tokenStore } from '../../src/auth/token-store';
 import { colors, radius, spacing, typography } from '../../src/theme/tokens';
 import { EventInviteLinkManager } from '../../src/components/event-invite-link-manager';
+import { canContributeToAlbum } from '../../src/storage/album-contribution-policy';
 
 type Album = {
   id: string;
@@ -450,7 +451,7 @@ export default function SpaceAlbumsScreen() {
         {nextCursor ? <Pressable disabled={loadingMore} onPress={() => void loadMoreItems()} style={[styles.createToggle, loadingMore && styles.disabled]}>
           {loadingMore ? <ActivityIndicator color={colors.accentText} /> : <Text style={styles.createToggleText}>Cargar más fotografías</Text>}
         </Pressable> : null}
-        {role && role !== 'guest' ? <View style={styles.pickerSection}>
+        {canContributeToAlbum(role, selected.visibility) ? <View style={styles.pickerSection}>
           <Text style={styles.pickerTitle}>Añadir una fotografía aprobada</Text>
           <Text style={styles.description}>Solo aparecen archivos que terminaron la revisión y están listos para compartir.</Text>
           <Pressable onPress={() => router.push('/capture')} style={styles.createToggle}>

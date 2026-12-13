@@ -32,7 +32,8 @@
     "test:media-draft-file": "tsx --test src/storage/media-draft-file.test.ts",
     "test:media-draft-file-sqlite": "node --import tsx --test src/storage/media-draft-file.sqlite.test.mjs",
     "test:media-draft-recovery-sqlite": "node --import tsx --test src/storage/media-draft-recovery.sqlite.test.mjs",
-    "test:session-refresh": "tsx --test src/auth/session-refresh.test.ts"
+    "test:session-refresh": "tsx --test src/auth/session-refresh.test.ts",
+    "test:album-contribution-policy": "tsx --test src/storage/album-contribution-policy.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
