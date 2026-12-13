@@ -7,7 +7,12 @@ import { CoupleJournalService } from './couple-journal.service';
 @UseGuards(OidcBearerGuard)
 export class CoupleJournalController{
  constructor(private readonly journal:CoupleJournalService){}
- @Get() list(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Query('limit') limit?:string){return this.journal.list(spaceId,req.userId!,Number(limit)||30);}
+ @Get() list(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Query('limit') limit?:string,@Query('deviceId') deviceId?:string){return this.journal.list(spaceId,req.userId!,Number(limit)||30,deviceId);}
+ @Put('device-keys') registerDeviceKey(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.registerDeviceKey(spaceId,req.userId!,body);}
+ @Get('device-keys') listDeviceKeys(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string){return this.journal.listDeviceKeys(spaceId,req.userId!);}
+ @Delete('device-keys/:deviceId') revokeDeviceKey(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('deviceId') deviceId:string){return this.journal.revokeDeviceKey(spaceId,req.userId!,deviceId);}
+ @Put('device-key-envelope') putDeviceKeyEnvelope(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.putDeviceKeyEnvelope(spaceId,req.userId!,body);}
+ @Get('device-key-envelope/:deviceId') getDeviceKeyEnvelope(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('deviceId') deviceId:string,@Query('keyVersion') keyVersion?:string){return this.journal.getDeviceKeyEnvelope(spaceId,req.userId!,deviceId,keyVersion);}
  @Put('key-envelope') putKeyEnvelope(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.putKeyEnvelope(spaceId,req.userId!,body);}
  @Get('key-envelope') getKeyEnvelope(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Query('keyVersion') keyVersion?:string){return this.journal.getKeyEnvelope(spaceId,req.userId!,keyVersion);}
  @Post() create(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.create(spaceId,req.userId!,body);}
