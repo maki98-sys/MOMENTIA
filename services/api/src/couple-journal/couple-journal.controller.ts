@@ -9,6 +9,7 @@ export class CoupleJournalController{
  constructor(private readonly journal:CoupleJournalService){}
  @Get() list(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Query('limit') limit?:string,@Query('deviceId') deviceId?:string){return this.journal.list(spaceId,req.userId!,Number(limit)||30,deviceId);}
  @Put('device-keys') registerDeviceKey(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.registerDeviceKey(spaceId,req.userId!,body);}
+ @Get('key-status') keyStatus(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string){return this.journal.getDeviceKeyStatus(spaceId,req.userId!);}
  @Get('device-keys') listDeviceKeys(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string){return this.journal.listDeviceKeys(spaceId,req.userId!);}
  @Delete('device-keys/:deviceId') revokeDeviceKey(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Param('deviceId') deviceId:string){return this.journal.revokeDeviceKey(spaceId,req.userId!,deviceId);}
  @Put('device-key-envelope') putDeviceKeyEnvelope(@Req() req:Request&AuthenticatedRequest,@Param('spaceId') spaceId:string,@Body() body:unknown){return this.journal.putDeviceKeyEnvelope(spaceId,req.userId!,body);}
