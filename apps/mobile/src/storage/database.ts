@@ -140,11 +140,17 @@ export function getLocalDatabase() {
         ['attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
         ['next_retry_at', 'TEXT'],
         ['is_terminal', 'INTEGER NOT NULL DEFAULT 0'],
+        ['target_space_id', 'TEXT'],
+        ['target_album_id', 'TEXT'],
+        ["album_attach_state", "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
+        ['album_attach_retry_at', 'TEXT'],
+        ['album_attach_attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [name, type] of additions) {
         if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
       }
       await db.execAsync('CREATE INDEX IF NOT EXISTS media_drafts_retry_idx ON media_drafts(sync_state, next_retry_at)');
+      await db.execAsync('CREATE INDEX IF NOT EXISTS media_drafts_album_attach_idx ON media_drafts(sync_state, album_attach_state, album_attach_retry_at)');
       return db;
     });
   }
