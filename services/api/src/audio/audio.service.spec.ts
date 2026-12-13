@@ -130,17 +130,18 @@ describe('AudioService', () => {
   it('requires an active space for heartbeat, queue writes, playback and votes', async () => {
     const sessionId='11111111-1111-4111-8111-111111111111';
     const itemId='22222222-2222-4222-8222-222222222222';
+    const trackReference='momentia-local-v1:'+Buffer.from(JSON.stringify({version:1,name:'track.mp3',size:1024,sha256:'a'.repeat(43)})).toString('base64url');
 
     const queueQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{id:sessionId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:sessionId,source_provider:'device_library'}],rowCount:1})
       .mockResolvedValueOnce({rows:[{next_position:0}],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:itemId}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(operation:any)=>operation({query:queueQuery}));
-    await service.addQueueItem('user-1',sessionId,'track-1');
+    await service.addQueueItem('user-1',sessionId,trackReference);
     expect(queueQuery.mock.calls[3][0]).toContain("sp.status='active'");
 
     const playbackQuery=jest.fn()
