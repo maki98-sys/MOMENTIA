@@ -123,6 +123,7 @@ export async function startLanAuthenticatedGroupHost(
     throw new Error('La invitación grupal LAN tiene límites o expiración inválidos.');
   }
   const pendingPeers = new Set<string>();
+  const seenPeers = new Set<string>();
   const activePeers = new Map<string, LanTcpSecureConnection>();
   const closedPeers = new Set<string>();
   let stopped = false;
@@ -159,11 +160,13 @@ export async function startLanAuthenticatedGroupHost(
           authorize: options.authorize,
           onPeerIdentity(id) {
             if (stopped || activePeers.size + pendingPeers.size >= maxPeers
+              || (!seenPeers.has(id) && seenPeers.size >= maxPeers)
               || activePeers.has(id) || pendingPeers.has(id)) {
               throw new Error('Este dispositivo ya está conectado o se alcanzó el límite de participantes LAN.');
             }
             peerInstanceId = id;
             closedPeers.delete(id);
+            seenPeers.add(id);
             pendingPeers.add(id);
           },
           onFrame(frame) {
