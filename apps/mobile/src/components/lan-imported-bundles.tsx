@@ -20,6 +20,16 @@ type Props = {
   scope: LanAuthorizationScope;
 };
 
+async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
+  const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
+  if (scope.type !== 'ALBUM') {
+    return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
+  }
+  const albums = await getCachedSyncSection<{ id: string; space_id: string }>('albums');
+  const album = albums.find(item => item.id === scope.id);
+  return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
+}
+
 function formatDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Fecha no disponible';
@@ -61,10 +71,7 @@ export function LanImportedBundles({ scope }: Props) {
     setRecords([]);
     try {
       await refreshAuthorizedSnapshot();
-      const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const active = spaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      const active = await isScopeActive(scope);
       if (!active) {
         setBundles([]);
         setNotice('El servidor no confirma acceso activo. El contenido importado permanece oculto.');
@@ -90,10 +97,7 @@ export function LanImportedBundles({ scope }: Props) {
     try {
       // Re-check membership immediately before reading peer-supplied records.
       await refreshAuthorizedSnapshot();
-      const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const active = spaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      const active = await isScopeActive(scope);
       if (!active) {
         setAuthorized(false);
         setBundles([]);
