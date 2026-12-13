@@ -7,6 +7,7 @@ export async function clearAccountScopedLocalData(db: SqliteExecutor): Promise<v
   // Child rows are removed before their parents; foreign keys are enabled by the
   // database initializer and cascade also protects imported bundle records.
   await db.runAsync('DELETE FROM sync_operations');
+  await db.runAsync('DELETE FROM couple_journal_entries_cache');
   await db.runAsync('DELETE FROM cached_entities');
   await db.runAsync('DELETE FROM cached_sync_sections');
   await db.runAsync('DELETE FROM sync_metadata');
