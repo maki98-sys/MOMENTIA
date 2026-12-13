@@ -83,7 +83,7 @@ describe('CoupleJournalService',()=>{
 
  it('audits encrypted journal entry creation',async()=>{
   const h=harness([
-   empty,enabled,couple,{rows:[{total:2}],rowCount:1},
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
    {rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
   ]);
   await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
@@ -96,14 +96,14 @@ describe('CoupleJournalService',()=>{
 
  it('updates an entry owned by the caller and writes an audit event',async()=>{
   const h=harness([
-   empty,enabled,couple,{rows:[{total:2}],rowCount:1},
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
    {rows:[{id:'entry',author_id:'user',key_version:2}],rowCount:1},empty,
   ]);
   await expect(h.service.update('space','entry','user',{
    ciphertext:cipher,nonce,keyVersion:2,
   })).resolves.toMatchObject({id:'entry',key_version:2});
-  expect(h.clientQuery.mock.calls[4][0]).toContain('author_id=$3');
-  expect(h.clientQuery.mock.calls[5][0]).toContain('couple.journal_entry.updated');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('author_id=$3');
+  expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.updated');
  });
 
  it('rejects updating an entry when both partners have not received the key version',async()=>{
@@ -210,6 +210,30 @@ describe('CoupleJournalService',()=>{
    currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,
   });
   expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
+ });
+
+
+ it('requires both partners to confirm the same safety number before reading or writing',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{total:1,safety_numbers:1}],rowCount:1}]);
+  await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
+   .rejects.toBeInstanceOf(ConflictException);
+ });
+
+ it('stores a safety-number confirmation only for a device holding the content-key envelope',async()=>{
+  const deviceId='123e4567-e89b-42d3-a456-426614174000';
+  const safetyNumber='a'.repeat(64);
+  const h=harness([empty,enabled,couple,{rows:[{ok:1}],rowCount:1},{rows:[{space_id:'space',user_id:'user',key_version:1}],rowCount:1}]);
+  await expect(h.service.putKeyVerification('space','user',{deviceId,keyVersion:1,safetyNumber}))
+   .resolves.toMatchObject({key_version:1});
+  expect(h.clientQuery.mock.calls[4][0]).toContain('couple_journal_key_verifications');
+ });
+
+ it('rejects malformed safety numbers and key versions',async()=>{
+  await expect(service.putKeyVerification('space','user',{
+   deviceId:'123e4567-e89b-42d3-a456-426614174000',keyVersion:1,safetyNumber:'bad',
+  })).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.getKeyVerificationStatus('space','user','0','a'.repeat(64)))
+   .rejects.toBeInstanceOf(BadRequestException);
  });
 
 });
