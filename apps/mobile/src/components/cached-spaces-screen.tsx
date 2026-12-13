@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 import { LanBundleReview } from './lan-bundle-review';
 import { LanImportedBundles } from './lan-imported-bundles';
-import { CircleJoinRequestReview } from './circle-join-request-review';
 import { CircleDiscovery } from './circle-discovery';
 
 type SpaceRecord = {
@@ -148,9 +147,6 @@ export function CachedSpacesScreen(props: Props) {
               <>
                 <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
                 <LanImportedBundles scope={{ type: space.type, id: space.id }} />
-                {space.type === 'CIRCLE' && ['owner', 'admin', 'moderator'].includes(space.role) ? (
-                  <CircleJoinRequestReview spaceId={space.id} />
-                ) : null}
               </>
             ) : null}
           </View>
