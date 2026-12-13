@@ -786,11 +786,24 @@ export class SyncService {
     if(!space.rowCount) throw new Error('COUPLE_SPACE_ACCESS_DENIED');
     if (keyVersion===null) return;
     const envelopes=await client.query(
-      `SELECT count(DISTINCT e.user_id)::int total
-       FROM couple_space_key_envelopes e
-       JOIN space_memberships m ON m.space_id=e.space_id AND m.user_id=e.user_id AND m.state='active'
-       WHERE e.space_id=$1 AND e.key_version=$2`,[spaceId,keyVersion]);
+      `SELECT count(DISTINCT available.user_id)::int total
+       FROM (
+         SELECT e.user_id FROM couple_space_key_envelopes e
+         WHERE e.space_id=$1 AND e.key_version=$2
+         UNION
+         SELECT e.user_id FROM couple_space_device_key_envelopes e
+         JOIN couple_journal_device_keys d
+           ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
+         WHERE e.space_id=$1 AND e.key_version=$2
+       ) available
+       JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
     if(Number(envelopes.rows[0].total)!==2) throw new Error('COUPLE_KEY_NOT_SHARED');
+    const verification=await client.query(
+      `SELECT count(DISTINCT user_id)::int total,count(DISTINCT safety_number)::int safety_numbers
+       FROM couple_journal_key_verifications WHERE space_id=$1 AND key_version=$2`,[spaceId,keyVersion]);
+    if(Number(verification.rows[0].total)!==2||Number(verification.rows[0].safety_numbers)!==1) {
+      throw new Error('COUPLE_KEY_NOT_VERIFIED');
+    }
   }
 
   private async assertCoupleJournalDelete(client:any,userId:string,spaceId:unknown) {
@@ -807,7 +820,8 @@ export class SyncService {
   }
 
   private async createCoupleJournalEntry(client:any,userId:string,payload:Record<string,unknown>) {
-    if(Object.keys(payload).some(k=>!['spaceId','ciphertext','nonce','keyVersion','encryptionVersion'].includes(k))) throw new Error('INVALID_PAYLOAD');
+    if(Object.keys(payload).some(k=>!['spaceId','entryId','ciphertext','nonce','keyVersion','encryptionVersion'].includes(k))) throw new Error('INVALID_PAYLOAD');
+    if(typeof payload.entryId!=='string'||!UUID.test(payload.entryId)) throw new Error('INVALID_ENTRY_ID');
     const keyVersion=Number(payload.keyVersion??1);
     const encryptionVersion=payload.encryptionVersion??1;
     if(encryptionVersion!==1) throw new Error('UNSUPPORTED_ENCRYPTION_VERSION');
@@ -815,10 +829,10 @@ export class SyncService {
     const nonce=this.decodeJournalBytes(payload.nonce,12,24,'INVALID_NONCE');
     await this.assertCoupleJournalWrite(client,userId,payload.spaceId,keyVersion);
     const result=await client.query(
-      `INSERT INTO couple_journal_entries(space_id,author_id,ciphertext,nonce,encryption_version,key_version)
-       VALUES($1,$2,$3,$4,1,$5)
+      `INSERT INTO couple_journal_entries(id,space_id,author_id,ciphertext,nonce,encryption_version,key_version)
+       VALUES($1,$2,$3,$4,$5,1,$6)
        RETURNING id,space_id,author_id,key_version,created_at,updated_at`,
-      [payload.spaceId,userId,ciphertext,nonce,keyVersion]);
+      [payload.entryId,payload.spaceId,userId,ciphertext,nonce,keyVersion]);
     return {entityType:'couple_journal_entry',...result.rows[0]};
   }
 
