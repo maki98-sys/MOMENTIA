@@ -322,22 +322,23 @@ export default function CoupleJournalScreen() {
           setBusy(true);
           try {
             const operations = await listSyncOperations(500);
-            if (entry.pending) {
-              const createOperation = operations.find(operation =>
-                operation.operation_type === 'couple.journal.create' && operation.entity_id === entry.id
-                && ['QUEUED','FAILED_RETRYABLE','FAILED_PERMANENT'].includes(operation.state));
-              if (createOperation) await cancelSyncOperation(createOperation.operation_id);
+            const createOperation = operations.find(operation =>
+              operation.operation_type === 'couple.journal.create' && operation.entity_id === entry.id
+              && operation.state !== 'SYNCED' && operation.state !== 'CANCELLED');
+            if (createOperation && ['QUEUED','FAILED_RETRYABLE','FAILED_PERMANENT'].includes(createOperation.state)) {
+              await cancelSyncOperation(createOperation.operation_id);
               setEntries(current => current.filter(item => item.id !== entry.id));
             } else {
-              await enqueueSyncOperation({
+              const removalOperationId = await enqueueSyncOperation({
                 entityId: entry.id,
                 type: 'couple.journal.remove',
                 payload: { spaceId, entryId: entry.id },
+                ...(createOperation ? { dependencyIds: [createOperation.operation_id] } : {}),
               });
               await deleteCachedEncryptedJournalEntry(spaceId, entry.id);
               setEntries(current => current.filter(item => item.id !== entry.id));
               const results = await syncPendingOperations().catch(() => []);
-              const removal = results.find(item => item.operationId === entry.id);
+              const removal = results.find(item => item.operationId === removalOperationId);
               if (removal?.state === 'FAILED_PERMANENT') {
                 setError('El servidor no aceptó eliminar el recuerdo. Actualiza el diario cuando tengas conexión.');
               }
