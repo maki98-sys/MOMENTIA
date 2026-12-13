@@ -1,4 +1,3 @@
-import * as FileSystem from 'expo-file-system/legacy';
 import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import type * as SQLite from 'expo-sqlite';
@@ -158,6 +157,7 @@ export async function importStagedLanBundle(
       : scope.id;
     if (!UUID.test(targetSpaceId)) throw new Error('El paquete LAN no identifica el espacio propietario de las fotografías.');
     if (mediaFiles.length > 0) {
+      const FileSystem = await import('expo-file-system/legacy');
       const root = FileSystem.documentDirectory;
       if (!root) throw new Error('El almacenamiento local no está disponible para guardar fotografías recibidas.');
       const directory = root + 'momentia-media/';
