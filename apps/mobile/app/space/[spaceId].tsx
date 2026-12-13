@@ -8,6 +8,7 @@ import { colors, radius, spacing, typography } from '../../src/theme/tokens';
 import { EventInviteLinkManager } from '../../src/components/event-invite-link-manager';
 import { LanBundleReview } from '../../src/components/lan-bundle-review';
 import { LanImportedBundles } from '../../src/components/lan-imported-bundles';
+import { LanTransferPanel } from '../../src/components/lan-transfer-panel';
 import { canContributeToAlbum } from '../../src/storage/album-contribution-policy';
 
 type Album = {
@@ -385,6 +386,7 @@ export default function SpaceAlbumsScreen() {
         {(spaceType === 'EVENT' || spaceType === 'CIRCLE') ? <>
           <LanBundleReview scope={{ type: spaceType, id: spaceId }} spaceName={spaceName} />
           <LanImportedBundles scope={{ type: spaceType, id: spaceId }} />
+          <LanTransferPanel scope={{ type: spaceType, id: spaceId }} title={spaceName} />
         </> : null}
 
         {canManage ? (
@@ -490,6 +492,7 @@ export default function SpaceAlbumsScreen() {
         {items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Este álbum está vacío</Text><Text style={styles.description}>Las fotografías aparecerán aquí cuando hayan terminado la revisión de seguridad y estén disponibles para compartir.</Text></View> : null}
         <LanBundleReview scope={{ type: 'ALBUM', id: selected.id }} spaceName={selected.name} />
         <LanImportedBundles scope={{ type: 'ALBUM', id: selected.id }} />
+        <LanTransferPanel scope={{ type: 'ALBUM', id: selected.id }} title={selected.name} />
         <Text style={styles.note}>Las imágenes en cuarentena no se pueden añadir. El servidor solo acepta archivos aprobados y listos, y vuelve a comprobar tu membresía antes de mostrar el contenido.</Text>
       </>}
     </ScrollView>
