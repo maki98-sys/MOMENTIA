@@ -96,7 +96,7 @@ function validateMediaFiles(value: unknown, scope: LanAuthorizationScope, sectio
       || Object.keys(item).some(key => !['fileName','mimeType','sizeBytes','sha256','dataBase64','capturedAt','targetAlbumId'].includes(key))
       || typeof item.fileName !== 'string' || !/^[A-Za-z0-9 _().-]{1,180}$/.test(item.fileName)
       || typeof item.mimeType !== 'string' || !['image/jpeg','image/png','image/webp','image/heic','image/heif'].includes(item.mimeType)
-      || !Number.isSafeInteger(item.sizeBytes) || Number(item.sizeBytes) < 1 || Number(item.sizeBytes) > 4 * 1024 * 1024
+      || !Number.isSafeInteger(item.sizeBytes) || Number(item.sizeBytes) < 1 || Number(item.sizeBytes) > 5 * 1024 * 1024
       || typeof item.sha256 !== 'string' || !HASH.test(item.sha256)
       || typeof item.dataBase64 !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(item.dataBase64)
       || (item.capturedAt !== undefined && (typeof item.capturedAt !== 'string' || !Number.isFinite(Date.parse(item.capturedAt))))
