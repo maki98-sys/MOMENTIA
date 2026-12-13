@@ -58,6 +58,9 @@ export class CoupleJournalService {
                  WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
                    AND envelope.key_version=e.key_version)
          OR EXISTS (SELECT 1 FROM couple_space_device_key_envelopes envelope
+                    JOIN couple_journal_device_keys device
+                      ON device.space_id=envelope.space_id AND device.user_id=envelope.user_id
+                     AND device.device_id=envelope.device_id AND device.revoked_at IS NULL
                     WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
                       AND envelope.device_id=$3 AND envelope.key_version=e.key_version)
        )
@@ -86,6 +89,8 @@ export class CoupleJournalService {
        WHERE e.space_id=$1 AND e.key_version=$2
        UNION
        SELECT e.user_id FROM couple_space_device_key_envelopes e
+       JOIN couple_journal_device_keys d
+         ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
        WHERE e.space_id=$1 AND e.key_version=$2
      ) available
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
