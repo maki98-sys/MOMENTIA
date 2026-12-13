@@ -268,7 +268,7 @@ async function attachPendingAlbumDrafts(): Promise<void> {
   for (const draft of pending) {
     try {
       await apiRequest(
-        `/spaces/${encodeURIComponent(draft.target_space_id!)} /albums/${encodeURIComponent(draft.target_album_id!)}/items`.replace(' ', ''),
+        `/spaces/${encodeURIComponent(draft.target_space_id!)}/albums/${encodeURIComponent(draft.target_album_id!)}/items`,
         { method: 'POST', body: JSON.stringify({ mediaAssetId: draft.remote_media_asset_id }) },
       );
       await db.runAsync(
