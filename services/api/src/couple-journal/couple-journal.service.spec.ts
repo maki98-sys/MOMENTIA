@@ -91,7 +91,7 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[2][0]).toContain("me.status='active'");
   expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
-  expect(h.clientQuery.mock.calls[5][0]).toContain('couple.journal_entry.created');
+  expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.created');
  });
 
  it('updates an entry owned by the caller and writes an audit event',async()=>{
@@ -113,7 +113,7 @@ describe('CoupleJournalService',()=>{
  });
 
  it('rejects updates to entries not owned by the caller',async()=>{
-  const h=harness([empty,enabled,couple,{rows:[{total:2}],rowCount:1},empty]);
+  const h=harness([empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},empty]);
   await expect(h.service.update('space','entry','user',{ciphertext:cipher,nonce}))
    .rejects.toBeInstanceOf(NotFoundException);
  });
@@ -178,11 +178,11 @@ describe('CoupleJournalService',()=>{
  it('registers an immutable X25519 public key for the authenticated couple member',async()=>{
   const deviceId='123e4567-e89b-42d3-a456-426614174000';
   const publicKey=Buffer.alloc(32,5).toString('base64url');
-  const h=harness([empty,enabled,couple,{rows:[{device_id:deviceId,user_id:'user'}],rowCount:1}]);
+  const h=harness([empty,enabled,couple,empty,empty,{rows:[{device_id:deviceId,user_id:'user'}],rowCount:1}]);
   await expect(h.service.registerDeviceKey('space','user',{deviceId,publicKey}))
    .resolves.toMatchObject({device_id:deviceId});
-  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_device_keys');
-  expect(h.clientQuery.mock.calls[3][0]).toContain('public_key=EXCLUDED.public_key');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('couple_journal_device_keys');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('public_key=EXCLUDED.public_key');
  });
 
  it('rejects malformed couple journal device public keys',async()=>{
@@ -205,9 +205,9 @@ describe('CoupleJournalService',()=>{
  });
 
  it('reports the current device key version without exposing key material',async()=>{
-  const h=harness([empty,enabled,couple,{rows:[{key_version:1,key_owner_user_id:'user',envelope_count:2}],rowCount:1}]);
+  const h=harness([empty,enabled,couple,{rows:[{current_key_version:1,key_owner_user_id:'user',envelope_count:2,legacy_key_version:null}],rowCount:1}]);
   await expect(h.service.getDeviceKeyStatus('space','user')).resolves.toEqual({
-   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,
+   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,
   });
   expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
  });
