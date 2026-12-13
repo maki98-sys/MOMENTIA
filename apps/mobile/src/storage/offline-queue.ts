@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 import * as Network from 'expo-network';
 import { ApiError, apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
-import { recoverStaleUploadingOperations } from './offline-queue-recovery';
+import { isRetryableSyncHttpStatus, recoverStaleUploadingOperations } from './offline-queue-recovery';
 
 export const SYNC_OPERATION_TYPES = [
   'post.create',
@@ -92,7 +92,7 @@ function retryAt(attempt: number): string {
 
 function isRetryable(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
-  return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+  return isRetryableSyncHttpStatus(error.status);
 }
 
 function safePayload(payload: Record<string, unknown>): string {
