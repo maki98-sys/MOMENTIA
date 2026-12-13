@@ -156,8 +156,20 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         caption: 'Primera foto compartida',
       });
 
-      await expect(albums.listItems(guestId, spaceId, albumId)).resolves.toMatchObject({
-        items: [expect.objectContaining({ media_asset_id: String(upload.media_asset_id) })],
+      // The mobile sync queue may retry after a timeout or app restart. Adding
+      // the same ready asset twice must return the original album item, not
+      // create a duplicate photo or timeline entry.
+      const retriedContribution = await albums.addItem(guestId, spaceId, albumId, {
+        mediaAssetId: String(upload.media_asset_id),
+        caption: 'Primera foto compartida',
+      });
+      expect(retriedContribution.id).toBe(contribution.id);
+
+      const guestAlbumPage = await albums.listItems(guestId, spaceId, albumId);
+      expect(guestAlbumPage.items).toHaveLength(1);
+      expect(guestAlbumPage.items[0]).toMatchObject({
+        id: contribution.id,
+        media_asset_id: String(upload.media_asset_id),
       });
       await expect(timeline.list(guestId, spaceId)).resolves.toContainEqual(
         expect.objectContaining({ media_asset_id: uploadedAssetId }),
