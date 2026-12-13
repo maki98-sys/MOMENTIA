@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { CachedSpacesScreen } from '../../src/components/cached-spaces-screen';
-import { EventInvitationInbox } from '../../src/components/event-invitation-inbox';
+import { EventInvitationInbox } from '../../src/components/event-invitation-inbox';\nimport { CoupleInvitationInbox } from '../../src/components/couple-invitation-inbox';
 
 const creationTypes = [
   { type: 'EVENT', title: 'Evento social', description: 'Cumpleaños, fiestas, viajes, bodas y reuniones.', symbol: '✦' },
@@ -25,7 +25,7 @@ export default function EventsScreen() {
         emptyTitle="Todavía no tienes espacios"
         emptyDescription="Crea tu primer evento, invita a las personas y reúne los recuerdos en un álbum compartido."
       />
-      <EventInvitationInbox onAccepted={() => setRefreshKey(current => current + 1)} />
+      <EventInvitationInbox onAccepted={() => setRefreshKey(current => current + 1)} />\n      <CoupleInvitationInbox onChanged={() => setRefreshKey(current => current + 1)} />
       <Link href="/event-invite/scan" asChild>
         <Pressable style={styles.scan}><Text style={styles.scanText}>▦  Escanear invitación QR</Text></Pressable>
       </Link>
