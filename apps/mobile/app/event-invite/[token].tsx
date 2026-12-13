@@ -4,6 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { apiRequest } from '../../src/api/client';
 import { pullServerChanges } from '../../src/storage/sync-pull';
+import { shouldAutoRedeemRouteToken } from '../../src/storage/event-invite-route';
 
 function extractInviteToken(value: string): string | null {
   const raw = value.trim();
@@ -21,6 +22,7 @@ export default function EventInviteRedemptionScreen() {
   const [success, setSuccess] = useState('');
   const [error, setError] = useState('');
   const redeemedRef = useRef(false);
+  const attemptedRouteTokenRef = useRef<string | null>(null);
 
   const redeem = useCallback(async (candidate: string) => {
     const cleanToken = extractInviteToken(candidate);
@@ -63,7 +65,10 @@ export default function EventInviteRedemptionScreen() {
 
   useEffect(() => {
     const value = Array.isArray(routeToken) ? routeToken[0] : routeToken;
-    if (value && value !== 'scan') void redeem(value);
+    if (shouldAutoRedeemRouteToken(attemptedRouteTokenRef.current, value)) {
+      attemptedRouteTokenRef.current = value;
+      void redeem(value);
+    }
   }, [routeToken, redeem]);
 
   const onBarcodeScanned = ({ data }: { data: string }) => {
