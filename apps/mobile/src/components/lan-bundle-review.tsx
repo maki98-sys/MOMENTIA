@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from '../api/client';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import {
@@ -77,11 +78,18 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   const importItem = async (item: LanBundleInboxRecord) => {
     setBusyId(item.transfer_id);
     try {
-      // A fresh server snapshot is required; an old offline cache is not proof of membership.
-      await refreshAuthorizedSnapshot();
+      // Prefer a fresh server authorization. If the network is unavailable, permit
+      // a previously cached active membership for this explicitly paired LAN transfer.
+      let offlineAuthorization = false;
+      try {
+        await refreshAuthorizedSnapshot();
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        offlineAuthorization = true;
+      }
       const stillAuthorized = await isScopeActive(scope);
       if (!stillAuthorized) {
-        throw new Error('El servidor no confirma una membresía activa para este espacio. El paquete permanece pendiente.');
+        throw new Error('No existe una membresía activa en el servidor ni en la copia local. El paquete permanece pendiente.');
       }
       const result = await importStagedLanBundle(
         item.transfer_id,
@@ -91,7 +99,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
       Alert.alert(
         result.state === 'IMPORTED' ? 'Paquete importado' : 'Paquete ya importado',
         result.state === 'IMPORTED'
-          ? `Se guardaron ${result.recordCount} registros en el almacenamiento local separado de Momentia. No se publicaron ni se sincronizaron con el servidor.`
+          ? `Se guardaron ${result.recordCount} registros en el almacenamiento local separado de Momentia. ${offlineAuthorization ? 'Se utilizó la última membresía activa almacenada porque no había internet. ' : ''}No se publicaron ni se sincronizaron con el servidor.`
           : 'Este paquete ya había sido importado anteriormente.',
       );
       await reload();
