@@ -10,12 +10,14 @@ export type LanPairingCode = {
   secret: string;
   scope: LanAuthorizationScope;
   port: number;
+  expiresAt?: number;
 };
 
 export function encodeLanPairingCode(input: LanPairingCode): string {
   if (input.protocol !== 'MOMENTIA-LAN-PAIR' || input.version !== 1
     || !UUID.test(input.instanceId) || !SECRET.test(input.secret)
     || !Number.isInteger(input.port) || input.port < 1 || input.port > 65535
+    || (input.expiresAt !== undefined && (!Number.isSafeInteger(input.expiresAt) || input.expiresAt <= Date.now() || input.expiresAt > Date.now() + 5 * 60_000))
     || !['EVENT','CIRCLE','ALBUM'].includes(input.scope.type) || !UUID.test(input.scope.id)) {
     throw new Error('El código QR de emparejamiento LAN contiene datos inválidos.');
   }
@@ -33,9 +35,10 @@ export function decodeLanPairingCode(value: string, expectedScope: LanAuthorizat
     || typeof code.instanceId !== 'string' || !UUID.test(code.instanceId)
     || typeof code.secret !== 'string' || !SECRET.test(code.secret)
     || !Number.isInteger(code.port) || Number(code.port) < 1 || Number(code.port) > 65535
+    || (code.expiresAt !== undefined && (!Number.isSafeInteger(code.expiresAt) || Number(code.expiresAt) <= Date.now() || Number(code.expiresAt) > Date.now() + 5 * 60_000))
     || !scope || typeof scope !== 'object' || scope.type !== expectedScope.type || scope.id !== expectedScope.id
     || !UUID.test(String(scope.id))
-    || Object.keys(code).some(key => !['protocol','version','instanceId','secret','scope','port'].includes(key))) {
+    || Object.keys(code).some(key => !['protocol','version','instanceId','secret','scope','port','expiresAt'].includes(key))) {
     throw new Error('El QR no corresponde a este evento, círculo o álbum autorizado.');
   }
   return code as unknown as LanPairingCode;
