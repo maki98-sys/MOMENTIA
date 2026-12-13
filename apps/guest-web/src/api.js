@@ -195,6 +195,14 @@ export function validateReceivedUploadParts(parts, partCount) {
   return received;
 }
 
+export function isRecoverableUploadCandidate(upload) {
+  const recoverableStates = ["created", "uploading", "uploaded", "processing", "completed"];
+  const terminalAssetStates = ["deleted", "rejected", "failed"];
+  return recoverableStates.includes(upload?.state) &&
+    !terminalAssetStates.includes(upload?.asset_status) &&
+    upload?.moderation_scan_status !== "rejected";
+}
+
 export function assertUploadNotRejected(upload) {
   if (upload?.asset_status === "rejected" || upload?.asset_status === "deleted" || upload?.moderation_scan_status === "rejected") {
     throw new Error("La fotografía no superó la revisión de seguridad de Momentia.");
@@ -281,9 +289,9 @@ export async function uploadGuestPhoto(file, onProgress = () => {}) {
   // Reuse an owned incomplete upload when the selected file matches exactly.
   const recentUploads = await authorizedJson("/media/uploads?limit=100");
   const contentMatches = (Array.isArray(recentUploads) ? recentUploads : []).filter(upload =>
+    isRecoverableUploadCandidate(upload) &&
     Number(upload.size_bytes) === file.size &&
-    String(upload.checksum_sha256 ?? "").toLowerCase() === checksumSha256 &&
-    ["created", "uploading", "uploaded", "processing", "completed"].includes(upload.state)
+    String(upload.checksum_sha256 ?? "").toLowerCase() === checksumSha256
   );
   // Prefer the original filename, but recover the same bytes even if the device renamed the file.
   const matching = contentMatches.find(upload => upload.original_filename === file.name) ?? contentMatches[0];
