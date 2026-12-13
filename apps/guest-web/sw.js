@@ -1,5 +1,6 @@
 const CACHE_NAME = "momentia-guest-shell-v4";
 const SHELL = ["/", "/index.html", "/styles.css", "/manifest.webmanifest", "/icon.svg", "/src/main.js", "/src/album-cleanup.js", "/src/api.js", "/src/invite.js", "/src/sha256.js"];
+const SHELL_PATHS = new Set(SHELL);
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -24,5 +25,20 @@ self.addEventListener("fetch", event => {
     event.respondWith(fetch(request).catch(() => caches.match("/index.html")));
     return;
   }
-  event.respondWith(caches.match(request).then(cached => cached || fetch(request)));
+  // Keep the shell available offline, but refresh it whenever the network works.
+  // Cache-first here would pin old JavaScript after a deployment unless sw.js
+  // itself changed for every asset release.
+  if (SHELL_PATHS.has(url.pathname)) {
+    event.respondWith(
+      fetch(request).then(response => {
+        if (response.ok) {
+          const copy = response.clone();
+          void caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(request))
+    );
+    return;
+  }
+  event.respondWith(fetch(request));
 });
