@@ -9,6 +9,7 @@ import { EventInviteLinkManager } from '../../src/components/event-invite-link-m
 import { LanBundleReview } from '../../src/components/lan-bundle-review';
 import { LanImportedBundles } from '../../src/components/lan-imported-bundles';
 import { LanTransferPanel } from '../../src/components/lan-transfer-panel';
+import { LanLocalMedia } from '../../src/components/lan-local-media';
 import { canContributeToAlbum } from '../../src/storage/album-contribution-policy';
 
 type Album = {
@@ -384,6 +385,7 @@ export default function SpaceAlbumsScreen() {
         ))}
         {!loading && albums.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Aún no hay álbumes</Text><Text style={styles.description}>Crea el primer álbum para organizar los recuerdos del grupo.</Text></View> : null}
         {(spaceType === 'EVENT' || spaceType === 'CIRCLE') ? <>
+          <LanLocalMedia scope={{ type: spaceType, id: spaceId }} />
           <LanBundleReview scope={{ type: spaceType, id: spaceId }} spaceName={spaceName} />
           <LanImportedBundles scope={{ type: spaceType, id: spaceId }} />
           <LanTransferPanel scope={{ type: spaceType, id: spaceId }} title={spaceName} />
@@ -490,6 +492,7 @@ export default function SpaceAlbumsScreen() {
           {approvedMedia.filter(media => !items.some(item => item.media_asset_id === media.media_asset_id)).length === 0 ? <Text style={styles.meta}>No tienes fotografías aprobadas pendientes de añadir.</Text> : null}
         </View> : null}
         {items.length === 0 ? <View style={styles.empty}><Text style={styles.emptyTitle}>Este álbum está vacío</Text><Text style={styles.description}>Las fotografías aparecerán aquí cuando hayan terminado la revisión de seguridad y estén disponibles para compartir.</Text></View> : null}
+        <LanLocalMedia scope={{ type: 'ALBUM', id: selected.id }} />
         <LanBundleReview scope={{ type: 'ALBUM', id: selected.id }} spaceName={selected.name} />
         <LanImportedBundles scope={{ type: 'ALBUM', id: selected.id }} />
         <LanTransferPanel scope={{ type: 'ALBUM', id: selected.id }} title={selected.name} />
