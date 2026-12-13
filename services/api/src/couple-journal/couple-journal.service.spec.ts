@@ -174,4 +174,42 @@ describe('CoupleJournalService',()=>{
   });
   expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',2]);
  });
+
+ it('registers an immutable X25519 public key for the authenticated couple member',async()=>{
+  const deviceId='123e4567-e89b-42d3-a456-426614174000';
+  const publicKey=Buffer.alloc(32,5).toString('base64url');
+  const h=harness([empty,enabled,couple,{rows:[{device_id:deviceId,user_id:'user'}],rowCount:1}]);
+  await expect(h.service.registerDeviceKey('space','user',{deviceId,publicKey}))
+   .resolves.toMatchObject({device_id:deviceId});
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_device_keys');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('public_key=EXCLUDED.public_key');
+ });
+
+ it('rejects malformed couple journal device public keys',async()=>{
+  await expect(service.registerDeviceKey('space','user',{deviceId:'not-a-uuid',publicKey:'bad'}))
+   .rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('returns only active devices belonging to the two active couple members',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{device_id:'device',user_id:'user'}],rowCount:1}]);
+  await expect(h.service.listDeviceKeys('space','user')).resolves.toMatchObject({devices:[{device_id:'device'}]});
+  expect(h.clientQuery.mock.calls[3][0]).toContain("d.revoked_at IS NULL");
+  expect(h.clientQuery.mock.calls[3][0]).toContain("m.state='active'");
+ });
+
+ it('does not allow another partner to initialize a key version on behalf of the owner',async()=>{
+  await expect(service.putDeviceKeyEnvelope('space','user',{
+   deviceId:'123e4567-e89b-42d3-a456-426614174000',keyOwnerUserId:'other',keyVersion:1,
+   algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
+  })).rejects.toBeInstanceOf(BadRequestException);
+ });
+
+ it('reports the current device key version without exposing key material',async()=>{
+  const h=harness([empty,enabled,couple,{rows:[{key_version:1,key_owner_user_id:'user',envelope_count:2}],rowCount:1}]);
+  await expect(h.service.getDeviceKeyStatus('space','user')).resolves.toEqual({
+   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,
+  });
+  expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
+ });
+
 });
