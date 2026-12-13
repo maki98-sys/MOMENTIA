@@ -160,7 +160,17 @@ export class AlbumsService {
          VALUES($1,$2,$3,$4,$5) ON CONFLICT(album_id,media_asset_id) DO NOTHING
          RETURNING id,album_id,media_asset_id,added_by,caption,occurred_at,created_at`,
         [albumId,v.mediaAssetId,userId,caption,occurred]);
-      if(!result.rowCount) throw new BadRequestException('This photo is already in the album.');
+      if(!result.rowCount) {
+        // A retried client request may arrive after the first insert committed.
+        // Return the existing row so album contribution is safe to retry.
+        const existing=await client.query(
+          `SELECT id,album_id,media_asset_id,added_by,caption,occurred_at,created_at
+           FROM space_album_items WHERE album_id=$1 AND media_asset_id=$2`,
+          [albumId,v.mediaAssetId],
+        );
+        if(!existing.rowCount) throw new BadRequestException('This photo could not be added to the album.');
+        return existing.rows[0];
+      }
       // Admin-only album media must not be exposed through the space-wide timeline.
       if(album.rows[0].visibility!=='admins') {
         await client.query(
