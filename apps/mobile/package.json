@@ -38,7 +38,8 @@
     "test:audio-clock": "tsx --test src/audio/playback-clock.test.ts",
     "test:account-cache-clear": "node --import tsx --test src/storage/account-cache.sqlite.test.mjs",
     "test:local-audio": "node --import tsx --test src/audio/local-library.test.ts",
-    "test:couple-journal-crypto": "node --import tsx --test src/couple-journal/crypto.test.ts"
+    "test:couple-journal-crypto": "node --import tsx --test src/couple-journal/crypto.test.ts",
+    "test:lan-pairing-code": "tsx --test src/storage/lan-pairing-code.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
