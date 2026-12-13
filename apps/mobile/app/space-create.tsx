@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { apiRequest } from '../src/api/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { colors, radius, spacing, typography } from '../src/theme/tokens';
 import { enqueueSyncOperation, listSyncOperations, syncPendingOperations } from '../src/storage/offline-queue';
@@ -25,7 +26,7 @@ export default function CreateSpaceScreen() {
 
   const create = async () => {
     const cleanName = name.trim();
-    if (!cleanName || cleanName.length > 120) {
+    if (!isCouple && (!cleanName || cleanName.length > 120)) {
       Alert.alert('Revisa el nombre', 'El nombre debe tener entre 1 y 120 caracteres.');
       return;
     }
@@ -40,6 +41,19 @@ export default function CreateSpaceScreen() {
     if (busy) return;
     setBusy(true);
     try {
+      if (isCouple) {
+        const invitation = await apiRequest<{ token: string }>('/couple-invitations', {
+          method: 'POST',
+          body: JSON.stringify({ inviteeUserId: partnerUserId.trim() }),
+        });
+        const inviteUrl = `momentia://couple-invite/${encodeURIComponent(invitation.token)}`;
+        await Share.share({
+          title: 'Invitación de Momentia',
+          message: `Te invito a crear nuestro espacio privado en Momentia. Abre este enlace desde la aplicación: ${inviteUrl}`,
+        });
+        Alert.alert('Invitación creada', 'El espacio en pareja se activará cuando la otra persona acepte la invitación.');
+        return;
+      }
       const eventDates = isEvent ? validateEventDateRange(startsAt, endsAt) : null;
       const payload: Record<string, unknown> = {
         type,
@@ -51,9 +65,7 @@ export default function CreateSpaceScreen() {
               startsAt: eventDates?.startsAt ?? null,
               endsAt: eventDates?.endsAt ?? null,
             }
-          : isCouple
-            ? { partnerUserId: partnerUserId.trim() }
-            : { description: description.trim() || null, joinPolicy }),
+          : { description: description.trim() || null, joinPolicy }),
       };
 
       const operationId = await enqueueSyncOperation({
@@ -92,8 +104,10 @@ export default function CreateSpaceScreen() {
         <Text style={styles.title}>{isEvent ? 'Crea un evento social' : isCouple ? 'Crea un espacio en pareja' : 'Crea tu círculo privado'}</Text>
         <Text style={styles.subtitle}>{isEvent ? 'Invita a las personas y reúnan sus recuerdos en un solo lugar.' : isCouple ? 'Un diario privado para compartir recuerdos entre dos personas.' : 'Un espacio privado para compartir con tu gente.'}</Text>
 
-        <Text style={styles.label}>NOMBRE</Text>
-        <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : isCouple ? 'Ej. Nuestros recuerdos' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
+        {!isCouple ? <>
+          <Text style={styles.label}>NOMBRE</Text>
+          <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
+        </> : null}
 
         {isEvent ? <>
           <Text style={[styles.label, styles.fieldGap]}>INICIO (OPCIONAL)</Text>
@@ -104,7 +118,7 @@ export default function CreateSpaceScreen() {
         </> : isCouple ? <>
           <Text style={[styles.label, styles.fieldGap]}>IDENTIFICADOR DE CUENTA DE TU PAREJA</Text>
           <TextInput value={partnerUserId} onChangeText={setPartnerUserId} autoCapitalize="none" editable={!busy} placeholder="UUID de la cuenta invitada" placeholderTextColor={colors.textSubtle} style={styles.input} />
-          <Text style={styles.helper}>El espacio solo se crea para dos cuentas activas y privadas.</Text>
+          <Text style={styles.helper}>La invitación solo puede aceptarla esa cuenta. El espacio privado se crea después de su consentimiento.</Text>
         </> : <>
           <Text style={[styles.label, styles.fieldGap]}>DESCRIPCIÓN</Text>
           <TextInput value={description} onChangeText={setDescription} maxLength={500} multiline textAlignVertical="top" editable={!busy} placeholder="¿De qué trata este círculo?" placeholderTextColor={colors.textSubtle} style={[styles.input, styles.textArea]} />
