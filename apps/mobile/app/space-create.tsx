@@ -104,10 +104,10 @@ export default function CreateSpaceScreen() {
         <Text style={styles.title}>{isEvent ? 'Crea un evento social' : isCouple ? 'Crea un espacio en pareja' : 'Crea tu círculo privado'}</Text>
         <Text style={styles.subtitle}>{isEvent ? 'Invita a las personas y reúnan sus recuerdos en un solo lugar.' : isCouple ? 'Un diario privado para compartir recuerdos entre dos personas.' : 'Un espacio privado para compartir con tu gente.'}</Text>
 
-        {!isCouple ? <>
-          <Text style={styles.label}>NOMBRE</Text>
-          <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
-        </> : null}
+        <>
+          <Text style={styles.label}>NOMBRE DEL ESPACIO</Text>
+          <TextInput value={name} onChangeText={setName} maxLength={120} editable={!busy} placeholder={isEvent ? 'Ej. Cumpleaños, viaje, boda...' : isCouple ? 'Ej. Nuestro diario' : 'Ej. Familia, amigos...'} placeholderTextColor={colors.textSubtle} style={styles.input} />
+        </>
 
         {isEvent ? <>
           <Text style={[styles.label, styles.fieldGap]}>INICIO (OPCIONAL)</Text>
