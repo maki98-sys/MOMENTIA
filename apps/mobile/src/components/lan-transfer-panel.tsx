@@ -72,8 +72,8 @@ async function createPhotoBundle(
     const sections = metadataBundle.sections as Record<string, Array<Record<string, unknown>>>;
     const spaceRow = (sections.spaces ?? []).find(row => row.id === scope.id);
     const albumRows = scope.type === 'ALBUM'
-      ? sections.albums ?? []
-      : targetAlbumId ? (sections.albums ?? []).filter(row => row.album_id === targetAlbumId) : [];
+      ? (sections.albums ?? []).slice(0, 1)
+      : targetAlbumId ? (sections.albums ?? []).filter(row => row.album_id === targetAlbumId).slice(0, 1) : [];
     if (scope.type !== 'ALBUM' && !spaceRow) return null;
     if (targetAlbumId && !albumRows.some(row => row.album_id === targetAlbumId && row.space_id === (scope.type === 'ALBUM' ? row.space_id : scope.id))) return null;
     return {
