@@ -103,6 +103,7 @@ export function LanAudioPanel({ scope, title }: Props) {
 
   const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'>) => {
     const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: Date.now() };
+    hostStateRef.current = state;
     setHostState(state);
     const payload = new TextEncoder().encode(JSON.stringify({
       type: 'momentia-audio-state', sequence: state.sequence, trackReference: state.trackReference,
