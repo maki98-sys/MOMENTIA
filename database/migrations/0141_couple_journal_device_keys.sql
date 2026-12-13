@@ -20,6 +20,7 @@ CREATE TABLE couple_space_device_key_envelopes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   space_id uuid NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_owner_user_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   device_id uuid NOT NULL,
   key_version integer NOT NULL CHECK (key_version>0),
   algorithm text NOT NULL CHECK (algorithm='X25519-HKDF-SHA256-AES256GCM'),
