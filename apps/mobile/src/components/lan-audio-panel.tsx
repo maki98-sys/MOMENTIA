@@ -53,6 +53,7 @@ type Props = { scope: LanAuthorizationScope; title: string };
 export function LanAudioPanel({ scope, title }: Props) {
   const [instanceId, setInstanceId] = useState('');
   const [peers, setPeers] = useState<LanPeer[]>([]);
+  const [selectedPeer, setSelectedPeer] = useState<LanPeer | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -136,6 +137,7 @@ export function LanAudioPanel({ scope, title }: Props) {
       hostRef.current?.stop(); hostRef.current = null; connectionRef.current?.close(); connectionRef.current = null;
       await refreshAuthorizedSnapshot().catch(() => undefined);
       if (!await scopeIsActive(scope)) throw new Error('No hay una membresía activa guardada para este espacio.');
+      setSelectedPeer(peer);
       const secret = await createLanPairingSecret();
       const host = await startLanAuthenticatedHost({
         instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope, authorize,
@@ -250,7 +252,7 @@ export function LanAudioPanel({ scope, title }: Props) {
           <Pressable onPress={() => { setScanning(false); scannedRef.current = false; }} style={styles.cancel}><Text style={styles.buttonText}>Cancelar escaneo</Text></Pressable>
         </View> : null}
         {qrPayload ? <Pressable onPress={close} style={styles.close}><Text style={styles.closeText}>Cancelar QR</Text></Pressable> : null}
-        {qrPayload ? <View style={styles.qr}><QRCode value={qrPayload} size={190} backgroundColor="#FFFFFF" color="#10131A" /><Text style={styles.description}>QR de un solo uso para {peers.find(peer => peer.instanceId === hostRef.current?.['expectedPeerInstanceId'])?.name ?? 'el dispositivo seleccionado'}.</Text></View> : null}
+        {qrPayload ? <View style={styles.qr}><QRCode value={qrPayload} size={190} backgroundColor="#FFFFFF" color="#10131A" /><Text style={styles.description}>QR de un solo uso para {selectedPeer?.name ?? 'el dispositivo seleccionado'}.</Text></View> : null}
         {peers.map(peer => <View key={peer.instanceId} style={styles.peer}>
           <View style={{flex:1}}><Text style={styles.peerName}>{peer.name}</Text><Text style={styles.peerMeta}>{peer.address}:{peer.port}</Text></View>
           <Pressable disabled={busy || !!qrPayload} onPress={() => void prepareHost(peer)} style={styles.peerButton}><Text style={styles.peerButtonText}>Crear QR</Text></Pressable>
