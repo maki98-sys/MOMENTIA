@@ -66,7 +66,9 @@ export function LanBundleReview({ scope, spaceName }: Props) {
       });
       const postRows = Array.isArray(sections.posts) ? sections.posts as Array<Record<string, unknown>> : [];
       const samples = postRows.slice(0, 3).map(row => typeof row.body === 'string' ? row.body.slice(0, 140) : '[Publicación sin texto]');
-      return { exportedAt: bundle.exportedAt, counts, samples };
+      const mediaFiles = Array.isArray((bundle as { mediaFiles?: unknown[] }).mediaFiles) ? (bundle as { mediaFiles: Array<{fileName?:string}> }).mediaFiles : [];
+      counts.push({ section: 'mediaFiles', count: mediaFiles.length });
+      return { exportedAt: bundle.exportedAt, counts, samples, mediaNames: mediaFiles.map(file => file.fileName ?? 'Fotografía') };
     } catch {
       return null;
     }
@@ -154,6 +156,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
                 <Text style={styles.previewMeta}>Exportado: {summary.exportedAt ? formatReceivedAt(summary.exportedAt) : 'Fecha no disponible'}</Text>
                 {summary.counts.map(entry => <Text key={entry.section} style={styles.previewMeta}>{entry.section}: {entry.count} registros</Text>)}
                 {summary.samples.map((sample, index) => <Text key={index} style={styles.previewSample} numberOfLines={3}>{sample}</Text>)}
+                {summary.mediaNames.map((name, index) => <Text key={'media-'+index} style={styles.previewMeta}>Fotografía: {name}</Text>)}
               </View>
             ) : <Text style={styles.previewError}>No se pudo leer la vista previa. El paquete permanece pendiente.</Text>;
           })() : null}
