@@ -5,7 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { createLanPairingSecret } from '../storage/lan-handshake';
 import { startLanDiscovery, type LanDiscoverySession, type LanPeer } from '../storage/lan-discovery';
-import { connectLanAuthenticatedPeer, startLanAuthenticatedHost, type LanAuthenticatedHost } from '../storage/lan-session';
+import { connectLanAuthenticatedPeer, startLanAuthenticatedGroupHost, type LanAuthenticatedGroupHost } from '../storage/lan-session';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import type { LanTcpSecureConnection } from '../storage/lan-tcp-transport';
 import type { LanSecureFrame } from '../storage/lan-secure-channel';
@@ -19,12 +19,8 @@ import {
 
 type SpaceRow = { id: string; type: 'EVENT'|'CIRCLE'|'COUPLE'; status: string };
 type AudioState = {
-  sequence: number;
-  trackReference: string | null;
-  playbackState: 'playing'|'paused';
-  positionMs: number;
-  sentAt: number;
-  receivedAt: number;
+  sequence: number; trackReference: string | null; playbackState: 'playing'|'paused';
+  positionMs: number; sentAt: number;
 };
 
 async function scopeIsActive(scope: LanAuthorizationScope): Promise<boolean> {
@@ -37,15 +33,15 @@ function decodeAudioFrame(frame: LanSecureFrame): AudioState | null {
   try {
     const value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(frame.payload)) as Record<string, unknown>;
     if (value.type !== 'momentia-audio-state' || !Number.isSafeInteger(value.sequence)
-      || typeof value.playbackState !== 'string' || !['playing','paused'].includes(value.playbackState)
+      || !['playing','paused'].includes(String(value.playbackState))
       || !Number.isFinite(value.positionMs) || Number(value.positionMs) < 0
       || !Number.isFinite(value.sentAt) || Number(value.sentAt) <= 0
       || (value.trackReference !== null && typeof value.trackReference !== 'string')) return null;
     if (value.trackReference !== null && !decodeSharedLocalTrack(value.trackReference)) return null;
     return {
       sequence: Number(value.sequence), trackReference: value.trackReference as string | null,
-      playbackState: value.playbackState as 'playing'|'paused', positionMs: Number(value.positionMs),
-      sentAt: Number(value.sentAt), receivedAt: Date.now(),
+      playbackState: value.playbackState as 'playing'|'paused',
+      positionMs: Number(value.positionMs), sentAt: Number(value.sentAt),
     };
   } catch { return null; }
 }
@@ -55,24 +51,25 @@ type Props = { scope: LanAuthorizationScope; title: string };
 export function LanAudioPanel({ scope, title }: Props) {
   const [instanceId, setInstanceId] = useState('');
   const [peers, setPeers] = useState<LanPeer[]>([]);
-  const [selectedPeer, setSelectedPeer] = useState<LanPeer | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [qrPayload, setQrPayload] = useState('');
   const [connected, setConnected] = useState(false);
+  const [connectedCount, setConnectedCount] = useState(0);
   const [isHost, setIsHost] = useState(false);
   const [localTrack, setLocalTrack] = useState<LocalAudioTrack | null>(null);
   const [hostState, setHostState] = useState<AudioState>({
-    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, sentAt: Date.now(), receivedAt: Date.now(),
+    sequence: 0, trackReference: null, playbackState: 'paused', positionMs: 0, sentAt: Date.now(),
   });
   const [remoteState, setRemoteState] = useState<AudioState | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [clockNow, setClockNow] = useState(Date.now());
   const discoveryRef = useRef<LanDiscoverySession | null>(null);
-  const hostRef = useRef<LanAuthenticatedHost | null>(null);
-  const connectionRef = useRef<LanTcpSecureConnection | null>(null);
+  const hostRef = useRef<LanAuthenticatedGroupHost | null>(null);
+  const clientConnectionRef = useRef<LanTcpSecureConnection | null>(null);
+  const hostConnectionsRef = useRef<Map<string,LanTcpSecureConnection>>(new Map());
   const sequenceRef = useRef(0);
   const scannedRef = useRef(false);
   const player = useAudioPlayer(localTrack?.uri ?? null, { updateInterval: 500 });
@@ -85,7 +82,9 @@ export function LanAudioPanel({ scope, title }: Props) {
     return () => {
       discoveryRef.current?.stop();
       hostRef.current?.stop();
-      connectionRef.current?.close();
+      clientConnectionRef.current?.close();
+      for (const connection of hostConnectionsRef.current.values()) connection.close();
+      hostConnectionsRef.current.clear();
     };
   }, []);
 
@@ -99,29 +98,32 @@ export function LanAudioPanel({ scope, title }: Props) {
     return scopeIsActive(requested);
   }, [instanceId, scope.type, scope.id]);
 
-  const sendState = useCallback((next: Omit<AudioState,'sequence'|'receivedAt'|'sentAt'>) => {
-    const now = Date.now();
-    const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: now, receivedAt: now };
+  const sendState = useCallback((next: Omit<AudioState,'sequence'|'sentAt'>) => {
+    const state: AudioState = { ...next, sequence: ++sequenceRef.current, sentAt: Date.now() };
     setHostState(state);
-    try {
-      connectionRef.current?.send('control', new TextEncoder().encode(JSON.stringify({
-        type: 'momentia-audio-state', sequence: state.sequence, trackReference: state.trackReference,
-        playbackState: state.playbackState, positionMs: state.positionMs, sentAt: state.sentAt,
-      })));
-    } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo enviar el control de audio LAN.'); }
+    const payload = new TextEncoder().encode(JSON.stringify({
+      type: 'momentia-audio-state', sequence: state.sequence, trackReference: state.trackReference,
+      playbackState: state.playbackState, positionMs: state.positionMs, sentAt: state.sentAt,
+    }));
+    const connections = hostConnectionsRef.current.size
+      ? [...hostConnectionsRef.current.values()]
+      : clientConnectionRef.current ? [clientConnectionRef.current] : [];
+    for (const connection of connections) {
+      try { connection.send('control', payload); }
+      catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo enviar el control de audio LAN.'); }
+    }
   }, []);
 
   const handleFrame = useCallback((frame: LanSecureFrame) => {
-    if (isHost) return;
     const next = decodeAudioFrame(frame);
     if (!next || next.sequence <= sequenceRef.current) return;
     sequenceRef.current = next.sequence;
     setRemoteState(next);
-  }, [isHost]);
+  }, []);
 
   const startDiscovery = async () => {
     if (discovering) return;
-    setPeers([]); setNotice('Buscando teléfonos Momentia en la red local…');
+    setPeers([]); setNotice('Buscando el teléfono anfitrión en la red local…');
     try {
       const session = await startLanDiscovery({
         onPeer(peer) { setPeers(current => [...current.filter(item => item.instanceId !== peer.instanceId), peer]); },
@@ -129,35 +131,51 @@ export function LanAudioPanel({ scope, title }: Props) {
         onError(error) { setNotice(error.message); },
       });
       discoveryRef.current = session; setDiscovering(true);
-      setNotice('Descubrimiento activo. Selecciona el teléfono con el que compartirás música.');
+      setNotice('Descubrimiento activo. Escanea el QR que muestra el anfitrión.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo iniciar LAN.'); }
   };
 
-  const prepareHost = async (peer: LanPeer) => {
+  const prepareHost = async () => {
     if (!instanceId) return;
     setBusy(true); setNotice('');
     try {
-      hostRef.current?.stop(); hostRef.current = null; connectionRef.current?.close(); connectionRef.current = null;
+      hostRef.current?.stop(); hostRef.current = null;
+      clientConnectionRef.current?.close(); clientConnectionRef.current = null;
+      for (const connection of hostConnectionsRef.current.values()) connection.close();
+      hostConnectionsRef.current.clear();
+      setConnected(false); setConnectedCount(0); setRemoteState(null);
       await refreshAuthorizedSnapshot().catch(() => undefined);
       if (!await scopeIsActive(scope)) throw new Error('No hay una membresía activa guardada para este espacio.');
-      setSelectedPeer(peer);
       const secret = await createLanPairingSecret();
-      const host = await startLanAuthenticatedHost({
-        instanceId, expectedPeerInstanceId: peer.instanceId, pairingSecret: secret, scope, authorize,
-        onFrame: handleFrame,
-        onError(error) { setNotice(error.message + ' Genera un QR nuevo.'); hostRef.current?.stop(); hostRef.current = null; setQrPayload(''); },
-        onClose() { connectionRef.current = null; setConnected(false); setIsHost(false); setScanning(false); sequenceRef.current = 0; hostRef.current?.stop(); hostRef.current = null; },
-        onConnection(connection) {
-          connectionRef.current = connection; setConnected(true); setIsHost(true);
-          setQrPayload(''); setScanning(false); stopDiscovery();
+      const expiresAt = Date.now() + 120_000;
+      const host = await startLanAuthenticatedGroupHost({
+        instanceId, pairingSecret: secret, scope, authorize, expiresAt, maxPeers: 4,
+        onFrame(_peerId, frame) { handleFrame(frame); },
+        onError(error) { setNotice(error.message); },
+        onClose(peerId) {
+          hostConnectionsRef.current.delete(peerId);
+          const count = hostConnectionsRef.current.size;
+          setConnectedCount(count); setConnected(count > 0);
+        },
+        onExpired() {
+          hostRef.current = null; hostConnectionsRef.current.clear();
+          setConnected(false); setConnectedCount(0); setIsHost(false); setQrPayload('');
+          setNotice('La invitación de grupo expiró o se cerró. Genera un QR nuevo.');
+        },
+        onConnection(peerId, connection) {
+          hostConnectionsRef.current.set(peerId, connection);
+          const count = hostConnectionsRef.current.size;
+          setConnectedCount(count); setConnected(true); setIsHost(true);
           const state = hostState;
           sendState({ trackReference: state.trackReference, playbackState: state.playbackState, positionMs: state.positionMs });
-          setNotice('Conexión local autenticada y cifrada. El anfitrión controla la reproducción.');
+          setNotice(`Teléfonos conectados: ${count}/4. El anfitrión controla la reproducción.`);
         },
       });
-      hostRef.current = host;
-      setQrPayload(encodeLanPairingCode({ protocol:'MOMENTIA-LAN-PAIR',version:1,instanceId,secret,scope,port:host.port }));
-      setNotice('Muestra el QR únicamente al teléfono elegido. El código se consume en el primer intento.');
+      hostRef.current = host; setIsHost(true);
+      setQrPayload(encodeLanPairingCode({
+        protocol:'MOMENTIA-LAN-PAIR',version:1,instanceId,secret,scope,port:host.port,expiresAt,
+      }));
+      setNotice('QR grupal temporal: hasta cuatro teléfonos durante dos minutos. Cada teléfono debe tener el mismo archivo musical.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo preparar la sesión de audio LAN.'); }
     finally { setBusy(false); }
   };
@@ -172,10 +190,13 @@ export function LanAudioPanel({ scope, title }: Props) {
       const connection = await connectLanAuthenticatedPeer({
         instanceId, expectedPeerInstanceId: code.instanceId, pairingSecret: code.secret,
         host: peer.address, port: peer.port, scope, authorize, onFrame: handleFrame,
-        onClose() { connectionRef.current = null; setConnected(false); setIsHost(false); setScanning(false); sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.'); },
+        onClose() {
+          clientConnectionRef.current = null; setConnected(false); setIsHost(false);
+          sequenceRef.current = 0; setNotice('La sesión de audio LAN se cerró.');
+        },
       });
-      connectionRef.current = connection; setConnected(true); setIsHost(false); setScanning(false); stopDiscovery();
-      setNotice('Conectado. Selecciona en este teléfono el mismo archivo de audio que eligió el anfitrión.');
+      clientConnectionRef.current = connection; setConnected(true); setIsHost(false); setScanning(false);
+      stopDiscovery(); setNotice('Conectado al anfitrión. Selecciona el mismo archivo local para participar.');
     } catch (error) { scannedRef.current = false; setNotice(error instanceof Error ? error.message : 'No se pudo conectar por LAN.'); }
     finally { setBusy(false); }
   };
@@ -195,7 +216,7 @@ export function LanAudioPanel({ scope, title }: Props) {
       if (!picked) return;
       setLocalTrack(picked);
       if (isHost) sendState({ trackReference: encodeSharedLocalTrack(picked), playbackState: 'paused', positionMs: 0 });
-      setNotice(isHost ? 'Pista local anunciada al teléfono conectado.' : 'Comprueba que la huella coincide con la pista del anfitrión.');
+      setNotice(isHost ? 'Pista local anunciada a los teléfonos conectados.' : 'Comprueba que la huella coincide con la pista del anfitrión.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo seleccionar música local.'); }
     finally { setBusy(false); }
   };
@@ -204,7 +225,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   const sharedTrack = currentState?.trackReference ? decodeSharedLocalTrack(currentState.trackReference) : null;
   const trackReady = !!currentState?.trackReference && matchesSharedLocalTrack(localTrack, currentState.trackReference);
   const synchronizedPosition = currentState
-    ? currentState.positionMs + (currentState.playbackState === 'playing' ? Math.max(0, clockNow - currentState.receivedAt) : 0)
+    ? currentState.positionMs + (currentState.playbackState === 'playing' ? Math.max(0, clockNow - currentState.sentAt) : 0)
     : 0;
 
   useEffect(() => {
@@ -238,44 +259,55 @@ export function LanAudioPanel({ scope, title }: Props) {
   };
 
   const close = () => {
-    connectionRef.current?.close(); connectionRef.current = null;
+    clientConnectionRef.current?.close(); clientConnectionRef.current = null;
     hostRef.current?.stop(); hostRef.current = null;
-    stopDiscovery(); setConnected(false); setIsHost(false); setQrPayload(''); setRemoteState(null);
-    setNotice('Sesión LAN cerrada. Para reconectar debes generar un QR nuevo.');
+    for (const connection of hostConnectionsRef.current.values()) connection.close();
+    hostConnectionsRef.current.clear();
+    stopDiscovery(); setConnected(false); setConnectedCount(0); setIsHost(false);
+    setScanning(false); setQrPayload(''); setRemoteState(null); sequenceRef.current = 0;
+    setNotice('Sesión LAN cerrada.');
   };
+
+  const hostExpiry = qrPayload ? decodeLanPairingCode(qrPayload, scope).expiresAt : undefined;
 
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Social Audio local · {title}</Text>
       <Text style={styles.description}>La música sale de la biblioteca local de cada teléfono. Solo se sincronizan la pista identificada por huella, el estado y la posición; no se envía el archivo musical.</Text>
-      {!connected ? <>
+      {!isHost && !connected ? <>
         <View style={styles.actions}>
-          <Pressable disabled={busy} onPress={() => void startDiscovery()} style={styles.button}><Text style={styles.buttonText}>{discovering ? 'Buscando…' : 'Buscar teléfonos cercanos'}</Text></Pressable>
+          <Pressable disabled={busy} onPress={() => void prepareHost()} style={styles.button}><Text style={styles.buttonText}>Crear QR para grupo</Text></Pressable>
+          <Pressable disabled={busy} onPress={() => void startDiscovery()} style={styles.button}><Text style={styles.buttonText}>{discovering ? 'Buscando…' : 'Buscar anfitrión'}</Text></Pressable>
           <Pressable disabled={busy || peers.length === 0} onPress={() => void beginScan()} style={styles.button}><Text style={styles.buttonText}>Escanear QR</Text></Pressable>
         </View>
         {scanning ? <View style={styles.camera}>
           <CameraView style={StyleSheet.absoluteFill} barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={scanQr} />
           <Pressable onPress={() => { setScanning(false); scannedRef.current = false; }} style={styles.cancel}><Text style={styles.buttonText}>Cancelar escaneo</Text></Pressable>
         </View> : null}
-        {qrPayload ? <Pressable onPress={close} style={styles.close}><Text style={styles.closeText}>Cancelar QR</Text></Pressable> : null}
-        {qrPayload ? <View style={styles.qr}><QRCode value={qrPayload} size={190} backgroundColor="#FFFFFF" color="#10131A" /><Text style={styles.description}>QR de un solo uso para {selectedPeer?.name ?? 'el dispositivo seleccionado'}.</Text></View> : null}
         {peers.map(peer => <View key={peer.instanceId} style={styles.peer}>
-          <View style={{flex:1}}><Text style={styles.peerName}>{peer.name}</Text><Text style={styles.peerMeta}>{peer.address}:{peer.port}</Text></View>
-          <Pressable disabled={busy || !!qrPayload} onPress={() => void prepareHost(peer)} style={styles.peerButton}><Text style={styles.peerButtonText}>Crear QR</Text></Pressable>
+          <Text style={styles.peerName}>{peer.name}</Text><Text style={styles.peerMeta}>{peer.address}:{peer.port}</Text>
         </View>)}
-      </> : <>
-        <Text style={styles.connected}>{isHost ? 'Anfitrión local conectado' : 'Conectado al anfitrión'}</Text>
+      </> : null}
+      {isHost ? <>
+        {qrPayload ? <View style={styles.qr}>
+          <QRCode value={qrPayload} size={190} backgroundColor="#FFFFFF" color="#10131A" />
+          <Text style={styles.description}>QR de grupo · expira {hostExpiry ? new Date(hostExpiry).toLocaleTimeString() : 'pronto'} · máximo 4 teléfonos.</Text>
+        </View> : null}
+        <Text style={styles.connected}>Anfitrión local · {connectedCount}/4 teléfonos conectados</Text>
+      </> : null}
+      {connected && !isHost ? <Text style={styles.connected}>Conectado al anfitrión</Text> : null}
+      {isHost || connected ? <>
         <Pressable disabled={busy} onPress={() => void chooseTrack()} style={styles.button}><Text style={styles.buttonText}>{localTrack ? 'Cambiar pista local' : 'Elegir música de este teléfono'}</Text></Pressable>
         <Text style={styles.track}>{sharedTrack?.name ?? 'El anfitrión aún no ha seleccionado una pista.'}</Text>
         <Text style={styles.description}>{trackReady ? 'Huella de audio coincidente en este teléfono.' : 'Selecciona exactamente el mismo archivo local para participar.'}</Text>
         <Text style={styles.description}>Posición sincronizada: {Math.floor(synchronizedPosition/1000)} s</Text>
         {isHost ? <View style={styles.actions}>
-          <Pressable disabled={!trackReady || busy} onPress={() => hostControl('playing')} style={styles.button}><Text style={styles.buttonText}>Reproducir</Text></Pressable>
-          <Pressable disabled={!trackReady || busy} onPress={() => hostControl('paused')} style={styles.button}><Text style={styles.buttonText}>Pausar</Text></Pressable>
-          <Pressable disabled={!trackReady || busy} onPress={() => sendState({trackReference:currentState?.trackReference??null,playbackState:'paused',positionMs:Math.round(playerStatus.currentTime*1000)})} style={styles.button}><Text style={styles.buttonText}>Alinear posición</Text></Pressable>
+          <Pressable disabled={!trackReady || busy || connectedCount === 0} onPress={() => hostControl('playing')} style={styles.button}><Text style={styles.buttonText}>Reproducir</Text></Pressable>
+          <Pressable disabled={!trackReady || busy || connectedCount === 0} onPress={() => hostControl('paused')} style={styles.button}><Text style={styles.buttonText}>Pausar</Text></Pressable>
+          <Pressable disabled={!trackReady || busy || connectedCount === 0} onPress={() => sendState({trackReference:currentState?.trackReference??null,playbackState:currentState?.playbackState??'paused',positionMs:Math.round(playerStatus.currentTime*1000)})} style={styles.button}><Text style={styles.buttonText}>Alinear posición</Text></Pressable>
         </View> : null}
-        <Pressable onPress={close} style={styles.close}><Text style={styles.closeText}>Salir de la sesión LAN</Text></Pressable>
-      </>}
+        <Pressable onPress={close} style={styles.close}><Text style={styles.closeText}>Cerrar sesión LAN</Text></Pressable>
+      </> : null}
       {!!notice ? <Text style={styles.notice}>{notice}</Text> : null}
       {busy ? <ActivityIndicator color="#D6E4FF" style={{marginTop:10}} /> : null}
     </View>
@@ -292,9 +324,8 @@ const styles = StyleSheet.create({
   camera:{height:260,overflow:'hidden',borderRadius:12,marginTop:12,backgroundColor:'#000000'},
   cancel:{position:'absolute',bottom:10,alignSelf:'center',backgroundColor:'#D6E4FF',padding:10,borderRadius:8},
   qr:{alignItems:'center',gap:10,padding:12,backgroundColor:'#252D3B',borderRadius:12,marginTop:12},
-  peer:{flexDirection:'row',alignItems:'center',gap:10,paddingVertical:9,borderBottomWidth:1,borderBottomColor:'#30394A'},
+  peer:{paddingVertical:8,borderBottomWidth:1,borderBottomColor:'#30394A'},
   peerName:{color:'#FFFFFF',fontSize:11,fontWeight:'700'},peerMeta:{color:'#AAB4C5',fontSize:9,marginTop:3},
-  peerButton:{backgroundColor:'#30394A',borderRadius:9,padding:10},peerButtonText:{color:'#FFFFFF',fontSize:10,fontWeight:'700'},
   connected:{color:'#9BC7A5',fontSize:11,fontWeight:'800',marginTop:10},track:{color:'#FFFFFF',fontSize:13,fontWeight:'700',marginTop:12},
   close:{alignSelf:'center',padding:12,marginTop:7},closeText:{color:'#F0A09A',fontSize:10,fontWeight:'700'},
   notice:{color:'#C5D0E0',fontSize:10,lineHeight:15,marginTop:12},
