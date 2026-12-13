@@ -152,7 +152,7 @@ export default function AudioScreen() {
   const joinSession = () => {
     if (!session) return;
     void run(async () => {
-      await apiRequest(`/audio-sessions/${encodeURIComponent(session.id)}/join`, { method: 'POST });
+      await apiRequest(`/audio-sessions/${encodeURIComponent(session.id)}/join`, { method: 'POST' });
       setSession(await apiRequest<AudioSession>(`/audio-sessions/${encodeURIComponent(session.id)}`));
       realtime.current?.join(session.id);
     });
@@ -284,7 +284,7 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#98A5BA', fontSize: 10, letterSpacing: 2, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800', marginTop: 10 },
   subtitle: { color: '#AAB4C5', fontSize: 14, lineHeight: 21, marginTop: 8 }, panel: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 18, padding: 16, marginTop: 22 },
   sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginBottom: 10 }, muted: { color: '#AAB4C5', fontSize: 12, lineHeight: 18 },
-  spaceList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 14 }, spaceChip: { backgroundColor: '#252D3B', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderColor: '#394457 },
+  spaceList: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 14 }, spaceChip: { backgroundColor: '#252D3B', borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, borderWidth: 1, borderColor: '#394457' },
   spaceSelected: { backgroundColor: '#D6E4FF', borderColor: '#D6E4FF' }, spaceText: { color: '#D2D9E5', fontSize: 11, fontWeight: '700' }, spaceTextSelected: { color: '#10131A' },
   primary: { backgroundColor: '#D6E4FF', borderRadius: 12, padding: 14, alignItems: 'center', marginTop: 8 }, primaryText: { color: '#10131A', fontSize: 12, fontWeight: '800' },
   note: { color: '#8290A5', fontSize: 10, lineHeight: 15, marginTop: 12 }, sessionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
