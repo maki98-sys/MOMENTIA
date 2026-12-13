@@ -151,18 +151,25 @@ describe('SyncService', () => {
       .mockResolvedValueOnce({rowCount:1,rows:[{total:0}]}) // quota
       .mockResolvedValueOnce({rowCount:1,rows:[space]}) // space
       .mockResolvedValueOnce({rowCount:1,rows:[]}) // owner membership
-      .mockResolvedValueOnce({rowCount:1,rows:[]}) // event/circle details
-      .mockResolvedValueOnce({rowCount:1,rows:[]}); // successful receipt
+      .mockResolvedValueOnce({rowCount:1,rows:[]}); // event/circle details
+    if (payload.type === 'EVENT') {
+      clientQuery.mockResolvedValueOnce({rowCount:1,rows:[]}); // default shared event album
+    }
+    clientQuery.mockResolvedValueOnce({rowCount:1,rows:[]}); // successful receipt
     await expect(service.push('user-1',{operations:[{
       operationId,type:'space.create',payload,
     }]})).resolves.toMatchObject({
       accepted:1,rejected:0,
       results:[{operationId,state:'succeeded',result:{entityType:'space',id:'space-1',memberCount:1}}],
     });
-    expect(clientQuery).toHaveBeenCalledTimes(8);
+    expect(clientQuery).toHaveBeenCalledTimes(payload.type === 'EVENT' ? 9 : 8);
     expect(clientQuery.mock.calls[4][0]).toContain('INSERT INTO spaces');
     expect(clientQuery.mock.calls[5][0]).toContain('INSERT INTO space_memberships');
     expect(clientQuery.mock.calls[6][0]).toContain(payload.type==='EVENT'?'INSERT INTO event_details':'INSERT INTO circle_details');
+    if (payload.type === 'EVENT') {
+      expect(clientQuery.mock.calls[7][0]).toContain('INSERT INTO space_albums');
+      expect(clientQuery.mock.calls[7][0]).toContain('Momentos del evento');
+    }
   });
 
   it('rejects an offline event whose end time is equal to its start time', async () => {
