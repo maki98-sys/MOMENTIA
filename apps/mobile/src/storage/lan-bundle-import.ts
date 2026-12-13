@@ -1,3 +1,4 @@
+import * as FileSystem from 'expo-file-system/legacy';
 import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import type * as SQLite from 'expo-sqlite';
@@ -85,7 +86,9 @@ export async function importStagedLanBundle(
   const db = await getDatabase();
   let result: LanBundleImportResult | undefined;
 
-  await db.withTransactionAsync(async () => {
+  const createdFiles: string[] = [];
+  try {
+    await db.withTransactionAsync(async () => {
     const existingImport = await db.getFirstAsync<ImportedBundleRow>(
       `SELECT transfer_id,scope_type,scope_id,sha256,byte_length,imported_at,record_count,section_counts_json
        FROM lan_imported_bundles WHERE transfer_id=?`,
@@ -149,6 +152,38 @@ export async function importStagedLanBundle(
       recordCount += rows.length;
     }
 
+    const mediaFiles = bundle.mediaFiles ?? [];
+    const targetSpaceId = scope.type === 'ALBUM'
+      ? String(bundle.sections.albums?.[0]?.space_id ?? '')
+      : scope.id;
+    if (!UUID.test(targetSpaceId)) throw new Error('El paquete LAN no identifica el espacio propietario de las fotografías.');
+    if (mediaFiles.length > 0) {
+      const root = FileSystem.documentDirectory;
+      if (!root) throw new Error('El almacenamiento local no está disponible para guardar fotografías recibidas.');
+      const directory = root + 'momentia-media/';
+      await FileSystem.makeDirectoryAsync(directory, { intermediates: true }).catch(() => undefined);
+      for (let index = 0; index < mediaFiles.length; index += 1) {
+        const media = mediaFiles[index];
+        const extension = ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif'} as Record<string,string>)[media.mimeType];
+        const destination = directory + 'lan-' + transferId + '-' + index + '.' + extension;
+        await FileSystem.writeAsStringAsync(destination, media.dataBase64, { encoding: FileSystem.EncodingType.Base64 });
+        createdFiles.push(destination);
+        const targetAlbumId = media.targetAlbumId ?? (scope.type === 'ALBUM' ? scope.id : null);
+        const createdAt = new Date().toISOString();
+        const draftId = 'lan-' + transferId + '-' + index;
+        await db.runAsync(
+          `INSERT INTO media_drafts(
+            draft_id,local_uri,file_name,mime_type,size_bytes,captured_at,created_at,sync_state,
+            target_space_id,target_album_id,album_attach_state
+          ) VALUES(?,?,?,?,?,? ,?,'LOCAL_ONLY',?,?,?)`,
+          [draftId,destination,media.fileName,media.mimeType,media.sizeBytes,media.capturedAt ?? null,
+            createdAt,targetSpaceId,targetAlbumId,targetAlbumId ? 'PENDING' : 'NOT_REQUIRED'],
+        );
+      }
+      sectionCounts.mediaFiles = mediaFiles.length;
+      recordCount += mediaFiles.length;
+    }
+
     const importedAt = new Date().toISOString();
     await db.runAsync(
       `INSERT INTO lan_imported_bundles(
@@ -186,7 +221,11 @@ export async function importStagedLanBundle(
       recordCount,
       sectionCounts,
     };
-  });
+    });
+  } catch (error) {
+    await Promise.all(createdFiles.map(path => FileSystem.deleteAsync(path, { idempotent: true }).catch(() => undefined)));
+    throw error;
+  }
 
   if (!result) throw new Error('La importación LAN no produjo un resultado.');
   return result;
