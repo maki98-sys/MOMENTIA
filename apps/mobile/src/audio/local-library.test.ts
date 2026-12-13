@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import test from 'node:test';
 import { decodeSharedLocalTrack, encodeSharedLocalTrack, matchesSharedLocalTrack, type LocalAudioTrack } from './local-library';
 
 const track: LocalAudioTrack = {
@@ -8,23 +9,21 @@ const track: LocalAudioTrack = {
   sha256: 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNO12345678',
 };
 
-describe('local Social Audio track references', () => {
-  it('shares metadata and content hash without exposing a device file URI', () => {
-    const reference = encodeSharedLocalTrack(track);
-    expect(reference).not.toContain('file://');
-    expect(decodeSharedLocalTrack(reference)).toEqual({
-      version: 1, name: track.name, size: track.size, sha256: track.sha256,
-    });
+test('shares metadata and content hash without exposing a device file URI', () => {
+  const reference = encodeSharedLocalTrack(track);
+  assert.equal(reference.includes('file://'), false);
+  assert.deepEqual(decodeSharedLocalTrack(reference), {
+    version: 1, name: track.name, size: track.size, sha256: track.sha256,
   });
+});
 
-  it('matches the same local audio bytes on another device', () => {
-    const reference = encodeSharedLocalTrack(track);
-    expect(matchesSharedLocalTrack({ ...track, uri: 'content://different-device-uri' }, reference)).toBe(true);
-    expect(matchesSharedLocalTrack({ ...track, sha256: 'differenthashdifferenthashdifferenthash123456' }, reference)).toBe(false);
-  });
+test('matches the same local audio bytes on another device', () => {
+  const reference = encodeSharedLocalTrack(track);
+  assert.equal(matchesSharedLocalTrack({ ...track, uri: 'content://different-device-uri' }, reference), true);
+  assert.equal(matchesSharedLocalTrack({ ...track, sha256: 'differenthashdifferenthashdifferenthash123456' }, reference), false);
+});
 
-  it('rejects provider URLs and malformed local references', () => {
-    expect(decodeSharedLocalTrack('https://spotify.example/track')).toBeNull();
-    expect(decodeSharedLocalTrack('momentia-local-v1:%%%')).toBeNull();
-  });
+test('rejects provider URLs and malformed local references', () => {
+  assert.equal(decodeSharedLocalTrack('https://spotify.example/track'), null);
+  assert.equal(decodeSharedLocalTrack('momentia-local-v1:%%%'), null);
 });
