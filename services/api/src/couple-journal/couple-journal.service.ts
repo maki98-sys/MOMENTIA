@@ -302,8 +302,10 @@ export class CoupleJournalService {
    if(keyOwnerUserId!==userId){
     if(target.rows[0].user_id!==userId||!sourceDeviceId) throw new BadRequestException('Only the key owner may provision a partner device.');
     const source=await client.query(
-     `SELECT 1 FROM couple_space_device_key_envelopes
-      WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND key_version=$4 AND key_owner_user_id=$5`,
+     `SELECT 1 FROM couple_space_device_key_envelopes e
+      JOIN couple_journal_device_keys d
+        ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
+      WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3 AND e.key_version=$4 AND e.key_owner_user_id=$5`,
      [spaceId,userId,sourceDeviceId,keyVersion,keyOwnerUserId]);
     if(!source.rowCount) throw new ConflictException('This device cannot re-wrap a journal key it does not already hold.');
    }
@@ -398,8 +400,10 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const ownEnvelope=await client.query(
-    `SELECT 1 FROM couple_space_device_key_envelopes
-     WHERE space_id=$1 AND user_id=$2 AND device_id=$3 AND key_version=$4`,
+    `SELECT 1 FROM couple_space_device_key_envelopes e
+     JOIN couple_journal_device_keys d
+       ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
+     WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3 AND e.key_version=$4`,
     [spaceId,userId,deviceId,keyVersion]);
    if(!ownEnvelope.rowCount) throw new ConflictException('This device has no envelope for the requested journal key.');
    const result=await client.query(
