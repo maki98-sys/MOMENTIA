@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { DatabaseService } from '../src/database/database.service';
 import { AlbumsService } from '../src/albums/albums.service';
 import { TimelineService } from '../src/timeline/timeline.service';
+import { EventInvitationsService } from '../src/spaces/event-invitations.service';
 
 describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
   const databaseUrl = process.env.DATABASE_URL;
@@ -12,6 +13,7 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
   const db = new DatabaseService(pool);
   const albums = new AlbumsService(db);
   const timeline = new TimelineService(db);
+  const invitations = new EventInvitationsService(db);
   let ownerId: string;
   let moderatorId: string;
   let memberId: string;
@@ -61,9 +63,8 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
       await client.query(
         `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
          VALUES($1,$2,'owner','active',now()),($1,$3,'moderator','active',now()),
-               ($1,$4,'member','active',now()),($1,$5,'member','active',now()),
-               ($1,$6,'guest','active',now())`,
-        [spaceId, ownerId, moderatorId, memberId, peerId, guestId],
+               ($1,$4,'member','active',now()),($1,$5,'member','active',now())`,
+        [spaceId, ownerId, moderatorId, memberId, peerId],
       );
       await client.query(
         `INSERT INTO media_assets(id,owner_id,storage_key_original,mime_type_detected,size_bytes,checksum_sha256,status)
@@ -98,7 +99,21 @@ describe('Collaborative albums and timeline privacy (PostgreSQL)', () => {
     await pool.end();
   });
 
-  it('allows active guests to contribute only their own ready media to member-visible albums', async () => {
+  it('redeems a guest event invite and allows contribution only of the guest own ready media', async () => {
+    // Exercise the actual guest journey: owner creates the invitation, guest redeems it,
+    // then contributes a ready photo to the member-visible album.
+    const invite = await invitations.createLink(ownerId, spaceId, {
+      role: 'guest',
+      maxUses: 1,
+      expiresInHours: 24,
+    });
+    await expect(invitations.redeemLink(guestId, { token: invite.token })).resolves.toMatchObject({
+      spaceId,
+      role: 'guest',
+      uses: 1,
+      maxUses: 1,
+    });
+
     const item = await albums.addItem(guestId, spaceId, albumId, {
       mediaAssetId: guestMediaId,
       caption: 'Guest contribution',
