@@ -3,16 +3,23 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, Text
 import { apiRequest } from '../../src/api/client';
 import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../../src/storage/sync-pull';
 import { AudioRealtimeClient, type AudioConnectionState } from '../../src/audio/audio-realtime';
+import { estimateSynchronizedPositionMs } from '../../src/audio/playback-clock';
 
 type Space = { id: string; name: string; type: 'EVENT' | 'CIRCLE' | 'COUPLE'; status: string; role: string };
 type QueueItem = { id: string; added_by: string; provider_track_reference: string; position: number; state: 'queued' | 'current'; upvotes: number; downvotes: number; vote_score: number };
 type Participant = { user_id: string; role: string; display_name: string | null };
 type AudioSession = {
   id: string; space_id: string; host_user_id: string; state: 'created' | 'playing' | 'paused' | 'ended';
+  updated_at?: string;
   source_provider: string; position_ms: number; playback_state: string; server_version: number;
   current_item_id: string | null; queue: QueueItem[]; participants: Participant[];
 };
 type Account = { id: string };
+
+function formatPlaybackPosition(milliseconds: number) {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
+}
 
 const connectionLabels: Record<AudioConnectionState, string> = {
   disconnected: 'Desconectado', connecting: 'Conectando…', connected: 'En directo', reconnecting: 'Reconectando…',
@@ -28,6 +35,7 @@ export default function AudioScreen() {
   const [connection, setConnection] = useState<AudioConnectionState>('disconnected');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [clockNow, setClockNow] = useState(Date.now());
   const realtime = useRef<AudioRealtimeClient | null>(null);
 
   const loadSpaces = useCallback(async () => {
@@ -69,6 +77,12 @@ export default function AudioScreen() {
     });
     return () => { active = false; };
   }, [selectedSpace, refreshSession]);
+
+  useEffect(() => {
+    if (!session || session.playback_state !== 'playing') return;
+    const timer = setInterval(() => setClockNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [session?.id, session?.playback_state, session?.updated_at, session?.position_ms]);
 
   useEffect(() => {
     if (!session) {
@@ -180,6 +194,7 @@ export default function AudioScreen() {
   const isHost = !!session && session.host_user_id === userId;
   const isParticipant = !!session?.participants?.some(person => person.user_id === userId);
   const current = session?.queue?.find(item => item.id === session.current_item_id) ?? session?.queue?.find(item => item.state === 'current');
+  const synchronizedPosition = session ? estimateSynchronizedPositionMs(session, clockNow) : 0;
 
   return (
     <ScrollView style={styles.safe} contentContainerStyle={styles.content}>
@@ -224,6 +239,7 @@ export default function AudioScreen() {
             <Text style={styles.label}>SONANDO / SELECCIONADO</Text>
             <Text style={styles.trackName}>{current?.provider_track_reference ?? 'Aún no hay una pista seleccionada'}</Text>
             <Text style={styles.muted}>Proveedor: {session.source_provider} · {session.playback_state}</Text>
+            <Text style={styles.muted}>Posición de referencia compartida: {formatPlaybackPosition(synchronizedPosition)}</Text>
           </View>
           {isHost ? <View style={styles.controls}>
             <Pressable disabled={busy} onPress={() => playback('play', current?.id ?? session.queue.find(item => item.state === 'queued')?.id)} style={styles.control}><Text style={styles.controlText}>Reproducir estado</Text></Pressable>

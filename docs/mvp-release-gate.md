@@ -3,11 +3,11 @@
 **Baseline:** `main` at `f3fd927219be2320f258db23e4bff4bc11cb97b4` (2026-12-13; after PR #372).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
-## MVP product promise
+## V1 product promise
 
-A signed-in member can create or join a private event, invite other members, capture/select photos, upload them, add approved media to a collaborative album, and view the album with server-enforced membership permissions. The app retains authorized cached data and queues eligible work while offline; internet synchronization resumes when connectivity returns. A guest can participate through the guest web experience only within the invitation's granted scope.
+A signed-in member can use three primary services: **Eventos**, **Social Audio**, and **Álbum Digital**. Eventos supports social events, private couple experiences and invitation-only circles. Members can invite people, contribute photos to authorized collaborative albums, and revisit all accessible photos and event origins from their personal Digital Album. Social Audio provides shared sessions whose playback state and position are synchronized through an authorized music provider. Online/offline continuity is a transversal capability across the three services, including authorized cache and recoverable queued work.
 
-The MVP is not the complete Momentia vision. Couple journaling, Social Audio playback, full social-network growth features, production LAN transfer, monetization, and public store launch are outside the first release gate unless their acceptance criteria below are explicitly met.
+V1 is not the complete Momentia vision. The public social network, follower/feed growth features, expanded guest web participation, creator discovery, monetization and public store launch remain outside this product scope. A provider SDK/account and production credentials must be selected and configured before Social Audio can be accepted as real playback.
 
 ## Release-critical journeys
 
@@ -23,23 +23,26 @@ The MVP is not the complete Momentia vision. Couple journaling, Social Audio pla
 | MVP-08 | Offline continuity | SQLite cache, persistent operation/media queues, retry orchestrator and sync pull exist | Airplane-mode read works from authorized cache; queued changes recover after app restart; conflicts and revoked access are handled safely |
 | MVP-09 | Privacy and account safety | API authorization/E2E coverage, media access checks, session lifecycle and privacy endpoints exist | Security regression suite passes; no cross-member media or event access; deletion/export policy reviewed |
 | MVP-10 | Operational deployment | Docker, worker and CI workflows exist | Staging API, PostgreSQL, object storage and worker deployed with secrets/alerts/backups; restore drill succeeds |
+| MVP-11 | Personal Digital Album | Album API and membership-scoped event albums exist; V1 aggregate endpoint and mobile view are being implemented | User sees sent/received photos, event metadata, event history and original album links without cross-space leakage |
+| MVP-12 | Social Audio synchronized playback | Sessions, queue, host controls, Socket.IO presence and playback state exist; provider player is not yet integrated | Two authorized devices play the same licensed track with aligned position, pause/resume and track changes |
+| MVP-13 | Couple and circle experiences | Space types, membership and invitation primitives exist; mobile creation/acceptance flows are being integrated | Couple experience requires two-person consent and private access; circles remain invite/approval controlled |
 
 ## Included in the first MVP
 
 - Account and profile basics.
 - Private events, memberships, invitations and RSVP.
 - Photo capture/selection, resumable upload, processing and collaborative albums.
-- Member-scoped guest web invitation flow.
 - Read-only offline cache plus persistent retry/synchronization for supported operations.
-- Basic social feed only if the event/album journeys are already stable; it must not delay the core event loop.
+- Three primary V1 services: Eventos, Social Audio and Álbum Digital.
+- Couple and private-circle experiences inside Eventos.
 - Privacy, reporting and operational minimums required for a controlled beta.
 
 ## Explicitly deferred from MVP
 
-- Couple diary editor and end-to-end cryptographic key lifecycle.
-- Social Audio playback SDK, licensing, playback synchronization and background audio.
-- General-purpose public social network, recommendation/discovery and creator growth features.
-- LAN transfer as a release promise. The authenticated transport and durable chunk storage are implemented in pieces, but end-to-end resume negotiation/retransmission and physical-device validation are not yet accepted.
+- General-purpose public social network, public feed, followers, recommendation/discovery and creator growth features.
+- Expanded guest web participation as a V2 experience; existing PWA code should be preserved and can be reused.
+- Advanced cryptographic key lifecycle beyond the private access controls required for V1.
+- Production LAN transfer beyond the explicitly validated local/offline capability. Authenticated transport and durable chunk storage still require full integration and device validation.
 - Billing, subscriptions, storage upgrades and payment provider activation.
 - App Store / Play Store public release, marketing site and production-scale capacity claims.
 
