@@ -759,9 +759,10 @@ describe('SyncService', () => {
 
   it('rejects couple journal writes when the couple space is inactive or the actor membership was revoked', async () => {
     const spaceId='123e4567-e89b-42d3-a456-426614174058';
-    const payload={spaceId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1};
+    const entryId='123e4567-e89b-42d3-a456-426614174059';
+    const payload={spaceId,entryId,ciphertext:'YQ==',nonce:'AAAAAAAAAAAAAAAA',keyVersion:1,encryptionVersion:1};
     const requestHash=require('node:crypto').createHash('sha256')
-      .update(JSON.stringify({payload:{ciphertext:'YQ==',encryptionVersion:1,keyVersion:1,nonce:'AAAAAAAAAAAAAAAA',spaceId},type:'couple.journal.create'})).digest('hex');
+      .update(JSON.stringify({payload:{ciphertext:'YQ==',encryptionVersion:1,entryId,keyVersion:1,nonce:'AAAAAAAAAAAAAAAA',spaceId},type:'couple.journal.create'})).digest('hex');
     clientQuery.mockResolvedValueOnce({rows:[]})
       .mockResolvedValueOnce({rowCount:1,rows:[{id:'receipt-couple-access-denied'}]})
       .mockResolvedValueOnce({rowCount:1,rows:[{enabled:true}]})
