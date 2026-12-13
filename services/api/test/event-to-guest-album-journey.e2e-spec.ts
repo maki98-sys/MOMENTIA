@@ -48,6 +48,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
     const guestId = randomUUID();
     const mediaAssetId = randomUUID();
     let spaceId: string | null = null;
+    let uploadedAssetId: string | null = null;
 
     await pool.query(
       `INSERT INTO users(id,email_normalized,status)
@@ -94,6 +95,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         capturedTimezone: 'America/Guayaquil',
       }, 'event-journey-' + mediaAssetId);
       const uploadId = String(upload.upload_id);
+      uploadedAssetId = String(upload.media_asset_id);
       const directory = await mkdtemp(join(tmpdir(), 'momentia-event-journey-'));
       const staged = join(directory, 'guest-memory.jpg');
       try {
@@ -116,7 +118,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
           success: true,
           variants: [{
             variantType: 'thumbnail',
-            storageKey: 'variants/' + mediaAssetId + '/event-journey-thumbnail.webp',
+            storageKey: 'variants/' + uploadedAssetId + '/event-journey-thumbnail.webp',
             mimeType: 'image/webp',
             sizeBytes: 512,
             width: 320,
@@ -158,11 +160,17 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         items: [expect.objectContaining({ media_asset_id: String(upload.media_asset_id) })],
       });
       await expect(timeline.list(guestId, spaceId)).resolves.toContainEqual(
-        expect.objectContaining({ media_asset_id: String(upload.media_asset_id) }),
+        expect.objectContaining({ media_asset_id: uploadedAssetId }),
+      );
+      await expect(albums.listItems(ownerId, spaceId, albumId)).resolves.toMatchObject({
+        items: [expect.objectContaining({ media_asset_id: uploadedAssetId })],
+      });
+      await expect(timeline.list(ownerId, spaceId)).resolves.toContainEqual(
+        expect.objectContaining({ media_asset_id: uploadedAssetId }),
       );
     } finally {
       if (spaceId) await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
-      await pool.query('DELETE FROM media_assets WHERE id=$1', [mediaAssetId]);
+      if (uploadedAssetId) await pool.query('DELETE FROM media_assets WHERE id=$1', [uploadedAssetId]);
       await pool.query('DELETE FROM users WHERE id=ANY($1::uuid[])', [[ownerId, guestId]]);
     }
   });
