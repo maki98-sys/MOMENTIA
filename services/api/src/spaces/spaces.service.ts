@@ -83,7 +83,7 @@ export class SpacesService {
     });
   }
 
-  async create(userId: string, input: CreateSpaceInput) {
+  async create(userId: string, input: CreateSpaceInput): Promise<Record<string, unknown> & { memberCount: number }> {
     if (input.type === 'COUPLE') {
       throw new BadRequestException('Couple spaces will be enabled with the consent-based invitation and acceptance flow.');
     }
