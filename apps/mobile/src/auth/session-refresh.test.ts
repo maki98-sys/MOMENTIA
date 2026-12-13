@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { shouldClearRefreshSession } from './session-refresh';
+import { shouldClearRefreshSession } from './session-refresh-policy';
 
 test('clears stored refresh credentials only for definitive authentication rejection', () => {
   assert.equal(shouldClearRefreshSession(401), true);
