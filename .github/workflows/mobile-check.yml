@@ -90,3 +90,9 @@ jobs:
         run: npm run test:lan-bundle-inbox
       - name: LAN bundle import tests
         run: npm run test:lan-bundle-import
+      - name: Local audio track fingerprint tests
+        run: npm run test:local-audio
+      - name: Couple journal cryptography tests
+        run: npm run test:couple-journal-crypto
+      - name: LAN QR pairing code tests
+        run: npm run test:lan-pairing-code
