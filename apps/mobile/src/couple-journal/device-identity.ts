@@ -82,7 +82,7 @@ export async function saveJournalVerifiedState(spaceId: string, userId: string, 
 }
 
 export async function loadJournalVerifiedState(spaceId: string, userId: string): Promise<JournalVerifiedState | null> {
-  const value = await SecureStore.getItemAsync(VERIFIED_PREFIX + spaceId);
+  const value = await SecureStore.getItemAsync(VERIFIED_PREFIX + spaceId + '.' + userId);
   if (!value) return null;
   try {
     const parsed = JSON.parse(value) as JournalVerifiedState;
@@ -93,5 +93,5 @@ export async function loadJournalVerifiedState(spaceId: string, userId: string):
 }
 
 export async function clearJournalVerifiedState(spaceId: string, userId: string): Promise<void> {
-  await SecureStore.deleteItemAsync(VERIFIED_PREFIX + spaceId);
+  await SecureStore.deleteItemAsync(VERIFIED_PREFIX + spaceId + '.' + userId);
 }
