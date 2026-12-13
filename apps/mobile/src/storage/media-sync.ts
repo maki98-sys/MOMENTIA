@@ -8,6 +8,7 @@ import { tokenStore } from '../auth/token-store';
 import { apiRequest } from '../api/client';
 import { getLocalDatabase } from './database';
 import { listPendingMediaDrafts, MediaDraft } from './media-drafts';
+import { buildPendingAlbumAttachmentQuery } from './media-draft-recovery';
 import { createMediaSyncCoordinator } from './media-sync-coordinator';
 import {
   getUploadPartCount,
@@ -255,15 +256,8 @@ async function uploadOne(draft: MediaDraft): Promise<MediaSyncResult> {
 async function attachPendingAlbumDrafts(): Promise<void> {
   const db = await getLocalDatabase();
   const now = new Date().toISOString();
-  const pending = await db.getAllAsync<MediaDraft>(
-    `SELECT * FROM media_drafts
-     WHERE sync_state='SYNCED' AND album_attach_state='PENDING'
-       AND target_space_id IS NOT NULL AND target_album_id IS NOT NULL
-       AND remote_media_asset_id IS NOT NULL
-       AND (album_attach_retry_at IS NULL OR album_attach_retry_at<=?)
-     ORDER BY created_at ASC,draft_id ASC LIMIT 50`,
-    [now],
-  );
+  const query = buildPendingAlbumAttachmentQuery(50, now);
+  const pending = await db.getAllAsync<MediaDraft>(query.sql, ...query.params);
 
   for (const draft of pending) {
     try {

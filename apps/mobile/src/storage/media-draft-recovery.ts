@@ -30,3 +30,20 @@ export function buildPendingMediaDraftQuery(
     params: [boundedLimit],
   };
 }
+
+
+export function buildPendingAlbumAttachmentQuery(
+  limit = 50,
+  now = new Date().toISOString(),
+): PendingMediaDraftQuery {
+  const boundedLimit = Math.max(1, Math.min(50, Math.floor(limit)));
+  return {
+    sql: `SELECT * FROM media_drafts
+     WHERE sync_state='SYNCED' AND album_attach_state='PENDING'
+       AND target_space_id IS NOT NULL AND target_album_id IS NOT NULL
+       AND remote_media_asset_id IS NOT NULL
+       AND (album_attach_retry_at IS NULL OR album_attach_retry_at<=?)
+     ORDER BY created_at ASC,draft_id ASC LIMIT ?`,
+    params: [now, boundedLimit],
+  };
+}
