@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import * as FileSystem from 'expo-file-system/legacy';
 import { apiRequest } from '../../src/api/client';
 import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../../src/storage/sync-pull';
 import { AudioRealtimeClient, type AudioConnectionState } from '../../src/audio/audio-realtime';
@@ -36,6 +37,7 @@ export default function AudioScreen() {
   const [error, setError] = useState('');
   const [clockNow, setClockNow] = useState(Date.now());
   const realtime = useRef<AudioRealtimeClient | null>(null);
+  const previousLocalUri = useRef<string | null>(null);
   const player = useAudioPlayer(localTrack?.uri ?? null, { updateInterval: 500 });
   const playerStatus = useAudioPlayerStatus(player);
 
@@ -69,6 +71,15 @@ export default function AudioScreen() {
     void refreshSession(selectedSpace).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudo consultar la sesión.'); });
     return () => { active = false; };
   }, [selectedSpace, refreshSession]);
+
+  useEffect(() => {
+    const previous = previousLocalUri.current;
+    if (previous && previous !== localTrack?.uri && FileSystem.cacheDirectory
+      && previous.startsWith(FileSystem.cacheDirectory)) {
+      void FileSystem.deleteAsync(previous, { idempotent: true }).catch(() => undefined);
+    }
+    previousLocalUri.current = localTrack?.uri ?? null;
+  }, [localTrack?.uri]);
 
   useEffect(() => {
     void setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true, interruptionMode: 'doNotMix' })
