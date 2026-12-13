@@ -350,6 +350,15 @@ export default function SpaceAlbumsScreen() {
       <Text style={styles.subtitle}>{selected ? 'Contenido autorizado de este álbum compartido.' : 'Álbumes colaborativos del espacio. Solo los miembros activos pueden acceder.'}</Text>
 
       {!selected && spaceType === 'EVENT' && canManage ? <EventInviteLinkManager spaceId={spaceId} /> : null}
+      {!selected && spaceType === 'COUPLE' ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => router.push({ pathname: '/couple-journal/[spaceId]', params: { spaceId, name: spaceName } })}
+          style={styles.albumsButton}
+        >
+          <Text style={styles.albumsButtonText}>Abrir diario privado cifrado  ›</Text>
+        </Pressable>
+      ) : null}
 
       {loading ? <ActivityIndicator color={colors.accent} style={styles.loader} /> : null}
       {!!error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
