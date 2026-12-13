@@ -112,7 +112,7 @@ function entryAad(spaceId: string, entryId: string, keyVersion: number): Uint8Ar
 
 export async function encryptJournalEntry(input: {
   spaceId: string; entryId: string; keyVersion: number; journalKey: Uint8Array;
-  plaintext: string; randomBytes?: (length: number) => Promise<Uint8Array>;
+  plaintext: string; randomBytes: (length: number) => Promise<Uint8Array>;
 }): Promise<{ ciphertext: string; nonce: string; encryptionVersion: 1; keyVersion: number }> {
   if (input.journalKey.length !== KEY_BYTES) throw new Error('Journal content keys must contain 32 bytes.');
   const nonce = await input.randomBytes(NONCE_BYTES);
