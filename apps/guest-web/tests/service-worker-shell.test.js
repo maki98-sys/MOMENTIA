@@ -45,3 +45,15 @@ test("runtime deployment configuration is never precached and always bypasses th
   assert.match(handler, /event\.respondWith\(fetch\(request, \{ cache: "no-store" \}\)\)/);
   assert.match(handler, /return;/);
 });
+
+test("cached app-shell assets use network-first refresh with an offline cache fallback", () => {
+  const worker = read("sw.js");
+  assert.match(worker, /const SHELL_PATHS = new Set\(SHELL\)/);
+  assert.match(worker, /if \(SHELL_PATHS\.has\(url\.pathname\)\)/);
+  const handlerStart = worker.indexOf("if (SHELL_PATHS.has(url.pathname)) {");
+  const handlerEnd = worker.indexOf("\n  }", handlerStart);
+  const handler = worker.slice(handlerStart, handlerEnd);
+  assert.match(handler, /fetch\(request\)\.then\(response =>/);
+  assert.match(handler, /cache\.put\(request, copy\)/);
+  assert.match(handler, /\.catch\(\(\) => caches\.match\(request\)\)/);
+});
