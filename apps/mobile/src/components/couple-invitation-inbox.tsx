@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { apiRequest } from '../api/client';
 import { refreshAuthorizedSnapshot } from '../storage/sync-pull';
@@ -32,7 +33,7 @@ export function CoupleInvitationInbox({ onChanged }: Props) {
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
 
   const respond = async (item: Invitation, decision: 'accept' | 'reject') => {
     if (busyId) return;
