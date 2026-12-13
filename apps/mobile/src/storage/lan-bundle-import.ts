@@ -223,7 +223,10 @@ export async function importStagedLanBundle(
     };
     });
   } catch (error) {
-    await Promise.all(createdFiles.map(path => FileSystem.deleteAsync(path, { idempotent: true }).catch(() => undefined)));
+    if (createdFiles.length > 0) {
+      const FileSystem = await import('expo-file-system/legacy');
+      await Promise.all(createdFiles.map(path => FileSystem.deleteAsync(path, { idempotent: true }).catch(() => undefined)));
+    }
     throw error;
   }
 
