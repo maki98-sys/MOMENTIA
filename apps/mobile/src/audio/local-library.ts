@@ -15,7 +15,7 @@ export async function pickLocalAudioTrack(): Promise<LocalAudioTrack | null> {
   const asset = picked.assets[0];
   const info = await FileSystem.getInfoAsync(asset.uri);
   if (!info.exists || typeof info.size !== 'number' || info.size < 1 || info.size > MAX_TRACK_BYTES) {
-    throw new Error('El archivo debe ser un audio local de hasta 512 MB.');
+    throw new Error('El archivo debe ser un audio local de hasta 64 MB.');
   }
   if (asset.mimeType && !asset.mimeType.toLowerCase().startsWith('audio/')) throw new Error('Selecciona un archivo de audio compatible.');
   const hash = sha256.create();
