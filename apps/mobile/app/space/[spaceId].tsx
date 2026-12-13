@@ -509,6 +509,8 @@ const styles = StyleSheet.create({
   description: { color: colors.textSecondary, fontSize: 12, lineHeight: 18, marginTop: 8 },
   meta: { color: colors.textMuted, fontSize: 10, marginTop: 9 },
   openText: { color: colors.accent, fontSize: 11, fontWeight: '800', marginTop: 13 },
+  albumsButton: { minHeight: 48, backgroundColor: colors.surfaceElevated, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginTop: 16, paddingHorizontal: 14 },
+  albumsButtonText: { color: colors.accent, fontSize: 12, fontWeight: '800' },
   empty: { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1, borderRadius: radius.md, padding: 22, marginTop: 12 },
   emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '800' },
   createToggle: { minHeight: 50, backgroundColor: colors.accent, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', marginTop: 20 },
