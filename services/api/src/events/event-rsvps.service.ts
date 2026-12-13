@@ -59,7 +59,9 @@ export class EventRsvpsService {
                 count(*) FILTER(WHERE r.response='interested')::int interested,
                 count(*) FILTER(WHERE r.response='declined')::int declined,
                 COALESCE(sum(r.guest_count) FILTER(WHERE r.response='going'),0)::int additional_guests
-         FROM event_rsvps r JOIN users u ON u.id=r.user_id AND u.status='active'
+         FROM event_rsvps r
+         JOIN users u ON u.id=r.user_id AND u.status='active'
+         JOIN space_memberships sm ON sm.space_id=r.space_id AND sm.user_id=r.user_id AND sm.state='active'
          WHERE r.space_id=$1`,[spaceId]);
       const ownRsvp=await client.query(
         `SELECT response,guest_count,note,responded_at
@@ -68,7 +70,9 @@ export class EventRsvpsService {
       if(['owner','admin','moderator'].includes(String(access.rows[0].role))) {
         const attendees=await client.query(
           `SELECT r.user_id,up.display_name,r.response,r.guest_count,r.note,r.responded_at
-           FROM event_rsvps r JOIN users u ON u.id=r.user_id AND u.status='active'
+           FROM event_rsvps r
+           JOIN users u ON u.id=r.user_id AND u.status='active'
+           JOIN space_memberships sm ON sm.space_id=r.space_id AND sm.user_id=r.user_id AND sm.state='active'
            LEFT JOIN user_profiles up ON up.user_id=r.user_id
            WHERE r.space_id=$1 ORDER BY
              CASE r.response WHEN 'going' THEN 0 WHEN 'interested' THEN 1 ELSE 2 END,
