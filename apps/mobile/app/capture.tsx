@@ -5,7 +5,6 @@ import * as ImagePicker from 'expo-image-picker';
 import { listMediaDrafts, MediaDraft, saveMediaDraft } from '../src/storage/media-drafts';
 import { syncPendingMedia } from '../src/storage/media-sync';
 import { getSelectedCaptureAssets, MAX_LIBRARY_PHOTO_SELECTION } from '../src/storage/media-selection';
-import { apiRequest } from '../src/api/client';
 
 export default function CaptureScreen() {
   const router = useRouter();
@@ -63,13 +62,13 @@ export default function CaptureScreen() {
       if (!selectedAssets.length) return;
 
       let saved = 0;
-      const savedDraftIds: string[] = [];
       let failed = 0;
       let firstError = '';
       for (const asset of selectedAssets) {
         try {
-          const draft = await saveMediaDraft(asset);
-          savedDraftIds.push(draft.draft_id);
+          await saveMediaDraft(asset, targetSpaceId && targetAlbumId
+            ? { spaceId: targetSpaceId, albumId: targetAlbumId }
+            : undefined);
           saved += 1;
         } catch (error) {
           failed += 1;
@@ -88,30 +87,8 @@ export default function CaptureScreen() {
           const ready = results.filter(item => item.state === 'SYNCED').length;
           const failedUploads = results.filter(item => item.state === 'FAILED').length;
           const pending = results.filter(item => item.state === 'SKIPPED').length;
-          let attached = 0;
-          let attachFailures = 0;
-          if (targetSpaceId && targetAlbumId) {
-            const currentDrafts = await listMediaDrafts();
-            const syncedDrafts = currentDrafts.filter(draft =>
-              savedDraftIds.includes(draft.draft_id) &&
-              draft.sync_state === 'SYNCED' &&
-              typeof draft.remote_media_asset_id === 'string' &&
-              draft.remote_media_asset_id.length > 0
-            );
-            for (const draft of syncedDrafts) {
-              try {
-                await apiRequest(
-                  `/spaces/${encodeURIComponent(targetSpaceId)}/albums/${encodeURIComponent(targetAlbumId)}/items`,
-                  { method: 'POST', body: JSON.stringify({ mediaAssetId: draft.remote_media_asset_id }) },
-                );
-                attached += 1;
-              } catch {
-                attachFailures += 1;
-              }
-            }
-          }
           const albumSummary = targetAlbumId
-            ? ` ${attached} añadida(s) al álbum; ${attachFailures} pendiente(s) de añadir.`
+            ? ' Se añadirán al álbum automáticamente cuando termine el procesamiento, aunque cierres esta pantalla.'
             : '';
           syncSummary = ` Carga iniciada: ${ready} lista(s), ${pending} pendiente(s) de conexión/revisión y ${failedUploads} con error.${albumSummary}`;
           await refresh();
