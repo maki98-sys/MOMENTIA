@@ -1272,4 +1272,43 @@ describe('Media resumable upload PostgreSQL lifecycle', () => {
     }, idempotencyKey)).rejects.toMatchObject({ status: 409 });
   });
 
+  it('allows a guest member to contribute owned ready media to member albums but not administer or view admin albums', async () => {
+    const { spaceId, albumId } = await seedAlbum('members');
+    await pool.query(
+      "UPDATE space_memberships SET role='guest' WHERE space_id=$1 AND user_id=$2",
+      [spaceId, otherUserId],
+    );
+
+    const guestAssetId = randomUUID();
+    await pool.query(
+      `INSERT INTO media_assets(
+         id,owner_id,storage_key_original,storage_provider,original_filename,
+         mime_type_detected,size_bytes,checksum_sha256,status,moderation_scan_status
+       ) VALUES($1,$2,$3,'local','guest-photo.jpg','image/jpeg',8,$4,'ready','clean')`,
+      [guestAssetId, otherUserId, `ready/${otherUserId}/${guestAssetId}`, sha256(file)],
+    );
+
+    await expect(albums.listItems(otherUserId, spaceId, albumId)).resolves.toMatchObject({
+      items: [expect.objectContaining({ media_asset_id: assetId })],
+    });
+    await expect(albums.addItem(otherUserId, spaceId, albumId, {
+      mediaAssetId: guestAssetId,
+      caption: 'Foto compartida por invitado',
+    })).resolves.toMatchObject({ media_asset_id: guestAssetId, added_by: otherUserId });
+
+    const adminAlbum = await albums.create(userId, spaceId, {
+      name: 'Administrators only',
+      visibility: 'admins',
+    });
+    await expect(albums.listItems(otherUserId, spaceId, String(adminAlbum.id)))
+      .rejects.toThrow('Album not found.');
+    await expect(albums.addItem(otherUserId, spaceId, String(adminAlbum.id), {
+      mediaAssetId: guestAssetId,
+    })).rejects.toThrow('Album not found.');
+    await expect(albums.create(otherUserId, spaceId, {
+      name: 'Guest-created album',
+      visibility: 'members',
+    })).rejects.toThrow('Space not found.');
+  });
+
 });
