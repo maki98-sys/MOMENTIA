@@ -156,9 +156,8 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         caption: 'Primera foto compartida',
       });
 
-      // The mobile sync queue may retry after a timeout or app restart. Adding
-      // the same ready asset twice must return the original album item, not
-      // create a duplicate photo or timeline entry.
+      // A mobile retry after timeout/restart must not duplicate the album item
+      // or create a second timeline entry for the same media asset.
       const retriedContribution = await albums.addItem(guestId, spaceId, albumId, {
         mediaAssetId: String(upload.media_asset_id),
         caption: 'Primera foto compartida',
@@ -171,15 +170,16 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
         id: contribution.id,
         media_asset_id: String(upload.media_asset_id),
       });
-      await expect(timeline.list(guestId, spaceId)).resolves.toContainEqual(
-        expect.objectContaining({ media_asset_id: uploadedAssetId }),
-      );
-      await expect(albums.listItems(ownerId, spaceId, albumId)).resolves.toMatchObject({
-        items: [expect.objectContaining({ media_asset_id: uploadedAssetId })],
-      });
-      await expect(timeline.list(ownerId, spaceId)).resolves.toContainEqual(
-        expect.objectContaining({ media_asset_id: uploadedAssetId }),
-      );
+      const guestTimeline = await timeline.list(guestId, spaceId);
+      expect(guestTimeline).toHaveLength(1);
+      expect(guestTimeline).toContainEqual(expect.objectContaining({ media_asset_id: uploadedAssetId }));
+
+      const ownerAlbumPage = await albums.listItems(ownerId, spaceId, albumId);
+      expect(ownerAlbumPage.items).toHaveLength(1);
+      expect(ownerAlbumPage.items[0]).toMatchObject({ media_asset_id: uploadedAssetId });
+      const ownerTimeline = await timeline.list(ownerId, spaceId);
+      expect(ownerTimeline).toHaveLength(1);
+      expect(ownerTimeline).toContainEqual(expect.objectContaining({ media_asset_id: uploadedAssetId }));
     } finally {
       if (spaceId) await pool.query('DELETE FROM spaces WHERE id=$1', [spaceId]);
       if (uploadedAssetId) await pool.query('DELETE FROM media_assets WHERE id=$1', [uploadedAssetId]);
