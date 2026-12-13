@@ -73,7 +73,7 @@ export async function saveMediaDraft(asset: ImagePickerAsset, albumTarget?: Medi
           target_space_id,target_album_id,album_attach_state
         ) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
         [draft.draft_id,draft.local_uri,draft.file_name,draft.mime_type,draft.size_bytes,draft.captured_at,
-          draft.created_at,draft.sync_state,draft.target_space_id ?? null,draft.target_album_id ?? null,draft.album_attach_state],
+          draft.created_at,draft.sync_state,draft.target_space_id ?? null,draft.target_album_id ?? null,draft.album_attach_state ?? 'NOT_REQUIRED'],
       );
       return draft;
     },
