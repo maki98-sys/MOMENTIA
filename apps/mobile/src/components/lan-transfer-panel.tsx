@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as FileSystem from 'expo-file-system/legacy';
+import { fromByteArray, toByteArray } from 'base64-js';
+import { sha256 } from '@noble/hashes/sha256';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import QRCode from 'react-native-qrcode-svg';
 import { createLanPairingSecret } from '../storage/lan-handshake';
@@ -13,6 +16,7 @@ import type { LanAuthorizationScope } from '../storage/lan-authenticated-connect
 import { getLanInstanceId } from '../storage/lan-device-identity';
 import { decodeLanPairingCode, encodeLanPairingCode } from '../storage/lan-pairing-code';
 import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../storage/sync-pull';
+import { listMediaDrafts, type MediaDraft } from '../storage/media-drafts';
 
 type SpaceRow = { id: string; type: 'EVENT'|'CIRCLE'|'COUPLE'; status: string };
 type AlbumRow = { id: string; album_id: string; space_id: string };
@@ -45,6 +49,45 @@ async function createPortableBundle(scope: LanAuthorizationScope): Promise<Recor
         albums: albums.filter(row => row.space_id === scope.id),
       };
   return { protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, exportedAt: new Date().toISOString(), sections };
+}
+
+const MAX_LAN_PHOTO_BYTES = 4 * 1024 * 1024;
+const IMAGE_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
+
+async function createPhotoBundle(
+  scope: LanAuthorizationScope,
+  metadataBundle: Record<string, unknown>,
+  draft: MediaDraft,
+): Promise<Record<string, unknown> | null> {
+  if (!draft.local_uri || !draft.mime_type || !IMAGE_MIME_TYPES.has(draft.mime_type)) return null;
+  if (scope.type === 'ALBUM' ? draft.target_album_id !== scope.id : draft.target_space_id !== scope.id) return null;
+  const info = await FileSystem.getInfoAsync(draft.local_uri, { size: true });
+  if (!info.exists || typeof info.size !== 'number' || info.size < 1 || info.size > MAX_LAN_PHOTO_BYTES) return null;
+  const encoded = await FileSystem.readAsStringAsync(draft.local_uri, { encoding: FileSystem.EncodingType.Base64 });
+  const bytes = toByteArray(encoded);
+  try {
+    if (bytes.length !== info.size) return null;
+    const digest = fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
+    const targetAlbumId = scope.type === 'ALBUM' ? scope.id : draft.target_album_id ?? null;
+    const sections = metadataBundle.sections as Record<string, Array<Record<string, unknown>>>;
+    const spaceRow = (sections.spaces ?? []).find(row => row.id === scope.id);
+    const albumRows = scope.type === 'ALBUM'
+      ? sections.albums ?? []
+      : targetAlbumId ? (sections.albums ?? []).filter(row => row.album_id === targetAlbumId) : [];
+    if (scope.type !== 'ALBUM' && !spaceRow) return null;
+    if (targetAlbumId && !albumRows.some(row => row.album_id === targetAlbumId && row.space_id === (scope.type === 'ALBUM' ? row.space_id : scope.id))) return null;
+    return {
+      protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, exportedAt: new Date().toISOString(),
+      sections: scope.type === 'ALBUM'
+        ? { albums: albumRows }
+        : { spaces: [spaceRow], posts: [], timeline: [], albums: albumRows },
+      mediaFiles: [{
+        fileName: draft.file_name.replace(/[^A-Za-z0-9 _().-]/g, '_').slice(0,180) || 'momentia-photo',
+        mimeType: draft.mime_type, sizeBytes: bytes.length, sha256: digest,
+        dataBase64: encoded, capturedAt: draft.captured_at ?? undefined, targetAlbumId,
+      }],
+    };
+  } finally { bytes.fill(0); }
 }
 
 type Props = { scope: LanAuthorizationScope; title: string };
@@ -180,17 +223,30 @@ export function LanTransferPanel({ scope, title }: Props) {
 
   const sendBundle = async () => {
     if (!endpoint) return;
-    setBusy(true); setNotice('Preparando y verificando el paquete local…');
+    setBusy(true); setNotice('Preparando el paquete local y buscando fotografías disponibles…');
     try {
       const bundle = await createPortableBundle(scope);
       const receipt = await endpoint.sendBundle(bundle);
-      setNotice(receipt.receipt === 'STORED'
-        ? 'Paquete recibido y guardado en la bandeja LAN del otro teléfono.'
-        : 'El otro teléfono ya tenía este paquete. No se duplicó.');
+      if (receipt.receipt === 'DUPLICATE') {
+        setNotice('El otro teléfono ya tenía este paquete. No se duplicó.');
+        return;
+      }
+      const drafts = await listMediaDrafts();
+      let transferred = 0;
+      let skipped = 0;
+      for (const draft of drafts) {
+        if (scope.type === 'ALBUM' ? draft.target_album_id !== scope.id : draft.target_space_id !== scope.id) continue;
+        const photoBundle = await createPhotoBundle(scope, bundle, draft).catch(() => null);
+        if (!photoBundle) { skipped += 1; continue; }
+        await endpoint.sendBundle(photoBundle);
+        transferred += 1;
+      }
+      setNotice(`Paquete de datos guardado y ${transferred} fotografía(s) original(es) transferida(s). ${skipped ? `${skipped} archivo(s) omitido(s) por formato, tamaño o disponibilidad.` : ''}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'No se pudo transferir el paquete LAN.');
     } finally { setBusy(false); }
   };
+
 
   const closeConnection = () => {
     endpointRef.current?.close(); endpointRef.current = null;
@@ -203,7 +259,7 @@ export function LanTransferPanel({ scope, title }: Props) {
   return (
     <View style={styles.card}>
       <Text style={styles.title}>Compartir cerca · LAN</Text>
-      <Text style={styles.description}>Transfiere una copia local cifrada de {title} entre teléfonos en la misma red. No se publica ni se mezcla automáticamente con los datos del servidor.</Text>
+      <Text style={styles.description}>Transfiere datos y fotografías locales de {title} entre teléfonos en la misma red. Los archivos recibidos quedan como borradores locales y no se publican automáticamente.</Text>
       {!endpoint ? <>
         <View style={styles.actions}>
           <Pressable disabled={busy} onPress={() => void startDiscovery()} style={styles.button}>
