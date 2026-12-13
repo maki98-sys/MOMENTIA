@@ -38,6 +38,8 @@ jobs:
         run: npm run test:event-dates
       - name: Mobile route policy tests
         run: npm run test:route-policy
+      - name: Event invitation deep-link retry guard tests
+        run: npm run test:event-invite-route
       - name: Album contribution permission tests
         run: npm run test:album-contribution-policy
       - name: Authentication session event tests
