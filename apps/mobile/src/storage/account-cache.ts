@@ -29,7 +29,7 @@ export async function deleteOwnedMediaDraftFiles(
     .filter(uri => {
       if (!uri.startsWith(ownedPrefix)) return false;
       const filename = uri.slice(ownedPrefix.length);
-      return /^[A-Za-z0-9_-]+\\.[A-Za-z0-9]+$/.test(filename);
+      return /^[A-Za-z0-9_-]+\.[A-Za-z0-9]+$/.test(filename);
     })
     .map(uri => deleteFile(uri).catch(() => undefined)));
 }
