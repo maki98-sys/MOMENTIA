@@ -447,6 +447,10 @@ export default function CoupleJournalScreen() {
   const saveEntry = async () => {
     const text = draft.trim();
     if (!text || !userId || keyVersion === null || !bothVerified) return;
+    if (entries.some(entry => entry.key_version !== keyVersion)) {
+      setError('Primero ambos deben migrar sus recuerdos a la nueva clave.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const key = await loadJournalContentKey(spaceId, userId, keyVersion);
