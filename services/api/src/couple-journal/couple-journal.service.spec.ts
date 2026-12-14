@@ -208,6 +208,21 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[3][0]).toContain("m.state='active'");
  });
 
+ it('revokes only the requesting partner own device and invalidates safety-number confirmations',async()=>{
+  const h=harness([
+   empty,enabled,couple,
+   {rows:[{device_id:'device-own'}],rowCount:1},
+   empty,
+  ]);
+  await expect(h.service.revokeDeviceKey('space','user','device-own')).resolves.toEqual({
+   revoked:true,deviceId:'device-own',
+  });
+  expect(h.clientQuery.mock.calls[3][0]).toContain('space_id=$1 AND user_id=$2 AND device_id=$3');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('revoked_at IS NULL');
+  expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user','device-own']);
+  expect(h.clientQuery.mock.calls[4][0]).toContain('DELETE FROM couple_journal_key_verifications');
+ });
+
  it('does not allow another partner to initialize a key version on behalf of the owner',async()=>{
   await expect(service.putDeviceKeyEnvelope('space','user',{
    deviceId:'123e4567-e89b-42d3-a456-426614174000',keyOwnerUserId:'other',keyVersion:1,
