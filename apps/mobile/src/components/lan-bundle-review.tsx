@@ -84,7 +84,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
       try {
         await refreshAuthorizedSnapshot();
       } catch (error) {
-        if (error instanceof ApiError) throw error;
+        if (error instanceof ApiError || !(error instanceof TypeError)) throw error;
         offlineAuthorization = true;
       }
       const stillAuthorized = await isScopeActive(scope);
@@ -145,7 +145,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
           <Text style={styles.refresh}>Actualizar</Text>
         </Pressable>
       </View>
-      <Text style={styles.caption}>Solo se muestran paquetes de este espacio. La importación exige confirmar nuevamente el acceso con el servidor.</Text>
+      <Text style={styles.caption}>Solo se muestran paquetes de este espacio. La importación requiere acceso activo confirmado por el servidor o una membresía activa guardada cuando no hay conexión.</Text>
       {loading ? <ActivityIndicator color="#AAB4C5" style={styles.loader} /> : null}
       {!loading && items.length === 0 ? <Text style={styles.empty}>No hay paquetes pendientes para este espacio.</Text> : null}
       {items.map(item => (
