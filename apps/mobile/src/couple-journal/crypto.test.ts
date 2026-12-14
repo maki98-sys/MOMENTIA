@@ -25,6 +25,29 @@ test('wraps a journal content key for a partner device and rejects altered envel
   }));
 });
 
+
+test('rejects non-canonical device public-key encodings and binds envelopes to owner, recipient and version', async () => {
+  assert.throws(() => createJournalKeyEnvelope({
+    spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-b',keyVersion:1,
+    recipientPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB',journalKey:new Uint8Array(32).fill(1),randomBytes:random,
+  }));
+  const recipientPrivate = new Uint8Array(32).fill(11);
+  const envelope = await createJournalKeyEnvelope({
+    spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-b',keyVersion:2,
+    recipientPublicKey:encodeJournalBase64Url(x25519.getPublicKey(recipientPrivate)),
+    journalKey:new Uint8Array(32).fill(8),randomBytes:random,
+  });
+  for (const context of [
+    {spaceId:'space-1',ownerUserId:'user-x',recipientUserId:'user-b',keyVersion:2},
+    {spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-x',keyVersion:2},
+    {spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-b',keyVersion:3},
+  ]) {
+    assert.throws(() => openJournalKeyEnvelope({
+      ...context,recipientPrivateKey:recipientPrivate,envelope,
+    }));
+  }
+});
+
 test('encrypts journal entries with context binding and rejects tampering or cross-entry replay', async () => {
   const key = new Uint8Array(32).fill(7);
   const payload = await encryptJournalEntry({
