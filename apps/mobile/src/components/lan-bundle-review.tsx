@@ -38,6 +38,15 @@ async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
   return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
 }
 
+async function hasCurrentOrCachedScopeAccess(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return isScopeActive(scope);
+}
+
 export function LanBundleReview({ scope, spaceName }: Props) {
   const [items, setItems] = useState<LanBundleInboxRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +56,10 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
+      if (!await hasCurrentOrCachedScopeAccess(scope)) {
+        setItems([]);
+        return;
+      }
       setItems(await listStagedLanBundles(scope));
     } catch {
       Alert.alert('Bandeja LAN', 'No se pudo consultar la bandeja local.');
