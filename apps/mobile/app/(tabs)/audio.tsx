@@ -151,10 +151,9 @@ export default function AudioScreen() {
   // only a SHA-256 fingerprint and display metadata are shared through the queue.
   useEffect(() => {
     if (!session || !isParticipant || !current || !localTrackReady || !playerStatus.isLoaded) {
-      if (playerStatus.playing && (!session || !isParticipant || !current || !localTrackReady)) {
-        player.pause();
-        player.setActiveForLockScreen(false);
-      }
+      if (playerStatus.playing) player.pause();
+      // Clear lock-screen controls even when playback was already paused.
+      player.setActiveForLockScreen(false);
       return;
     }
     const target = estimateSynchronizedPositionMs(session, clockNow) / 1000;
