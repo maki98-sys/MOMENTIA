@@ -73,7 +73,11 @@ export class CoupleJournalService {
        AND (
          EXISTS (SELECT 1 FROM couple_space_key_envelopes envelope
                  WHERE envelope.space_id=e.space_id AND envelope.user_id=$2
-                   AND envelope.key_version=e.key_version)
+                   AND envelope.key_version=e.key_version
+                   AND NOT EXISTS (
+                     SELECT 1 FROM couple_space_device_key_envelopes modern
+                     WHERE modern.space_id=e.space_id AND modern.key_version=e.key_version
+                   ))
          OR EXISTS (SELECT 1 FROM couple_space_device_key_envelopes envelope
                     JOIN couple_journal_device_keys device
                       ON device.space_id=envelope.space_id AND device.user_id=envelope.user_id
