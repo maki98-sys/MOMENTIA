@@ -262,6 +262,20 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[7][1][1]).toBe('partner');
 });
 
+it('returns the fingerprint needed to re-provision a historical key version',async()=>{
+  const row={
+   key_version:2,key_owner_user_id:'owner',algorithm:'X25519-HKDF-SHA256-AES256GCM',
+   encrypted_key:Buffer.alloc(80,4),nonce:Buffer.alloc(12,5),key_fingerprint:'a'.repeat(64),
+  };
+  const h=harness([empty,enabled,couple,{rows:[row],rowCount:1}]);
+  await expect(h.service.getDeviceKeyEnvelope('space','user','123e4567-e89b-42d3-a456-426614174000','2'))
+   .resolves.toMatchObject({envelope:{
+    key_version:2,key_owner_user_id:'owner',key_fingerprint:'a'.repeat(64),
+    encrypted_key:row.encrypted_key.toString('base64'),nonce:row.nonce.toString('base64'),
+   }});
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_key_versions');
+});
+
 it('requires a stable SHA-256 fingerprint for every rotated key version',async()=>{
   const input={
    deviceId:'123e4567-e89b-42d3-a456-426614174000',
