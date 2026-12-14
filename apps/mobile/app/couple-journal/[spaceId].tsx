@@ -21,7 +21,7 @@ type Device = { device_id: string; user_id: string; public_key: string; has_enve
 type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null; keyFingerprint?: string | null };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
-  encrypted_key: string; nonce: string;
+  encrypted_key: string; nonce: string; key_fingerprint?: string | null;
 };
 type ApiEntry = {
   id: string; author_id: string; ciphertext: string; nonce: string;
@@ -146,6 +146,47 @@ export default function CoupleJournalScreen() {
             algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
           }),
         });
+      }
+
+      // A replacement device needs every historical content key until all entries
+      // have been migrated, not only the current version.
+      for (let oldVersion = 1; oldVersion < activeVersion; oldVersion += 1) {
+        const oldKey = await loadJournalContentKey(spaceId, account.id, oldVersion).catch(() => null);
+        if (!oldKey) continue;
+        try {
+          const [oldRoster, sourceResult] = await Promise.all([
+            apiRequest<{ devices: Device[] }>(
+              `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys?keyVersion=${oldVersion}`,
+            ),
+            apiRequest<{ envelope: ApiEnvelope | null }>(
+              `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}?keyVersion=${oldVersion}`,
+            ),
+          ]);
+          const sourceEnvelope = sourceResult.envelope;
+          if (!sourceEnvelope) continue;
+          for (const target of oldRoster.devices) {
+            if (target.has_envelope) continue;
+            const historicalEnvelope = await createJournalKeyEnvelope({
+              spaceId, ownerUserId: sourceEnvelope.key_owner_user_id, recipientUserId: target.user_id,
+              keyVersion: oldVersion, recipientPublicKey: toBase64Url(target.public_key),
+              journalKey: oldKey, randomBytes: getRandomBytesAsync,
+            });
+            await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                deviceId: target.device_id,
+                ...(sourceEnvelope.key_owner_user_id !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
+                keyOwnerUserId: sourceEnvelope.key_owner_user_id, keyVersion: oldVersion,
+                ...(sourceEnvelope.key_fingerprint ? { keyFingerprint: sourceEnvelope.key_fingerprint } : {}),
+                algorithm: historicalEnvelope.algorithm,
+                encryptedKey: historicalEnvelope.encryptedKey,
+                nonce: historicalEnvelope.nonce,
+              }),
+            });
+          }
+        } finally {
+          oldKey.fill(0);
+        }
       }
       if (!contentKey) contentKey = await loadJournalContentKey(spaceId, account.id, activeVersion);
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
