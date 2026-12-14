@@ -317,7 +317,7 @@ export default function CoupleJournalScreen() {
     }
     Alert.alert(
       'Rotar claves del diario',
-      'Se generará una clave nueva y se distribuirá cifrada a todos los dispositivos activos. Cada integrante deberá confirmar el nuevo código y migrar sus propios recuerdos. Un dispositivo revocado no recibirá la nueva clave.',
+      'Se generará una clave nueva y se distribuirá cifrada a todos los dispositivos activos. Cada integrante deberá confirmar el nuevo código y migrar sus propios recuerdos. Un dispositivo revocado no recibirá la nueva clave. Las copias descargadas antes de revocarlo no pueden borrarse a distancia.',
       [
         { text: 'Cancelar', style: 'cancel' },
         { text: 'Rotar clave', style: 'destructive', onPress: () => {
