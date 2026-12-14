@@ -245,6 +245,7 @@ export function LanAudioPanel({ scope, title }: Props) {
   useEffect(() => {
     if (!currentState || !trackReady || !playerStatus.isLoaded) {
       if (playerStatus.playing) player.pause();
+      player.setActiveForLockScreen(false);
       return;
     }
     const target = synchronizedPosition / 1000;
