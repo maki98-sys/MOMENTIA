@@ -235,7 +235,9 @@ export class CoupleJournalService {
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) throw new BadRequestException('Invalid device identifier.');
   if(typeof v.publicKey!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(v.publicKey)) throw new BadRequestException('Invalid X25519 public key.');
   const publicKey=Buffer.from(v.publicKey.replace(/-/g,'+').replace(/_/g,'/')+'=', 'base64');
-  if(publicKey.length!==32) throw new BadRequestException('Invalid X25519 public key length.');
+  if(publicKey.length!==32||publicKey.toString('base64url')!==v.publicKey) {
+   throw new BadRequestException('Invalid or non-canonical X25519 public key encoding.');
+  }
   return this.db.transaction(async client=>{
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
