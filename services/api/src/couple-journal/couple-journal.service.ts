@@ -143,6 +143,8 @@ export class CoupleJournalService {
        WHERE e.space_id=$1 AND e.key_version=$2
        UNION
        SELECT e.user_id FROM couple_space_device_key_envelopes e
+       JOIN couple_journal_device_keys d
+         ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
        WHERE e.space_id=$1 AND e.key_version=$2
      ) available
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
