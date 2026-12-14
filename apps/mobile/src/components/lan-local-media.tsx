@@ -24,8 +24,6 @@ export function LanLocalMedia({ scope }: Props) {
   }, [scope.type, scope.id]);
 
   useEffect(() => { void reload(); }, [reload]);
-  if (!loading && drafts.length === 0) return null;
-
   return (
     <View style={styles.card}>
       <View style={styles.header}>
@@ -34,7 +32,7 @@ export function LanLocalMedia({ scope }: Props) {
       </View>
       <Text style={styles.description}>Incluye fotografías recibidas por LAN. Permanecen locales hasta que se autorice su sincronización.</Text>
       {!!notice ? <Text style={styles.description}>{notice}</Text> : null}
-      {loading ? <Text style={styles.description}>Cargando fotografías…</Text> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
+      {loading ? <Text style={styles.description}>Cargando fotografías…</Text> : drafts.length === 0 ? <Text style={styles.description}>Todavía no hay fotografías locales en este espacio.</Text> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.list}>
         {drafts.map(draft => <View key={draft.draft_id} style={styles.item}>
           <Image source={{ uri: draft.local_uri }} style={styles.image} resizeMode="cover" />
           <Text style={styles.fileName} numberOfLines={2}>{draft.file_name}</Text>
