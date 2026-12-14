@@ -19,7 +19,7 @@ type PortableBundle = {
   protocol: 'MOMENTIA-LAN-BUNDLE';
   version: 1;
   scope: LanAuthorizationScope;
-  exportedAt: string;
+  exportedAt?: string;
   sections: Partial<Record<PortableSection, Array<Record<string, unknown>>>>;
   mediaFiles?: Array<{
     fileName: string; mimeType: string; sizeBytes: number; sha256: string;
@@ -126,8 +126,7 @@ export function validatePortableBundle(value: unknown, expectedScope: LanAuthori
     || !isScope(value.scope)
     || value.scope.type !== expectedScope.type
     || value.scope.id !== expectedScope.id
-    || typeof value.exportedAt !== 'string'
-    || !Number.isFinite(Date.parse(value.exportedAt))
+    || (value.exportedAt !== undefined && (typeof value.exportedAt !== 'string' || !Number.isFinite(Date.parse(value.exportedAt))))
     || !isRecord(value.sections)
     || Object.keys(value).some(key => !['protocol', 'version', 'scope', 'exportedAt', 'sections', 'mediaFiles'].includes(key))
     || Object.keys(value.sections).some(key => !(SECTIONS as readonly string[]).includes(key))) {
