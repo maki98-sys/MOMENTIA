@@ -175,17 +175,23 @@ export default function CoupleJournalScreen() {
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal?deviceId=${encodeURIComponent(identity.deviceId)}&limit=100`,
       );
       await cacheEncryptedJournalEntries(spaceId, rows);
-      const decrypted: Entry[] = rows.map(row => {
+      const decrypted: Entry[] = await Promise.all(rows.map(async row => {
+        let rowKey: Uint8Array | null = null;
         try {
+          rowKey = row.key_version === activeVersion
+            ? contentKey
+            : await loadJournalContentKey(spaceId, account.id, row.key_version);
+          if (!rowKey) return { ...row, plaintext: null };
           return {
             ...row,
             plaintext: decryptJournalEntry({
-              spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: contentKey!,
+              spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: rowKey,
               ciphertext: row.ciphertext, nonce: row.nonce,
             }),
           };
         } catch { return { ...row, plaintext: null }; }
-      });
+        finally { if (rowKey && rowKey !== contentKey) rowKey.fill(0); }
+      }));
       const operations = await listSyncOperations(500);
       const pendingDeletes = new Set(operations.filter(operation => operation.operation_type === 'couple.journal.remove'
         && ['QUEUED','UPLOADING','FAILED_RETRYABLE','SERVER_PROCESSING'].includes(operation.state))
@@ -299,6 +305,104 @@ export default function CoupleJournalScreen() {
   }, [spaceId]);
 
   useEffect(() => { void load(); }, [load]);
+
+  const rotateJournalKey = () => {
+    if (!userId || !deviceId || keyVersion === null || !bothVerified || busy) return;
+    if (entries.some(entry => entry.key_version !== keyVersion)) {
+      setError('Primero migra todos los recuerdos de la versión anterior antes de volver a rotar la clave.');
+      return;
+    }
+    Alert.alert(
+      'Rotar claves del diario',
+      'Se generará una clave nueva y se distribuirá cifrada a todos los dispositivos activos. Cada integrante deberá confirmar el nuevo código y migrar sus propios recuerdos. Un dispositivo revocado no recibirá la nueva clave.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Rotar clave', style: 'destructive', onPress: () => {
+          void (async () => {
+            setBusy(true); setError('');
+            let nextKey: Uint8Array | null = null;
+            try {
+              const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+              const nextVersion = Math.max(status.currentKeyVersion ?? 0, keyVersion) + 1;
+              const roster = await apiRequest<{ devices: Device[] }>(
+                `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`,
+              );
+              if (roster.devices.length < 2 || new Set(roster.devices.map(item => item.user_id)).size !== 2) {
+                throw new Error('Se necesitan dispositivos activos de ambos integrantes para rotar la clave.');
+              }
+              nextKey = await getRandomBytesAsync(32);
+              await saveJournalContentKey(spaceId, userId, nextVersion, nextKey);
+              for (const target of roster.devices) {
+                const envelope = await createJournalKeyEnvelope({
+                  spaceId, ownerUserId: userId, recipientUserId: target.user_id,
+                  keyVersion: nextVersion, recipientPublicKey: toBase64Url(target.public_key),
+                  journalKey: nextKey, randomBytes: getRandomBytesAsync,
+                });
+                await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    deviceId: target.device_id, keyOwnerUserId: userId, keyVersion: nextVersion,
+                    algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
+                  }),
+                });
+              }
+              setStatusText('Clave nueva distribuida mediante sobres cifrados. Ambos integrantes deben comparar el nuevo código de seguridad.');
+              await clearJournalVerifiedState(spaceId, userId);
+              setBothVerified(false); setCurrentUserVerified(false); setEntries([]);
+              await load();
+            } catch (reason) {
+              setError(reason instanceof Error ? reason.message : 'No se pudo rotar la clave del diario.');
+            } finally {
+              nextKey?.fill(0);
+              setBusy(false);
+            }
+          })();
+        } },
+      ],
+    );
+  };
+
+  const migrateOwnEntries = async () => {
+    if (!userId || keyVersion === null || !bothVerified || busy) return;
+    const pending = entries.filter(entry => entry.author_id === userId
+      && entry.key_version !== keyVersion && entry.plaintext !== null);
+    if (pending.length === 0) {
+      setError(entries.some(entry => entry.key_version !== keyVersion)
+        ? 'Hay recuerdos de tu pareja pendientes de migración. Tu pareja debe abrir el diario y migrar sus propios recuerdos.'
+        : '');
+      return;
+    }
+    setBusy(true); setError('');
+    let activeKey: Uint8Array | null = null;
+    try {
+      activeKey = await loadJournalContentKey(spaceId, userId, keyVersion);
+      if (!activeKey) throw new Error('No está disponible la clave nueva en este dispositivo.');
+      for (const entry of pending) {
+        const oldKey = await loadJournalContentKey(spaceId, userId, entry.key_version);
+        if (!oldKey) throw new Error(`No se puede recuperar la clave anterior para el recuerdo ${entry.id}.`);
+        let encrypted: Awaited<ReturnType<typeof encryptJournalEntry>>;
+        try {
+          encrypted = await encryptJournalEntry({
+            spaceId, entryId: entry.id, keyVersion, journalKey: activeKey,
+            plaintext: entry.plaintext!, randomBytes: getRandomBytesAsync,
+          });
+        } finally { oldKey.fill(0); }
+        await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/${encodeURIComponent(entry.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ciphertext: encrypted.ciphertext, nonce: encrypted.nonce,
+            encryptionVersion: encrypted.encryptionVersion, keyVersion,
+          }),
+        });
+      }
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudieron migrar todos tus recuerdos.');
+    } finally {
+      activeKey?.fill(0);
+      setBusy(false);
+    }
+  };
 
   const revokeOtherDevice = (target: Device) => {
     if (!userId || target.user_id !== userId || target.device_id === deviceId) return;
@@ -452,6 +556,17 @@ export default function CoupleJournalScreen() {
         </Pressable> : null}
         {currentUserVerified && !bothVerified ? <Text style={styles.statusText}>Tu confirmación quedó registrada. Esperando a tu pareja.</Text> : null}
         {bothVerified ? <Text style={styles.verified}>✓ Ambos dispositivos confirmaron el mismo código.</Text> : null}
+      </View> : null}
+      {keyVersion !== null && bothVerified ? <View style={styles.statusCard}>
+        <Text style={styles.statusTitle}>Mantenimiento de claves</Text>
+        <Text style={styles.statusText}>La rotación crea una clave nueva para todos los dispositivos activos. Los recuerdos anteriores se vuelven a cifrar por su autor; hasta terminar, no se permiten nuevos recuerdos.</Text>
+        <Pressable disabled={busy || entries.some(entry => entry.key_version !== keyVersion)} onPress={rotateJournalKey} style={[styles.primary, (busy || entries.some(entry => entry.key_version !== keyVersion)) && styles.disabled]}>
+          <Text style={styles.primaryText}>Rotar claves del diario</Text>
+        </Pressable>
+        {entries.some(entry => entry.key_version !== keyVersion) ? <Pressable disabled={busy} onPress={() => void migrateOwnEntries()} style={[styles.primary, busy && styles.disabled]}>
+          <Text style={styles.primaryText}>Migrar mis recuerdos a la clave nueva</Text>
+        </Pressable> : null}
+        {entries.some(entry => entry.key_version !== keyVersion && entry.author_id !== userId) ? <Text style={styles.statusText}>Falta que tu pareja migre los recuerdos que escribió.</Text> : null}
       </View> : null}
       {keyVersion !== null && bothVerified ? <View style={styles.composer}>
         <Text style={styles.sectionTitle}>Guardar un recuerdo</Text>
