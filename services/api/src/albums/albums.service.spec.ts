@@ -275,16 +275,19 @@ describe('AlbumsService',()=>{
    total:1,limit:100,
   });
   expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(clientQuery.mock.calls[1][0]).toContain("s.type = 'EVENT'");
   expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
   expect(clientQuery.mock.calls[1][0]).toContain("ma.status = 'ready'");
   expect(clientQuery.mock.calls[1][0]).toContain('user_blocks');
   expect(clientQuery.mock.calls[1][0]).toContain('al.visibility');
   expect(clientQuery.mock.calls[1][0]).not.toContain('INSERT INTO');
   expect(clientQuery.mock.calls[1][1]).toEqual(['user-1',101,null,null]);
+  expect(clientQuery.mock.calls[2][0]).toContain("s.type = 'EVENT'");
   expect(clientQuery.mock.calls[2][0]).toContain('event_details');
   expect(clientQuery.mock.calls[2][0]).toContain('COUNT(DISTINCT i.id) FILTER (WHERE ma.id IS NOT NULL)');
   expect(clientQuery.mock.calls[2][0]).toContain('media_owner.status = \'active\'');
   expect(clientQuery.mock.calls[2][0]).toContain('media_owner.id IS NOT NULL');
+  expect(clientQuery.mock.calls[3][0]).toContain("s.type = 'EVENT'");
   expect(clientQuery.mock.calls[3][0]).toContain('COUNT(DISTINCT i.id)');
   expect(clientQuery.mock.calls[3][0]).toContain('JOIN users media_owner');
  });
