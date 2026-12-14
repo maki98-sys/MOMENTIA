@@ -21,6 +21,7 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
   });
   const safetyV1 = '1'.repeat(64);
   const safetyV2 = '2'.repeat(64);
+  const keyFingerprintV2 = 'a'.repeat(64);
 
   beforeEach(async () => {
     ownerId = randomUUID();
@@ -96,10 +97,15 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
       .resolves.toEqual({ envelope: null });
 
     await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
-      deviceId: ownerDevice, keyOwnerUserId: ownerId, keyVersion: 2, ...envelope(31),
+      deviceId: ownerDevice, keyOwnerUserId: ownerId, keyVersion: 2, keyFingerprint: keyFingerprintV2, ...envelope(31),
     });
+    await expect(journal.putDeviceKeyEnvelope(spaceId, ownerId, {
+      deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2,
+      keyFingerprint: 'b'.repeat(64), ...envelope(32),
+    })).rejects.toThrow('already bound to different key material');
     await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
-      deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2, ...envelope(32),
+      deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2,
+      keyFingerprint: keyFingerprintV2, ...envelope(32),
     });
 
     await expect(journal.create(spaceId, ownerId, {
