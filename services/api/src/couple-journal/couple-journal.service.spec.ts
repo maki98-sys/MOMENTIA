@@ -231,7 +231,7 @@ it('does not replace an existing device envelope with different ciphertext or no
    {rows:[],rowCount:0},
   ]);
   await expect(h.service.putDeviceKeyEnvelope('space','user',{
-   deviceId,keyOwnerUserId:'user',keyVersion:1,
+   deviceId,keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174001',keyVersion:1,
    algorithm:'X25519-HKDF-SHA256-AES256GCM',
    encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
   })).rejects.toBeInstanceOf(ConflictException);
