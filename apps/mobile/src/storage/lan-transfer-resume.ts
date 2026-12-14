@@ -290,3 +290,37 @@ export async function markLanResumableTransferStaged(
     }
   }
 }
+
+
+/** Lists sender-side transfers whose complete verified chunk set is still available locally. */
+export async function listLanResumableSenderTransfers(
+  db: SQLite.SQLiteDatabase,
+  scope: LanAuthorizationScope,
+): Promise<LanResumeSession[]> {
+  if (!validScope(scope)) throw new Error('El alcance de consulta LAN no es válido.');
+  const rows = await db.getAllAsync<{
+    transfer_id: string; scope_type: LanAuthorizationScope['type']; scope_id: string;
+    byte_length: number; chunk_count: number; sha256: string; received_count: number;
+    state: 'RECEIVING' | 'STAGED'; updated_at: string;
+  }>(
+    `SELECT s.transfer_id,s.scope_type,s.scope_id,s.byte_length,s.chunk_count,s.sha256,
+            s.received_count,s.state,s.updated_at
+     FROM lan_transfer_sessions s
+     WHERE s.scope_type=? AND s.scope_id=? AND s.state='RECEIVING'
+       AND s.received_count=s.chunk_count
+       AND (SELECT COUNT(*) FROM lan_transfer_chunks c WHERE c.transfer_id=s.transfer_id)=s.chunk_count
+     ORDER BY s.updated_at DESC
+     LIMIT 20`,
+    [scope.type, scope.id],
+  );
+  return rows.map(row => ({
+    transferId: row.transfer_id,
+    scope: { type: row.scope_type, id: row.scope_id },
+    byteLength: row.byte_length,
+    chunkCount: row.chunk_count,
+    sha256: row.sha256,
+    receivedCount: row.received_count,
+    state: row.state,
+    updatedAt: row.updated_at,
+  }));
+}
