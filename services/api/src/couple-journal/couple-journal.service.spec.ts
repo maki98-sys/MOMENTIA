@@ -190,6 +190,13 @@ describe('CoupleJournalService',()=>{
    .rejects.toBeInstanceOf(BadRequestException);
  });
 
+ it('rejects non-canonical X25519 public-key encodings',async()=>{
+  const deviceId='123e4567-e89b-42d3-a456-426614174000';
+  const nonCanonical=Buffer.alloc(32).toString('base64url').slice(0,42)+'B';
+  await expect(service.registerDeviceKey('space','user',{deviceId,publicKey:nonCanonical}))
+   .rejects.toBeInstanceOf(BadRequestException);
+ });
+
  it('returns only active devices belonging to the two active couple members',async()=>{
   const h=harness([empty,enabled,couple,{rows:[{device_id:'device',user_id:'user'}],rowCount:1}]);
   await expect(h.service.listDeviceKeys('space','user')).resolves.toMatchObject({devices:[{device_id:'device'}]});
