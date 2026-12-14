@@ -106,7 +106,7 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
       ciphertext: Buffer.alloc(32, 33).toString('base64'),
       nonce: Buffer.alloc(12, 33).toString('base64'),
       keyVersion: 2,
-    })).rejects.toThrow('Both partners must confirm the same journal safety number');
+    })).rejects.toThrow('Both partners must compare and confirm the same journal safety number');
 
     await journal.putKeyVerification(spaceId, ownerId, {
       deviceId: ownerDevice, keyVersion: 2, safetyNumber: safetyV2,
