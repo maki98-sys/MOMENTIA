@@ -20,6 +20,7 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
     nonce: Buffer.alloc(12, seed).toString('base64'),
   });
   const safetyV1 = '1'.repeat(64);
+  const keyFingerprintV1 = '9'.repeat(64);
   const safetyV2 = '2'.repeat(64);
   const keyFingerprintV2 = 'a'.repeat(64);
 
@@ -80,9 +81,15 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
       [partnerId, partnerDevice, 13],
     ] as const) {
       await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
-        deviceId, keyOwnerUserId: ownerId, keyVersion: 1, ...envelope(seed),
+        deviceId, keyOwnerUserId: ownerId, keyVersion: 1, keyFingerprint: keyFingerprintV1, ...envelope(seed),
       });
     }
+
+    const initialFingerprint = await pool.query(
+      'SELECT key_owner_user_id,key_fingerprint FROM couple_journal_key_versions WHERE space_id=$1 AND key_version=1',
+      [spaceId],
+    );
+    expect(initialFingerprint.rows).toEqual([{ key_owner_user_id: ownerId, key_fingerprint: keyFingerprintV1 }]);
 
     await journal.putKeyVerification(spaceId, ownerId, {
       deviceId: ownerDevice, keyVersion: 1, safetyNumber: safetyV1,
