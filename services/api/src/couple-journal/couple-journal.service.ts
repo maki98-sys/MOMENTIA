@@ -117,6 +117,12 @@ export class CoupleJournalService {
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before creating entries.');
    await this.assertJournalKeyVerified(client,spaceId,keyVersion);
+   const staleEntries=await client.query(
+    `SELECT count(*)::int pending FROM couple_journal_entries
+     WHERE space_id=$1 AND deleted_at IS NULL AND key_version<>$2`,[spaceId,keyVersion]);
+   if(Number(staleEntries.rows[0]?.pending??0)>0) {
+    throw new ConflictException('All existing journal entries must be re-encrypted by their authors before creating new entries with the rotated key.');
+   }
    const r=await client.query(
     `INSERT INTO couple_journal_entries(id,space_id,author_id,ciphertext,nonce,encryption_version,key_version)
      VALUES($1,$2,$3,$4,$5,1,$6)
