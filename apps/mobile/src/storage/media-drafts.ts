@@ -25,6 +25,7 @@ export type MediaDraft = {
   album_attach_state?: 'NOT_REQUIRED' | 'PENDING' | 'ATTACHED';
   album_attach_retry_at?: string | null;
   album_attach_attempt_count?: number;
+  requires_user_approval?: number;
 };
 
 export type MediaDraftAlbumTarget = { spaceId: string; albumId: string };
@@ -90,4 +91,13 @@ export async function listPendingMediaDrafts(limit = 50, dueOnly = false): Promi
   const query = buildPendingMediaDraftQuery(limit, dueOnly);
   const db = await getLocalDatabase();
   return db.getAllAsync<MediaDraft>(query.sql, ...query.params);
+}
+
+export async function approveMediaDraftSync(draftId: string): Promise<void> {
+  const db = await getLocalDatabase();
+  await db.runAsync(
+    `UPDATE media_drafts SET requires_user_approval=0
+     WHERE draft_id=? AND sync_state!='SYNCED'`,
+    [draftId],
+  );
 }

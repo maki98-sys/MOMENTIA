@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '../api/client';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import {
   getImportedLanBundleRecords,
@@ -19,6 +20,25 @@ type SpaceRecord = {
 type Props = {
   scope: LanAuthorizationScope;
 };
+
+async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
+  const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
+  if (scope.type !== 'ALBUM') {
+    return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
+  }
+  const albums = await getCachedSyncSection<{ album_id: string; space_id: string }>('albums');
+  const album = albums.find(item => item.album_id === scope.id);
+  return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
+}
+
+async function hasCurrentOrCachedScopeAccess(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return isScopeActive(scope);
+}
 
 function formatDate(value: string): string {
   const date = new Date(value);
@@ -60,11 +80,7 @@ export function LanImportedBundles({ scope }: Props) {
     setSelectedId(null);
     setRecords([]);
     try {
-      await refreshAuthorizedSnapshot();
-      const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const active = spaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      const active = await hasCurrentOrCachedScopeAccess(scope);
       if (!active) {
         setBundles([]);
         setNotice('El servidor no confirma acceso activo. El contenido importado permanece oculto.');
@@ -89,11 +105,7 @@ export function LanImportedBundles({ scope }: Props) {
     setNotice(null);
     try {
       // Re-check membership immediately before reading peer-supplied records.
-      await refreshAuthorizedSnapshot();
-      const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const active = spaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      const active = await hasCurrentOrCachedScopeAccess(scope);
       if (!active) {
         setAuthorized(false);
         setBundles([]);

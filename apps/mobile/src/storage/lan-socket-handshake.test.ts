@@ -64,6 +64,26 @@ test('rejects a mismatched expected peer identity and closes the socket', async 
   assert.equal(a.destroyed || b.destroyed, true);
 });
 
+test('accepts a short-lived group invitation while returning the authenticated peer identity', async () => {
+  const [a, b] = socketPair();
+  let authenticatedPeer = '';
+  const [initiatorKey, responderKey] = await Promise.all([
+    performLanSocketHandshake({
+      socket: a, role: 'initiator', instanceId: A, expectedPeerInstanceId: B,
+      pairingSecret: SECRET_A, randomBytes: randomSource(8),
+    }),
+    performLanSocketHandshake({
+      socket: b, role: 'responder', instanceId: B, expectedPeerInstanceId: '*',
+      pairingSecret: SECRET_A, randomBytes: randomSource(9),
+      onPeerIdentity: peerId => { authenticatedPeer = peerId; },
+    }),
+  ]);
+  assert.deepEqual(initiatorKey, responderKey);
+  assert.equal(authenticatedPeer, A);
+  destroyLanSessionKey(initiatorKey);
+  destroyLanSessionKey(responderKey);
+});
+
 test('rejects an incorrect pairing secret', async () => {
   const [a, b] = socketPair();
   const results = await Promise.allSettled([

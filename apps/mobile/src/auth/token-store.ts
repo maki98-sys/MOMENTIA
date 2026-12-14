@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { notifySessionChanged } from './session-events';
+import { clearAccountScopedLocalData } from '../storage/database';
 
 const ACCESS_TOKEN_KEY = 'momentia.access-token';
 const REFRESH_TOKEN_KEY = 'momentia.refresh-token';
@@ -21,6 +22,11 @@ export const tokenStore = {
       SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
       SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
     ]);
+    try {
+      await clearAccountScopedLocalData();
+    } catch {
+      // Credentials must still be cleared even if local-cache cleanup fails.
+    }
     notifySessionChanged();
   },
 };

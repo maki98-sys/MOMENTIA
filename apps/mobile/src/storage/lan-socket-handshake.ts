@@ -34,6 +34,7 @@ export type LanSocketHandshakeOptions = {
   pairingSecret: string;
   timeoutMs?: number;
   randomBytes?: LanRandomBytes;
+  onPeerIdentity?: (peerInstanceId: string) => void;
 };
 
 /**
@@ -52,7 +53,7 @@ export async function performLanSocketHandshake(
   if (!Number.isInteger(timeoutMs) || timeoutMs < 500 || timeoutMs > 30_000) {
     throw new Error('El tiempo límite del handshake LAN no es válido.');
   }
-  if (instanceId === expectedPeerInstanceId) {
+  if (expectedPeerInstanceId !== '*' && instanceId === expectedPeerInstanceId) {
     throw new Error('No se puede autenticar el mismo dispositivo.');
   }
 
@@ -174,10 +175,14 @@ export async function performLanSocketHandshake(
       send({ kind: 'hello', hello: localHello });
     }
 
-    if (initiatorHello.instanceId !== (role === 'initiator' ? instanceId : expectedPeerInstanceId)
-      || responderHello.instanceId !== (role === 'responder' ? instanceId : expectedPeerInstanceId)) {
+    const peerInstanceId = role === 'initiator' ? responderHello.instanceId : initiatorHello.instanceId;
+    if ((role === 'initiator' && initiatorHello.instanceId !== instanceId)
+      || (role === 'responder' && responderHello.instanceId !== instanceId)
+      || peerInstanceId === instanceId
+      || (expectedPeerInstanceId !== '*' && peerInstanceId !== expectedPeerInstanceId)) {
       throw new Error('La identidad del dispositivo remoto no coincide con el emparejamiento esperado.');
     }
+    options.onPeerIdentity?.(peerInstanceId);
     sessionKey = deriveLanSessionKey(pairingSecret, initiatorHello, responderHello);
 
     if (role === 'initiator') {

@@ -34,7 +34,12 @@
     "test:media-draft-recovery-sqlite": "node --import tsx --test src/storage/media-draft-recovery.sqlite.test.mjs",
     "test:session-refresh": "tsx --test src/auth/session-refresh.test.ts",
     "test:album-contribution-policy": "tsx --test src/storage/album-contribution-policy.test.ts",
-    "test:event-invite-route": "tsx --test src/storage/event-invite-route.test.ts"
+    "test:event-invite-route": "tsx --test src/storage/event-invite-route.test.ts",
+    "test:audio-clock": "tsx --test src/audio/playback-clock.test.ts",
+    "test:account-cache-clear": "node --import tsx --test src/storage/account-cache.sqlite.test.mjs",
+    "test:local-audio": "node --import tsx --test src/audio/local-library.test.ts",
+    "test:couple-journal-crypto": "node --import tsx --test src/couple-journal/crypto.test.ts",
+    "test:lan-pairing-code": "tsx --test src/storage/lan-pairing-code.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",
@@ -64,7 +69,10 @@
     "react-native-tcp-socket": "^6.4.3",
     "react-native-zeroconf": "0.17.7",
     "socket.io-client": "^4.8.1",
-    "zod": "^4.1.0"
+    "zod": "^4.1.0",
+    "expo-audio": "~1.1.1",
+    "expo-document-picker": "~14.0.8",
+    "@noble/curves": "^1.9.7"
   },
   "devDependencies": {
     "@types/react": "~19.1.0",

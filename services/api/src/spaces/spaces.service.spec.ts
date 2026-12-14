@@ -17,8 +17,10 @@ describe('SpacesService', () => {
     })).toMatchObject({ type: 'EVENT', name: 'Birthday', visibility: 'private' });
   });
 
-  it('allows approval join policy only for circles', () => {
-    expect(service.validateCreateInput({type:'CIRCLE',name:'Community',visibility:'public',joinPolicy:'approval'})).toMatchObject({joinPolicy:'approval'});
+  it('keeps V1 circles private and invitation-only', () => {
+    expect(service.validateCreateInput({type:'CIRCLE',name:'Friends',visibility:'private',joinPolicy:'invite'})).toMatchObject({visibility:'private',joinPolicy:'invite'});
+    expect(() => service.validateCreateInput({type:'CIRCLE',name:'Community',visibility:'public',joinPolicy:'approval'})).toThrow(BadRequestException);
+    expect(() => service.validateCreateInput({type:'CIRCLE',name:'Community',visibility:'unlisted'})).toThrow(BadRequestException);
     expect(() => service.validateCreateInput({type:'EVENT',name:'Event',joinPolicy:'approval'})).toThrow(BadRequestException);
     expect(() => service.validateCreateInput({type:'CIRCLE',name:'Community',joinPolicy:'automatic'})).toThrow(BadRequestException);
   });

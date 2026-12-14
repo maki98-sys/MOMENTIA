@@ -261,4 +261,41 @@ describe('AlbumsService',()=>{
   expect(restricted).toHaveBeenCalledTimes(2);
  });
 
+
+ it('builds the personal digital album from currently authorized event albums without copying media',async()=>{
+  const clientQuery=jest.fn()
+   .mockResolvedValueOnce({rows:[],rowCount:0})
+   .mockResolvedValueOnce({rows:[{item_id:'item-1',media_asset_id:'asset-1',direction:'received'}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{event_id:'space-1',event_name:'Viaje',photo_count:1}],rowCount:1})
+   .mockResolvedValueOnce({rows:[{total:1}],rowCount:1});
+  transaction.mockImplementationOnce(async(work:any)=>work({query:clientQuery}));
+  await expect(service.listDigitalAlbum('user-1',250)).resolves.toMatchObject({
+   items:[expect.objectContaining({media_asset_id:'asset-1',direction:'received'})],
+   events:[expect.objectContaining({event_id:'space-1',event_name:'Viaje'})],
+   total:1,limit:100,
+  });
+  expect(clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
+  expect(clientQuery.mock.calls[1][0]).toContain("s.type = 'EVENT'");
+  expect(clientQuery.mock.calls[1][0]).toContain("sm.state = 'active'");
+  expect(clientQuery.mock.calls[1][0]).toContain("ma.status = 'ready'");
+  expect(clientQuery.mock.calls[1][0]).toContain('user_blocks');
+  expect(clientQuery.mock.calls[1][0]).toContain('al.visibility');
+  expect(clientQuery.mock.calls[1][0]).not.toContain('INSERT INTO');
+  expect(clientQuery.mock.calls[1][1]).toEqual(['user-1',101,null,null]);
+  expect(clientQuery.mock.calls[2][0]).toContain("s.type = 'EVENT'");
+  expect(clientQuery.mock.calls[2][0]).toContain('event_details');
+  expect(clientQuery.mock.calls[2][0]).toContain('COUNT(DISTINCT i.id) FILTER (WHERE ma.id IS NOT NULL)');
+  expect(clientQuery.mock.calls[2][0]).toContain('media_owner.status = \'active\'');
+  expect(clientQuery.mock.calls[2][0]).toContain('media_owner.id IS NOT NULL');
+  expect(clientQuery.mock.calls[3][0]).toContain("s.type = 'EVENT'");
+  expect(clientQuery.mock.calls[3][0]).toContain('COUNT(DISTINCT i.id)');
+  expect(clientQuery.mock.calls[3][0]).toContain('JOIN users media_owner');
+ });
+
+ it('rejects invalid Digital Album cursors before opening a transaction',async()=>{
+  await expect(service.listDigitalAlbum('user-1',60,'not-a-date','bad-id')).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.listDigitalAlbum('user-1',60,'2026-12-01T00:00:00.000Z')).rejects.toBeInstanceOf(BadRequestException);
+  expect(transaction).not.toHaveBeenCalled();
+ });
+
 });

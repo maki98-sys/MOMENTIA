@@ -1,4 +1,6 @@
 import * as SQLite from 'expo-sqlite';
+import * as FileSystem from 'expo-file-system/legacy';
+import { clearAccountScopedLocalData as clearAccountCache, deleteOwnedMediaDraftFiles } from './account-cache';
 
 const DATABASE_NAME = 'momentia.db';
 let databasePromise: Promise<SQLite.SQLiteDatabase> | undefined;
@@ -41,6 +43,20 @@ export function getLocalDatabase() {
           next_retry_at TEXT
         );
         CREATE INDEX IF NOT EXISTS media_drafts_created_idx ON media_drafts(created_at DESC);
+        CREATE TABLE IF NOT EXISTS couple_journal_entries_cache (
+          space_id TEXT NOT NULL,
+          entry_id TEXT NOT NULL,
+          author_id TEXT NOT NULL,
+          ciphertext TEXT NOT NULL,
+          nonce TEXT NOT NULL,
+          encryption_version INTEGER NOT NULL,
+          key_version INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY(space_id,entry_id)
+        );
+        CREATE INDEX IF NOT EXISTS couple_journal_entries_cache_time_idx
+          ON couple_journal_entries_cache(space_id,created_at DESC);
         CREATE TABLE IF NOT EXISTS cached_entities (
           entity_type TEXT NOT NULL,
           entity_id TEXT NOT NULL,
@@ -145,6 +161,7 @@ export function getLocalDatabase() {
         ["album_attach_state", "TEXT NOT NULL DEFAULT 'NOT_REQUIRED'"],
         ['album_attach_retry_at', 'TEXT'],
         ['album_attach_attempt_count', 'INTEGER NOT NULL DEFAULT 0'],
+        ['requires_user_approval', 'INTEGER NOT NULL DEFAULT 0'],
       ];
       for (const [name, type] of additions) {
         if (!existingColumns.has(name)) await db.execAsync(`ALTER TABLE media_drafts ADD COLUMN ${name} ${type}`);
@@ -156,3 +173,16 @@ export function getLocalDatabase() {
   }
   return databasePromise;
 }
+
+
+export async function clearAccountScopedLocalData(): Promise<void> {
+  const db = await getLocalDatabase();
+  const drafts = await db.getAllAsync<{ local_uri: string }>('SELECT local_uri FROM media_drafts');
+  await db.withTransactionAsync(async () => clearAccountCache(db));
+  await deleteOwnedMediaDraftFiles(
+    drafts.map(draft => draft.local_uri),
+    FileSystem.documentDirectory,
+    uri => FileSystem.deleteAsync(uri, { idempotent: true }),
+  );
+}
+

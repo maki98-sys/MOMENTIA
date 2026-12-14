@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ApiError } from '../api/client';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import {
@@ -27,6 +28,25 @@ function formatReceivedAt(value: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
+  const spaces = await getCachedSyncSection<SpaceRecord>('spaces');
+  if (scope.type !== 'ALBUM') {
+    return spaces.some(space => space.id === scope.id && space.type === scope.type && space.status === 'active');
+  }
+  const albums = await getCachedSyncSection<{ album_id: string; space_id: string }>('albums');
+  const album = albums.find(item => item.album_id === scope.id);
+  return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
+}
+
+async function hasCurrentOrCachedScopeAccess(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return isScopeActive(scope);
+}
+
 export function LanBundleReview({ scope, spaceName }: Props) {
   const [items, setItems] = useState<LanBundleInboxRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,6 +56,10 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   const reload = useCallback(async () => {
     setLoading(true);
     try {
+      if (!await hasCurrentOrCachedScopeAccess(scope)) {
+        setItems([]);
+        return;
+      }
       setItems(await listStagedLanBundles(scope));
     } catch {
       Alert.alert('Bandeja LAN', 'No se pudo consultar la bandeja local.');
@@ -56,7 +80,9 @@ export function LanBundleReview({ scope, spaceName }: Props) {
       });
       const postRows = Array.isArray(sections.posts) ? sections.posts as Array<Record<string, unknown>> : [];
       const samples = postRows.slice(0, 3).map(row => typeof row.body === 'string' ? row.body.slice(0, 140) : '[Publicación sin texto]');
-      return { exportedAt: bundle.exportedAt, counts, samples };
+      const mediaFiles = Array.isArray((bundle as { mediaFiles?: unknown[] }).mediaFiles) ? (bundle as { mediaFiles: Array<{fileName?:string}> }).mediaFiles : [];
+      counts.push({ section: 'mediaFiles', count: mediaFiles.length });
+      return { exportedAt: bundle.exportedAt, counts, samples, mediaNames: mediaFiles.map(file => file.fileName ?? 'Fotografía') };
     } catch {
       return null;
     }
@@ -65,14 +91,18 @@ export function LanBundleReview({ scope, spaceName }: Props) {
   const importItem = async (item: LanBundleInboxRecord) => {
     setBusyId(item.transfer_id);
     try {
-      // A fresh server snapshot is required; an old offline cache is not proof of membership.
-      await refreshAuthorizedSnapshot();
-      const authorizedSpaces = await getCachedSyncSection<SpaceRecord>('spaces');
-      const stillAuthorized = authorizedSpaces.some(space =>
-        space.id === scope.id && space.type === scope.type && space.status === 'active',
-      );
+      // Prefer a fresh server authorization. If the network is unavailable, permit
+      // a previously cached active membership for this explicitly paired LAN transfer.
+      let offlineAuthorization = false;
+      try {
+        await refreshAuthorizedSnapshot();
+      } catch (error) {
+        if (error instanceof ApiError || !(error instanceof TypeError)) throw error;
+        offlineAuthorization = true;
+      }
+      const stillAuthorized = await isScopeActive(scope);
       if (!stillAuthorized) {
-        throw new Error('El servidor no confirma una membresía activa para este espacio. El paquete permanece pendiente.');
+        throw new Error('No existe una membresía activa en el servidor ni en la copia local. El paquete permanece pendiente.');
       }
       const result = await importStagedLanBundle(
         item.transfer_id,
@@ -82,7 +112,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
       Alert.alert(
         result.state === 'IMPORTED' ? 'Paquete importado' : 'Paquete ya importado',
         result.state === 'IMPORTED'
-          ? `Se guardaron ${result.recordCount} registros en el almacenamiento local separado de Momentia. No se publicaron ni se sincronizaron con el servidor.`
+          ? `Se guardaron ${result.recordCount} registros en el almacenamiento local separado de Momentia. ${offlineAuthorization ? 'Se utilizó la última membresía activa almacenada porque no había internet. ' : ''}No se publicaron ni se sincronizaron con el servidor.`
           : 'Este paquete ya había sido importado anteriormente.',
       );
       await reload();
@@ -128,7 +158,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
           <Text style={styles.refresh}>Actualizar</Text>
         </Pressable>
       </View>
-      <Text style={styles.caption}>Solo se muestran paquetes de este espacio. La importación exige confirmar nuevamente el acceso con el servidor.</Text>
+      <Text style={styles.caption}>Solo se muestran paquetes de este espacio. La importación requiere acceso activo confirmado por el servidor o una membresía activa guardada cuando no hay conexión.</Text>
       {loading ? <ActivityIndicator color="#AAB4C5" style={styles.loader} /> : null}
       {!loading && items.length === 0 ? <Text style={styles.empty}>No hay paquetes pendientes para este espacio.</Text> : null}
       {items.map(item => (
@@ -147,6 +177,7 @@ export function LanBundleReview({ scope, spaceName }: Props) {
                 <Text style={styles.previewMeta}>Exportado: {summary.exportedAt ? formatReceivedAt(summary.exportedAt) : 'Fecha no disponible'}</Text>
                 {summary.counts.map(entry => <Text key={entry.section} style={styles.previewMeta}>{entry.section}: {entry.count} registros</Text>)}
                 {summary.samples.map((sample, index) => <Text key={index} style={styles.previewSample} numberOfLines={3}>{sample}</Text>)}
+                {summary.mediaNames.map((name, index) => <Text key={'media-'+index} style={styles.previewMeta}>Fotografía: {name}</Text>)}
               </View>
             ) : <Text style={styles.previewError}>No se pudo leer la vista previa. El paquete permanece pendiente.</Text>;
           })() : null}

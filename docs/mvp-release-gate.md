@@ -3,11 +3,11 @@
 **Baseline:** `main` at `f3fd927219be2320f258db23e4bff4bc11cb97b4` (2026-12-13; after PR #372).  
 **Purpose:** define a small, testable release that can be installed and used for a real event without claiming that every planned Momentia experience is production-ready.
 
-## MVP product promise
+## V1 product promise
 
-A signed-in member can create or join a private event, invite other members, capture/select photos, upload them, add approved media to a collaborative album, and view the album with server-enforced membership permissions. The app retains authorized cached data and queues eligible work while offline; internet synchronization resumes when connectivity returns. A guest can participate through the guest web experience only within the invitation's granted scope.
+A signed-in member can use three primary services: **Eventos**, **Social Audio**, and **Álbum Digital**. Eventos supports social events, private couple experiences and invitation-only circles. Members can invite people, contribute photos to authorized collaborative albums, and revisit all accessible photos and event origins from their personal Digital Album. Social Audio provides shared sessions using audio files already stored on each participant's phone. The app verifies a local file fingerprint; it does not use YouTube or Spotify. Every participant must have the same audio file locally, and the server coordinates authorized session state, queue and playback position. Online/offline continuity is a transversal capability across the three services, including authorized cache and recoverable queued work.
 
-The MVP is not the complete Momentia vision. Couple journaling, Social Audio playback, full social-network growth features, production LAN transfer, monetization, and public store launch are outside the first release gate unless their acceptance criteria below are explicitly met.
+V1 is not the complete Momentia vision. The public social network, follower/feed growth features, expanded guest web participation, creator discovery, monetization and public store launch remain outside this product scope. The native local-file player and cross-device synchronization must pass integration and device acceptance; no external music-provider SDK/account is part of this V1 design.
 
 ## Release-critical journeys
 
@@ -23,23 +23,26 @@ The MVP is not the complete Momentia vision. Couple journaling, Social Audio pla
 | MVP-08 | Offline continuity | SQLite cache, persistent operation/media queues, retry orchestrator and sync pull exist | Airplane-mode read works from authorized cache; queued changes recover after app restart; conflicts and revoked access are handled safely |
 | MVP-09 | Privacy and account safety | API authorization/E2E coverage, media access checks, session lifecycle and privacy endpoints exist | Security regression suite passes; no cross-member media or event access; deletion/export policy reviewed |
 | MVP-10 | Operational deployment | Docker, worker and CI workflows exist | Staging API, PostgreSQL, object storage and worker deployed with secrets/alerts/backups; restore drill succeeds |
+| MVP-11 | Personal Digital Album | Album API and membership-scoped event albums exist; V1 aggregate endpoint and mobile view are being implemented | User sees sent/received photos, event metadata, event history and original album links without cross-space leakage |
+| MVP-12 | Social Audio synchronized playback | Local device-library picker, SHA-256 track fingerprint, native player, queue, host controls, Socket.IO presence and authoritative playback clock exist | Two authorized devices each select the same local audio file and demonstrate aligned position, pause/resume, seek and track changes |
+| MVP-13 | Couple and circle experiences | Space types, membership and invitation primitives exist; mobile creation/acceptance flows are being integrated | Couple experience requires two-person consent and private access; circles remain invite/approval controlled |
 
 ## Included in the first MVP
 
 - Account and profile basics.
 - Private events, memberships, invitations and RSVP.
 - Photo capture/selection, resumable upload, processing and collaborative albums.
-- Member-scoped guest web invitation flow.
 - Read-only offline cache plus persistent retry/synchronization for supported operations.
-- Basic social feed only if the event/album journeys are already stable; it must not delay the core event loop.
+- Three primary V1 services: Eventos, Social Audio and Álbum Digital.
+- Couple invitation creation and inbox acceptance/rejection are connected to the authenticated API contract; private-circle experiences remain inside Eventos.
 - Privacy, reporting and operational minimums required for a controlled beta.
 
 ## Explicitly deferred from MVP
 
-- Couple diary editor and end-to-end cryptographic key lifecycle.
-- Social Audio playback SDK, licensing, playback synchronization and background audio.
-- General-purpose public social network, recommendation/discovery and creator growth features.
-- LAN transfer as a release promise. The authenticated transport and durable chunk storage are implemented in pieces, but end-to-end resume negotiation/retransmission and physical-device validation are not yet accepted.
+- General-purpose public social network, public feed, followers, recommendation/discovery and creator growth features.
+- Expanded guest web participation as a V2 experience; existing PWA code should be preserved and can be reused.
+- Public social network and expanded guest web participation (V2). The couple journal's device-bound encrypted key envelopes and mutual safety-number verification are in V1 scope.
+- Production LAN transfer beyond the explicitly validated local/offline capability. Authenticated transport and durable chunk storage still require full integration and device validation.
 - Billing, subscriptions, storage upgrades and payment provider activation.
 - App Store / Play Store public release, marketing site and production-scale capacity claims.
 
@@ -71,6 +74,8 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 - Latest verified main commit at this baseline: `f3fd927219be2320f258db23e4bff4bc11cb97b4` (PR #372).
 - December 12 integration evidence through PR #347 is recorded in `docs/audits/addendum-2026-12-12-pr343-347.md`; the earlier addenda preserve the history and this addendum supplements, but does not replace, the release acceptance gates above.
 - The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
+- Social Audio V1 is device-library-only: no YouTube/Spotify provider playback. Each participant must have the same local track; file matching uses size and SHA-256 fingerprint.
+- The couple journal implements X25519/HKDF-SHA256/AES-256-GCM key envelopes, device registration/revocation and mutual safety-number verification; full acceptance still requires security review and device lifecycle validation.
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
 - LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
 - Firebase, production API/database/storage, Redis multi-instance, push credentials, physical-device validation and store signing are external release dependencies.
@@ -139,3 +144,11 @@ The release gates remain unchanged: source and CI evidence do not substitute for
 - PR #376 merged into `main` as `28455ed4d5208401951e77218bb42cde6f39105b`.
 - The explicit return type on `SpacesService.create` aligns the service contract with the created space identifier; it does not change runtime behavior.
 - This is PostgreSQL service/API journey evidence. It does not replace the real two-account acceptance flow on Android/iOS, nor validate physical camera/gallery behavior or provider configuration.
+
+
+## Evidence update — 2026-12-13 (PR #381, follow-up)
+
+- Mobile couple-space creation now sends the required space name and invitee account to the authenticated `/spaces/couple-invitations` endpoint.
+- Eventos now exposes the pending couple-invitation inbox; accept/reject actions use the invitation ID and decision contract implemented by the API, and accepted membership triggers an authorized snapshot refresh.
+- This closes a previously mismatched mobile/API contract in the couple invitation path. It does not yet prove the full two-account journey on devices; invitee account discovery, notification delivery and device acceptance remain release checks.
+- The new mobile changes are awaiting their own exact-SHA CI run. Do not count this as an accepted MVP-13 gate until CI and end-to-end evidence are complete.

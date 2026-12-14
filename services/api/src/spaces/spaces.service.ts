@@ -436,6 +436,9 @@ export class SpacesService {
     const description = optionalString('description', 500);
     const joinPolicy = body.joinPolicy ?? 'invite';
     if (joinPolicy !== 'invite' && joinPolicy !== 'approval') throw new BadRequestException('joinPolicy must be invite or approval.');
+    if (body.type === 'CIRCLE' && (visibility !== 'private' || joinPolicy !== 'invite')) {
+      throw new BadRequestException('V1 circles must be private and invitation-only.');
+    }
     if (body.type !== 'CIRCLE' && body.joinPolicy !== undefined) throw new BadRequestException('joinPolicy is only valid for circles.');
     const partnerUserId = optionalString('partnerUserId', 36);
     if (timezone === null || partnerUserId === null) {

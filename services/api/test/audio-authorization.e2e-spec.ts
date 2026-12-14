@@ -67,7 +67,7 @@ describe('Social Audio authorization (PostgreSQL)', () => {
   });
 
   it('allows an active space owner to create and read a Social Audio session', async () => {
-    const created = await audio.createSession(hostId, spaceId, 'external');
+    const created = await audio.createSession(hostId, spaceId, 'device_library');
 
     await expect(audio.getSession(hostId, created.id)).resolves.toMatchObject({
       id: created.id,
@@ -78,7 +78,7 @@ describe('Social Audio authorization (PostgreSQL)', () => {
   });
 
   it('does not expose a session to a user who is not an active space member', async () => {
-    const created = await audio.createSession(hostId, spaceId, 'external');
+    const created = await audio.createSession(hostId, spaceId, 'device_library');
 
     await expect(audio.getSession(outsiderId, created.id)).rejects.toThrow('Audio session not found.');
     await expect(audio.join(outsiderId, created.id)).rejects.toThrow('Audio session not found.');
@@ -91,7 +91,7 @@ describe('Social Audio authorization (PostgreSQL)', () => {
   });
 
   it('rejects joining a session after its space has been archived', async () => {
-    const created = await audio.createSession(hostId, spaceId, 'external');
+    const created = await audio.createSession(hostId, spaceId, 'device_library');
     await pool.query(`UPDATE spaces SET status='archived' WHERE id=$1`, [spaceId]);
 
     await expect(audio.join(hostId, created.id)).rejects.toThrow('Audio session not found.');

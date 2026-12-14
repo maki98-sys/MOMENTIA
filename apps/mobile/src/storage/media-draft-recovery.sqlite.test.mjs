@@ -22,6 +22,7 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
         remote_media_asset_id TEXT,
         next_retry_at TEXT,
         is_terminal INTEGER NOT NULL DEFAULT 0,
+        requires_user_approval INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL
       );
     `);
@@ -42,6 +43,12 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
       VALUES(?,?,?,?,?,?,?)`).run(
         'draft-rejected', 'file:///rejected.jpg', 'rejected.jpg', 'FAILED',
         null, 1, '2026-12-12T16:02:00.000Z',
+      );
+    db.prepare(`INSERT INTO media_drafts
+      (draft_id,local_uri,file_name,sync_state,requires_user_approval,created_at)
+      VALUES(?,?,?,?,?,?)`).run(
+        'lan-photo-awaiting-consent', 'file:///lan-photo.jpg', 'lan-photo.jpg', 'LOCAL_ONLY',
+        1, '2026-12-12T15:59:00.000Z',
       );
     db.close();
 
@@ -64,6 +71,7 @@ test('a process-restarted UPLOADING draft stays due and retains its idempotent u
       'draft-backoff',
     ]);
     assert.equal(allPending.some(row => row.draft_id === 'draft-rejected'), false);
+    assert.equal(allPending.some(row => row.draft_id === 'lan-photo-awaiting-consent'), false);
     db.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });

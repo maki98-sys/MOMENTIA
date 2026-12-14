@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { DatabaseService } from '../database/database.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const PROVIDERS = ['spotify', 'apple_music', 'youtube_music', 'external'];
+const PROVIDERS = ['device_library'];
 
 @Injectable()
 export class AudioService {
@@ -45,7 +45,7 @@ export class AudioService {
 
   async createSession(userId: string, spaceId: string, sourceProvider: unknown) {
     this.id(spaceId, 'space id');
-    const provider = sourceProvider === undefined ? 'external' : String(sourceProvider);
+    const provider = sourceProvider === undefined ? 'device_library' : String(sourceProvider);
     if (!PROVIDERS.includes(provider)) throw new BadRequestException('Unsupported audio provider.');
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
@@ -57,7 +57,7 @@ export class AudioService {
       if (existing.rowCount) throw new ConflictException('An audio session is already active in this space.');
       const result = await client.query(`INSERT INTO audio_sessions(space_id,host_user_id,source_provider,state,playback_state)
         VALUES($1,$2,$3,'created','paused')
-        RETURNING id,space_id,host_user_id,state,source_provider,position_ms,playback_state,server_version,created_at,updated_at`, [spaceId,userId,provider]);
+        RETURNING id,space_id,host_user_id,state,source_provider,position_ms,playback_state,server_version,created_at,updated_at,playback_updated_at`, [spaceId,userId,provider]);
       const session = result.rows[0];
       await client.query(`INSERT INTO audio_participants(session_id,user_id,role,last_heartbeat_at)
         VALUES($1,$2,'host',now()) ON CONFLICT(session_id,user_id) WHERE device_id IS NULL
@@ -72,7 +72,7 @@ export class AudioService {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
       await this.assertSpaceMember(client,userId,spaceId);
-      const r = await client.query(`SELECT id,space_id,host_user_id,state,source_provider,provider_context_id,current_item_id,position_ms,playback_state,scheduled_at,server_version,created_at,updated_at
+      const r = await client.query(`SELECT id,space_id,host_user_id,state,source_provider,provider_context_id,current_item_id,position_ms,playback_state,scheduled_at,server_version,created_at,updated_at,playback_updated_at
         FROM audio_sessions WHERE space_id=$1 AND state IN ('created','playing','paused') ORDER BY created_at DESC LIMIT 1`, [spaceId]);
       if (!r.rowCount) return { session: null };
       return { session: await this.withQueue(r.rows[0],client) };
@@ -284,17 +284,32 @@ export class AudioService {
 
   async addQueueItem(userId: string, sessionId: string, trackReference: unknown) {
     this.id(sessionId, 'session id');
-    if (typeof trackReference !== 'string' || !trackReference.trim() || trackReference.length > 500) throw new BadRequestException('A valid provider track reference is required.');
+    if (typeof trackReference !== 'string' || !trackReference.startsWith('momentia-local-v1:') || trackReference.length > 500) {
+      throw new BadRequestException('Only a verified local-device audio reference is supported.');
+    }
+    try {
+      const encoded = trackReference.slice('momentia-local-v1:'.length);
+      if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new Error('invalid');
+      const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as Record<string,unknown>;
+      if (Object.keys(parsed).sort().join(',') !== 'name,sha256,size,version'
+        || parsed.version !== 1 || typeof parsed.name !== 'string' || !parsed.name.trim()
+        || parsed.name.length > 180 || !Number.isSafeInteger(parsed.size)
+        || Number(parsed.size) < 1 || Number(parsed.size) > 64 * 1024 * 1024
+        || typeof parsed.sha256 !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(parsed.sha256)) throw new Error('invalid');
+    } catch {
+      throw new BadRequestException('The local audio track reference is malformed.');
+    }
     return this.db.transaction(async client => {
       await this.lockAuthorizationRead(client);
       await this.assertAudioEntitlement(client,userId);
-      const s = await client.query(`SELECT a.id FROM audio_sessions a
+      const s = await client.query(`SELECT a.id,a.source_provider FROM audio_sessions a
         JOIN audio_participants p ON p.session_id=a.id
         JOIN spaces sp ON sp.id=a.space_id AND sp.status='active'
         JOIN space_memberships sm ON sm.space_id=a.space_id AND sm.user_id=$2 AND sm.state='active'
         WHERE a.id=$1 AND p.user_id=$2 AND p.left_at IS NULL AND a.state IN ('created','playing','paused')
         FOR UPDATE OF a`, [sessionId,userId]);
       if (!s.rowCount) throw new NotFoundException('Active audio participation not found.');
+      if (s.rows[0].source_provider !== 'device_library') throw new ConflictException('This session is not using local-device audio.');
       const pos = await client.query(`SELECT COALESCE(MAX(position),-1)+1 AS next_position FROM audio_queue_items WHERE session_id=$1`, [sessionId]);
       const r = await client.query(`INSERT INTO audio_queue_items(session_id,added_by,provider_track_reference,position)
         VALUES($1,$2,$3,$4) RETURNING id,session_id,added_by,provider_track_reference,position,state,created_at`,
@@ -376,7 +391,7 @@ export class AudioService {
         position_ms=CASE WHEN $4 THEN $5 WHEN $8 THEN 0 ELSE position_ms END,
         current_item_id=CASE WHEN $7 THEN $6 ELSE COALESCE($6,current_item_id) END,
         server_version=server_version+1,updated_at=now()
-        WHERE id=$1 RETURNING id,state,playback_state,position_ms,current_item_id,server_version,updated_at`,
+        WHERE id=$1 RETURNING id,state,playback_state,position_ms,current_item_id,server_version,updated_at,playback_updated_at`,
         [sessionId,state ?? null,playback ?? null,action==='seek',position,itemId,clearCurrentItem,resetPosition]);
       if (itemId !== null) await client.query(`UPDATE audio_queue_items SET state=CASE WHEN id=$1 THEN 'current' WHEN state='current' THEN 'played' ELSE state END WHERE session_id=$2 AND state IN ('queued','current')`, [itemId,sessionId]);
       if (action === 'end' || (action === 'next' && itemId === null)) await client.query(`UPDATE audio_queue_items SET state='played' WHERE session_id=$1 AND state IN ('queued','current')`, [sessionId]);

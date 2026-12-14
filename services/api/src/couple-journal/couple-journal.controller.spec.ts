@@ -13,11 +13,11 @@ describe('CoupleJournalController',()=>{
  it('lists journal entries for the caller with the default page size',()=>{
   list.mockReturnValueOnce([]);
   expect(controller.list(req,'couple-1')).toEqual([]);
-  expect(list).toHaveBeenCalledWith('couple-1','user-1',30);
+  expect(list).toHaveBeenCalledWith('couple-1','user-1',30,undefined);
  });
  it('forwards an explicit list limit for service-side bounding',()=>{
   controller.list(req,'couple-2','75');
-  expect(list).toHaveBeenCalledWith('couple-2','user-1',75);
+  expect(list).toHaveBeenCalledWith('couple-2','user-1',75,undefined);
  });
  it('stores a key envelope for the authenticated partner and couple space',()=>{
   const body={keyVersion:2,algorithm:'X25519-HKDF-SHA256-AES256GCM'};

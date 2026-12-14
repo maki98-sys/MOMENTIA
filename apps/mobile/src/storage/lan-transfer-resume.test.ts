@@ -9,6 +9,7 @@ import {
   markLanResumableTransferStaged,
   persistLanResumableChunk,
   readLanResumableChunks,
+  listLanResumableSenderTransfers,
 } from './lan-transfer-resume';
 
 const SCOPE = { type: 'EVENT' as const, id: '33333333-3333-4333-8333-333333333333' };
@@ -179,5 +180,32 @@ test('does not assemble incomplete chunks or accept a mismatched full-payload di
   await assert.rejects(
     assembleLanResumableTransfer(tamperedDb, TRANSFER_ID, SCOPE),
     /integridad SHA-256/,
+  );
+});
+
+
+test('lists only complete sender-side transfers for the exact authorized scope', async () => {
+  const rows = [{
+    transfer_id: TRANSFER_ID, scope_type: SCOPE.type, scope_id: SCOPE.id,
+    byte_length: 4096, chunk_count: 2, sha256: 'A'.repeat(43),
+    received_count: 2, state: 'RECEIVING' as const, updated_at: '2026-12-14T00:00:00.000Z',
+  }];
+  let sql = '';
+  let params: unknown[] = [];
+  const database = {
+    async getAllAsync(query: string, values: unknown[]) { sql = query; params = values; return rows; },
+  } as unknown as SQLite.SQLiteDatabase;
+  const result = await listLanResumableSenderTransfers(database, SCOPE);
+  assert.deepEqual(params, [SCOPE.type, SCOPE.id]);
+  assert.match(sql, /s\.received_count=s\.chunk_count/);
+  assert.match(sql, /COUNT\(\*\).*lan_transfer_chunks/s);
+  assert.deepEqual(result, [{
+    transferId: TRANSFER_ID, scope: SCOPE, byteLength: 4096, chunkCount: 2,
+    sha256: 'A'.repeat(43), receivedCount: 2, state: 'RECEIVING',
+    updatedAt: '2026-12-14T00:00:00.000Z',
+  }]);
+  await assert.rejects(
+    listLanResumableSenderTransfers(database, { type: 'EVENT', id: 'invalid' }),
+    /alcance/,
   );
 });

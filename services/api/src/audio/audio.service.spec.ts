@@ -84,16 +84,17 @@ describe('AudioService', () => {
       .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:'s',host_user_id:'user-1',state:'playing',server_version:7}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{id:'s',state:'ended',playback_state:'ended',position_ms:0,current_item_id:null,server_version:8}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:'s',state:'ended',playback_state:'ended',position_ms:0,current_item_id:null,server_version:8,playback_updated_at:new Date('2026-12-13T12:00:00.000Z')}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(operation:any)=>operation({query:clientQuery}));
 
     await expect(service.updatePlayback('user-1','11111111-1111-4111-8111-111111111111',{action:'end',expectedVersion:7}))
-      .resolves.toMatchObject({state:'ended',playback_state:'ended',position_ms:0,current_item_id:null});
+      .resolves.toMatchObject({state:'ended',playback_state:'ended',position_ms:0,current_item_id:null,playback_updated_at:expect.any(Date)});
     const updateCall=clientQuery.mock.calls.find((call:any[])=>String(call[0]).includes('UPDATE audio_sessions SET'));
     expect(updateCall).toBeDefined();
     expect(updateCall[0]).toContain('position_ms=CASE');
     expect(updateCall[0]).toContain('current_item_id=CASE');
+    expect(updateCall[0]).toContain('RETURNING id,state,playback_state,position_ms,current_item_id,server_version,updated_at,playback_updated_at');
     expect(updateCall[1][6]).toBe(true);
     expect(updateCall[1][7]).toBe(true);
     expect(clientQuery.mock.calls.at(-1)[0]).toContain("state='played'");
@@ -129,17 +130,18 @@ describe('AudioService', () => {
   it('requires an active space for heartbeat, queue writes, playback and votes', async () => {
     const sessionId='11111111-1111-4111-8111-111111111111';
     const itemId='22222222-2222-4222-8222-222222222222';
+    const trackReference='momentia-local-v1:'+Buffer.from(JSON.stringify({version:1,name:'track.mp3',size:1024,sha256:'a'.repeat(43)})).toString('base64url');
 
     const queueQuery=jest.fn()
       .mockResolvedValueOnce({rows:[],rowCount:0})
       .mockResolvedValueOnce({rows:[{ok:1}],rowCount:1})
       .mockResolvedValueOnce({rows:[{enabled:true}],rowCount:1})
-      .mockResolvedValueOnce({rows:[{id:sessionId}],rowCount:1})
+      .mockResolvedValueOnce({rows:[{id:sessionId,source_provider:'device_library'}],rowCount:1})
       .mockResolvedValueOnce({rows:[{next_position:0}],rowCount:1})
       .mockResolvedValueOnce({rows:[{id:itemId}],rowCount:1})
       .mockResolvedValueOnce({rows:[],rowCount:1});
     transaction.mockImplementationOnce(async(operation:any)=>operation({query:queueQuery}));
-    await service.addQueueItem('user-1',sessionId,'track-1');
+    await service.addQueueItem('user-1',sessionId,trackReference);
     expect(queueQuery.mock.calls[3][0]).toContain("sp.status='active'");
 
     const playbackQuery=jest.fn()
@@ -248,6 +250,15 @@ describe('AudioService', () => {
     expect(clientQuery.mock.calls[3][0]).toContain('p.left_at IS NULL');
     expect(clientQuery.mock.calls[3][0]).toContain("q.state='queued'");
     expect(clientQuery.mock.calls.some((call:any[])=>String(call[0]).includes('INSERT INTO audio_votes'))).toBe(false);
+  });
+
+
+  it('allows only local device-library sessions and rejects external provider references', async () => {
+    await expect(service.createSession('user-1', '11111111-1111-4111-8111-111111111111', 'spotify'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.addQueueItem('user-1', '11111111-1111-4111-8111-111111111111', 'https://spotify.com/track/1'))
+      .rejects.toBeInstanceOf(BadRequestException);
+    expect(transaction).not.toHaveBeenCalled();
   });
 
 });

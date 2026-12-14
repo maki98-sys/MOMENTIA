@@ -4,7 +4,6 @@ import { useRouter } from 'expo-router';
 import { getCachedSyncSection, hasCachedSyncSection, pullServerChanges, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 import { LanBundleReview } from './lan-bundle-review';
 import { LanImportedBundles } from './lan-imported-bundles';
-import { CircleJoinRequestReview } from './circle-join-request-review';
 import { CircleDiscovery } from './circle-discovery';
 
 type SpaceRecord = {
@@ -26,7 +25,7 @@ type SpaceRecord = {
 };
 
 type Props = {
-  type: SpaceRecord['type'];
+  type: SpaceRecord['type'] | 'ALL';
   eyebrow: string;
   title: string;
   description: string;
@@ -59,7 +58,7 @@ export function CachedSpacesScreen(props: Props) {
 
   const loadCache = useCallback(async () => {
     const rows = await getCachedSyncSection<SpaceRecord>('spaces');
-    setSpaces(rows.filter(row => row.type === props.type && row.status !== 'closed'));
+    setSpaces(rows.filter(row => (props.type === 'ALL' || row.type === props.type) && row.status !== 'closed'));
   }, [props.type]);
 
   const refresh = useCallback(async () => {
@@ -87,7 +86,7 @@ export function CachedSpacesScreen(props: Props) {
     const initialize = async () => {
       try {
         const rows = await getCachedSyncSection<SpaceRecord>('spaces');
-        if (active) setSpaces(rows.filter(row => row.type === props.type && row.status !== 'closed'));
+        if (active) setSpaces(rows.filter(row => (props.type === 'ALL' || row.type === props.type) && row.status !== 'closed'));
       } catch {
         if (active) setOffline(true);
       } finally {
@@ -135,6 +134,13 @@ export function CachedSpacesScreen(props: Props) {
               <Text style={styles.status}>{space.status === 'archived' ? 'Archivado' : 'Activo'}</Text>
             </View>
             <Text style={styles.metadata}>{visibilityLabel[space.visibility] ?? 'Privacidad configurada'} · {space.role}</Text>
+            {space.type === 'COUPLE' ? <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/couple-journal/[spaceId]', params: { spaceId: space.id, name: space.name } })}
+              style={styles.albumsButton}
+            >
+              <Text style={styles.albumsButtonText}>Abrir diario privado cifrado  ›</Text>
+            </Pressable> : null}
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push({ pathname: '/space/[spaceId]', params: { spaceId: space.id, name: space.name, type: space.type, role: space.role } })}
@@ -148,9 +154,6 @@ export function CachedSpacesScreen(props: Props) {
               <>
                 <LanBundleReview scope={{ type: space.type, id: space.id }} spaceName={space.name} />
                 <LanImportedBundles scope={{ type: space.type, id: space.id }} />
-                {space.type === 'CIRCLE' && ['owner', 'admin', 'moderator'].includes(space.role) ? (
-                  <CircleJoinRequestReview spaceId={space.id} />
-                ) : null}
               </>
             ) : null}
           </View>

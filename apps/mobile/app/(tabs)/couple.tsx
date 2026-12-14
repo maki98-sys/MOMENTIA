@@ -5,7 +5,7 @@ export default function CoupleScreen() {
     type="COUPLE"
     eyebrow="MOMENTIA / PAREJAS"
     title="Un espacio de dos"
-    description="Un diario privado para guardar fechas, fotografías y pequeños momentos compartidos."
+    description="Un diario privado para guardar fechas, textos y pequeños momentos compartidos."
     icon="♡"
     emptyTitle="Un recuerdo a la vez"
     emptyDescription="Cuando tu invitación de pareja sea aceptada y la membresía esté activa, el espacio aparecerá aquí. El contenido cifrado del diario no se muestra en esta lista."

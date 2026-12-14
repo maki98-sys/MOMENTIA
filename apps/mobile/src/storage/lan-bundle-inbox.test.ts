@@ -3,7 +3,7 @@ import { sha256 } from '@noble/hashes/sha256';
 import { fromByteArray } from 'base64-js';
 import { test } from 'node:test';
 import type * as SQLite from 'expo-sqlite';
-import { createLanTransferInboxReceiver, discardStagedLanBundle, getStagedLanBundle, persistLanReceivedBundle } from './lan-bundle-inbox';
+import { createLanTransferInboxReceiver, discardStagedLanBundle, getStagedLanBundle, persistLanReceivedBundle, validatePortableBundle } from './lan-bundle-inbox';
 import { sendLanScopedBundle } from './lan-transfer';
 import { getLanResumableTransferState } from './lan-transfer-resume';
 import type { LanSecureFrame } from './lan-secure-channel';
@@ -152,6 +152,12 @@ function hash(bytes: Uint8Array): string {
   return fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
 }
 
+test('accepts deterministic LAN bundles without a volatile export timestamp', () => {
+  const bundle = { ...portableBundle() } as Record<string, unknown>;
+  delete bundle.exportedAt;
+  assert.doesNotThrow(() => validatePortableBundle(bundle, SCOPE));
+});
+
 test('receives a scope-bound bundle and persists it to the SQLite inbox', async () => {
   const db = new MemoryDatabase();
   const { connection, sent } = mockConnection();
@@ -298,4 +304,48 @@ test('persists each incoming chunk so an interrupted receiver can report missing
   assert.deepEqual(state.receivedIndexes, [0]);
   assert.deepEqual(state.missingIndexes, [1]);
   assert.equal(db.sessions.get(TRANSFER_ID)?.state, 'RECEIVING');
+});
+
+test('validates and stores a bounded original photo file inside an authorized event bundle', async () => {
+  const db = new MemoryDatabase();
+  const photoBytes = Uint8Array.from([1,2,3,4,5,6,7,8]);
+  const photoBase64 = fromByteArray(photoBytes);
+  const bundle = {
+    ...portableBundle(),
+    mediaFiles: [{
+      fileName: 'momentia-photo.jpg', mimeType: 'image/jpeg', sizeBytes: photoBytes.length,
+      sha256: hash(photoBytes), dataBase64: photoBase64, targetAlbumId: null,
+    }],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(bundle));
+  const stored = await persistLanReceivedBundle(db as unknown as SQLite.SQLiteDatabase, SCOPE, bundle, {
+    transferId: TRANSFER_ID, byteLength: bytes.length, sha256: hash(bytes),
+  });
+  assert.equal(stored.state, 'STORED');
+  const persisted = JSON.parse(db.rows.get(TRANSFER_ID)!.payload_json);
+  assert.equal(persisted.mediaFiles[0].sha256, hash(photoBytes));
+});
+
+test('rejects a photo whose target album is outside the authenticated event scope', () => {
+  const photoBytes = Uint8Array.from([1,2,3]);
+  const bundle = {
+    ...portableBundle(),
+    mediaFiles: [{
+      fileName: 'private.jpg', mimeType: 'image/jpeg', sizeBytes: photoBytes.length,
+      sha256: hash(photoBytes), dataBase64: fromByteArray(photoBytes), targetAlbumId: OTHER_SCOPE.id,
+    }],
+  };
+  assert.throws(() => validatePortableBundle(bundle, SCOPE), /fotografía inválida/);
+});
+
+test('rejects photo bytes that do not match their declared SHA-256', () => {
+  const photoBytes = Uint8Array.from([1,2,3]);
+  const bundle = {
+    ...portableBundle(),
+    mediaFiles: [{
+      fileName: 'photo.jpg', mimeType: 'image/jpeg', sizeBytes: photoBytes.length,
+      sha256: 'a'.repeat(43), dataBase64: fromByteArray(photoBytes), targetAlbumId: null,
+    }],
+  };
+  assert.throws(() => validatePortableBundle(bundle, SCOPE), /fotografía inválida/);
 });
