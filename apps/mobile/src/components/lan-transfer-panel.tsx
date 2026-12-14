@@ -156,8 +156,7 @@ export function LanTransferPanel({ scope, title }: Props) {
   const authorize = useCallback(async (peerInstanceId: string, requestedScope: LanAuthorizationScope) => {
     if (!instanceId || peerInstanceId === instanceId
       || requestedScope.type !== scope.type || requestedScope.id !== scope.id) return false;
-    await refreshAuthorizedSnapshot().catch(() => undefined);
-    return hasLocalScopeAccess(requestedScope);
+    return hasCurrentOrCachedAuthorization(requestedScope);
   }, [instanceId, scope.type, scope.id]);
 
   const startDiscovery = async () => {
