@@ -49,6 +49,13 @@ test('rejects non-canonical device public-key encodings and binds envelopes to o
   }
 });
 
+test('rejects a journal nonce source that does not return 96-bit nonces', async () => {
+  await assert.rejects(encryptJournalEntry({
+    spaceId:'space-1',entryId:'entry-1',keyVersion:1,journalKey:new Uint8Array(32).fill(3),
+    plaintext:'private',randomBytes:async length => new Uint8Array(length - 1),
+  }), /nonce source/);
+});
+
 test('encrypts journal entries with context binding and rejects tampering or cross-entry replay', async () => {
   const key = new Uint8Array(32).fill(7);
   const payload = await encryptJournalEntry({
