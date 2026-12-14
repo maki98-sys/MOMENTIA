@@ -65,7 +65,8 @@ const MAX_LAN_PHOTO_BYTES = 5 * 1024 * 1024;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
 
 function stableBundleTransferId(scope: LanAuthorizationScope, bundle: Record<string, unknown>): string {
-  const digest = sha256(new TextEncoder().encode(`MOMENTIA-LAN-BUNDLE-V1|${scope.type}|${scope.id}|${JSON.stringify(bundle)}`));
+  const { exportedAt: _exportedAt, ...stableBundle } = bundle;
+  const digest = sha256(new TextEncoder().encode(`MOMENTIA-LAN-BUNDLE-V1|${scope.type}|${scope.id}|${JSON.stringify(stableBundle)}`));
   const bytes = digest.slice(0,16);
   bytes[6] = (bytes[6] & 0x0f) | 0x50;
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
