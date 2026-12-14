@@ -95,7 +95,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
           media_asset_id: mediaAssetId,
           event_id: spaceId,
           event_type: 'EVENT',
-          direction: 'received',
+          direction: 'sent',
         }),
       ]));
       const ownerLibrary = await albums.listDigitalAlbum(ownerId);
@@ -104,7 +104,7 @@ describe('Event creation to guest album contribution (PostgreSQL)', () => {
           media_asset_id: mediaAssetId,
           event_id: spaceId,
           event_type: 'EVENT',
-          direction: 'sent',
+          direction: 'received',
         }),
       ]));
       const outsiderLibrary = await albums.listDigitalAlbum(outsiderId);
