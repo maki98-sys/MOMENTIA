@@ -18,10 +18,10 @@ import {
 } from '../../src/couple-journal/device-identity';
 
 type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean; created_at?: string; last_seen_at?: string | null };
-type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null };
+type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null; keyFingerprint?: string | null };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
-  encrypted_key: string; nonce: string;
+  encrypted_key: string; nonce: string; key_fingerprint?: string | null;
 };
 type ApiEntry = {
   id: string; author_id: string; ciphertext: string; nonce: string;
@@ -127,6 +127,15 @@ export default function CoupleJournalScreen() {
       }
 
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
+      if (status.keyFingerprint && bytesToHex(sha256(contentKey)) !== status.keyFingerprint) {
+        contentKey.fill(0);
+        throw new Error('La clave local no coincide con la huella de la versión activa. Se bloqueó la recuperación para evitar distribuir una clave incorrecta.');
+      }
+      if (activeVersion > 1 && !status.keyFingerprint) {
+        contentKey.fill(0);
+        throw new Error('La versión rotada no tiene una huella de clave verificable. Se bloqueó la distribución.');
+      }
+      const activeKeyFingerprint = status.keyFingerprint ?? bytesToHex(sha256(contentKey));
       for (const device of devicesResult.devices) {
         if (device.has_envelope) continue;
         const canProvision = keyOwnerUserId === account.id || contentKey.length === 32;
@@ -142,9 +151,58 @@ export default function CoupleJournalScreen() {
             deviceId: device.device_id,
             ...(keyOwnerUserId !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
             keyOwnerUserId, keyVersion: activeVersion,
+            keyFingerprint: activeKeyFingerprint,
             algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
           }),
         });
+      }
+
+      // A replacement device needs every historical content key until all entries
+      // have been migrated, not only the current version.
+      for (let oldVersion = 1; oldVersion < activeVersion; oldVersion += 1) {
+        const oldKey = await loadJournalContentKey(spaceId, account.id, oldVersion).catch(() => null);
+        if (!oldKey) continue;
+        try {
+          const [oldRoster, sourceResult] = await Promise.all([
+            apiRequest<{ devices: Device[] }>(
+              `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys?keyVersion=${oldVersion}`,
+            ),
+            apiRequest<{ envelope: ApiEnvelope | null }>(
+              `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}?keyVersion=${oldVersion}`,
+            ),
+          ]);
+          const sourceEnvelope = sourceResult.envelope;
+          if (!sourceEnvelope) continue;
+          if (sourceEnvelope.key_fingerprint && bytesToHex(sha256(oldKey)) !== sourceEnvelope.key_fingerprint) {
+            throw new Error('La clave histórica local no coincide con su huella. No se distribuirá a otro dispositivo.');
+          }
+          if (oldVersion > 1 && !sourceEnvelope.key_fingerprint) {
+            throw new Error('La versión histórica no tiene una huella verificable. No se distribuirá a otro dispositivo.');
+          }
+          const historicalFingerprint = sourceEnvelope.key_fingerprint ?? bytesToHex(sha256(oldKey));
+          for (const target of oldRoster.devices) {
+            if (target.has_envelope) continue;
+            const historicalEnvelope = await createJournalKeyEnvelope({
+              spaceId, ownerUserId: sourceEnvelope.key_owner_user_id, recipientUserId: target.user_id,
+              keyVersion: oldVersion, recipientPublicKey: toBase64Url(target.public_key),
+              journalKey: oldKey, randomBytes: getRandomBytesAsync,
+            });
+            await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                deviceId: target.device_id,
+                ...(sourceEnvelope.key_owner_user_id !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
+                keyOwnerUserId: sourceEnvelope.key_owner_user_id, keyVersion: oldVersion,
+                keyFingerprint: historicalFingerprint,
+                algorithm: historicalEnvelope.algorithm,
+                encryptedKey: historicalEnvelope.encryptedKey,
+                nonce: historicalEnvelope.nonce,
+              }),
+            });
+          }
+        } finally {
+          oldKey.fill(0);
+        }
       }
       if (!contentKey) contentKey = await loadJournalContentKey(spaceId, account.id, activeVersion);
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
@@ -153,7 +211,9 @@ export default function CoupleJournalScreen() {
         .map(device => `${device.user_id}:${device.device_id}:${toBase64Url(device.public_key)}`)
         .sort()
         .join('|');
-      const fingerprint = bytesToHex(sha256(new TextEncoder().encode(`MOMENTIA-COUPLE-SAFETY-V1|${spaceId}|${canonicalRoster}`)));
+      const fingerprint = bytesToHex(sha256(new TextEncoder().encode(
+        `MOMENTIA-COUPLE-SAFETY-V2|${spaceId}|${activeVersion}|${canonicalRoster}|${bytesToHex(sha256(contentKey!))}`,
+      )));
       setSafetyNumber(fingerprint);
       const verification = await apiRequest<{ verifiedCount: number; currentUserVerified: boolean; verified: boolean }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/verification?keyVersion=${activeVersion}&safetyNumber=${fingerprint}`,
@@ -175,17 +235,23 @@ export default function CoupleJournalScreen() {
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal?deviceId=${encodeURIComponent(identity.deviceId)}&limit=100`,
       );
       await cacheEncryptedJournalEntries(spaceId, rows);
-      const decrypted: Entry[] = rows.map(row => {
+      const decrypted: Entry[] = await Promise.all(rows.map(async row => {
+        let rowKey: Uint8Array | null = null;
         try {
+          rowKey = row.key_version === activeVersion
+            ? contentKey
+            : await loadJournalContentKey(spaceId, account.id, row.key_version);
+          if (!rowKey) return { ...row, plaintext: null };
           return {
             ...row,
             plaintext: decryptJournalEntry({
-              spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: contentKey!,
+              spaceId, entryId: row.id, keyVersion: row.key_version, journalKey: rowKey,
               ciphertext: row.ciphertext, nonce: row.nonce,
             }),
           };
         } catch { return { ...row, plaintext: null }; }
-      });
+        finally { if (rowKey && rowKey !== contentKey) rowKey.fill(0); }
+      }));
       const operations = await listSyncOperations(500);
       const pendingDeletes = new Set(operations.filter(operation => operation.operation_type === 'couple.journal.remove'
         && ['QUEUED','UPLOADING','FAILED_RETRYABLE','SERVER_PROCESSING'].includes(operation.state))
@@ -300,6 +366,124 @@ export default function CoupleJournalScreen() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const rotateJournalKey = () => {
+    if (!userId || !deviceId || keyVersion === null || !bothVerified || busy) return;
+    if (entries.some(entry => entry.key_version !== keyVersion)) {
+      setError('Primero migra todos los recuerdos de la versión anterior antes de volver a rotar la clave.');
+      return;
+    }
+    Alert.alert(
+      'Rotar claves del diario',
+      'Se generará una clave nueva y se distribuirá cifrada a todos los dispositivos activos. Cada integrante deberá confirmar el nuevo código y migrar sus propios recuerdos. Un dispositivo revocado no recibirá la nueva clave. Las copias descargadas antes de revocarlo no pueden borrarse a distancia.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Rotar clave', style: 'destructive', onPress: () => {
+          void (async () => {
+            setBusy(true); setError('');
+            let nextKey: Uint8Array | null = null;
+            let attemptedVersion: number | null = null;
+            let attemptedFingerprint: string | null = null;
+            try {
+              const pendingOperations = await listSyncOperations(500);
+              const unsyncedJournalDrafts = pendingOperations.filter(operation =>
+                operation.operation_type === 'couple.journal.create'
+                && !['SYNCED','CANCELLED'].includes(operation.state));
+              if (unsyncedJournalDrafts.length > 0) {
+                throw new Error('Sincroniza primero los recuerdos pendientes antes de rotar la clave. No se modificaron las claves.');
+              }
+              const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+              const nextVersion = Math.max(status.currentKeyVersion ?? 0, keyVersion) + 1;
+              attemptedVersion = nextVersion;
+              const roster = await apiRequest<{ devices: Device[] }>(
+                `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`,
+              );
+              if (roster.devices.length < 2 || new Set(roster.devices.map(item => item.user_id)).size !== 2) {
+                throw new Error('Se necesitan dispositivos activos de ambos integrantes para rotar la clave.');
+              }
+              nextKey = await getRandomBytesAsync(32);
+              const keyFingerprint = bytesToHex(sha256(nextKey));
+              attemptedFingerprint = keyFingerprint;
+              await saveJournalContentKey(spaceId, userId, nextVersion, nextKey);
+              for (const target of roster.devices) {
+                const envelope = await createJournalKeyEnvelope({
+                  spaceId, ownerUserId: userId, recipientUserId: target.user_id,
+                  keyVersion: nextVersion, recipientPublicKey: toBase64Url(target.public_key),
+                  journalKey: nextKey, randomBytes: getRandomBytesAsync,
+                });
+                await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
+                  method: 'PUT',
+                  body: JSON.stringify({
+                    deviceId: target.device_id, keyOwnerUserId: userId, keyVersion: nextVersion, keyFingerprint,
+                    algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
+                  }),
+                });
+              }
+              setStatusText('Clave nueva distribuida mediante sobres cifrados. Ambos integrantes deben comparar el nuevo código de seguridad.');
+              await clearJournalVerifiedState(spaceId, userId);
+              setBothVerified(false); setCurrentUserVerified(false); setEntries([]);
+              await load();
+            } catch (reason) {
+              if (attemptedVersion !== null && userId) {
+                try {
+                  const current = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+                  if (current.currentKeyVersion !== attemptedVersion || current.keyFingerprint !== attemptedFingerprint) {
+                    await deleteJournalContentKey(spaceId, userId, attemptedVersion);
+                  }
+                } catch { /* Keep a possibly accepted key if server state cannot be checked safely. */ }
+              }
+              setError(reason instanceof Error ? reason.message : 'No se pudo rotar la clave del diario.');
+            } finally {
+              nextKey?.fill(0);
+              setBusy(false);
+            }
+          })();
+        } },
+      ],
+    );
+  };
+
+  const migrateOwnEntries = async () => {
+    if (!userId || keyVersion === null || !bothVerified || busy) return;
+    const pending = entries.filter(entry => entry.author_id === userId
+      && entry.key_version !== keyVersion && entry.plaintext !== null);
+    if (pending.length === 0) {
+      setError(entries.some(entry => entry.key_version !== keyVersion)
+        ? 'Hay recuerdos de tu pareja pendientes de migración. Tu pareja debe abrir el diario y migrar sus propios recuerdos.'
+        : '');
+      return;
+    }
+    setBusy(true); setError('');
+    let activeKey: Uint8Array | null = null;
+    try {
+      activeKey = await loadJournalContentKey(spaceId, userId, keyVersion);
+      if (!activeKey) throw new Error('No está disponible la clave nueva en este dispositivo.');
+      for (const entry of pending) {
+        const oldKey = await loadJournalContentKey(spaceId, userId, entry.key_version);
+        if (!oldKey) throw new Error(`No se puede recuperar la clave anterior para el recuerdo ${entry.id}.`);
+        let encrypted: Awaited<ReturnType<typeof encryptJournalEntry>>;
+        try {
+          encrypted = await encryptJournalEntry({
+            spaceId, entryId: entry.id, keyVersion, journalKey: activeKey,
+            plaintext: entry.plaintext!, randomBytes: getRandomBytesAsync,
+          });
+        } finally { oldKey.fill(0); }
+        await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/${encodeURIComponent(entry.id)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            ciphertext: encrypted.ciphertext, nonce: encrypted.nonce,
+            encryptionVersion: encrypted.encryptionVersion, keyVersion,
+          }),
+        });
+      }
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'No se pudieron migrar todos tus recuerdos.');
+    } finally {
+      activeKey?.fill(0);
+      setBusy(false);
+    }
+  };
+
   const revokeOtherDevice = (target: Device) => {
     if (!userId || target.user_id !== userId || target.device_id === deviceId) return;
     Alert.alert(
@@ -343,6 +527,10 @@ export default function CoupleJournalScreen() {
   const saveEntry = async () => {
     const text = draft.trim();
     if (!text || !userId || keyVersion === null || !bothVerified) return;
+    if (entries.some(entry => entry.key_version !== keyVersion)) {
+      setError('Primero ambos deben migrar sus recuerdos a la nueva clave.');
+      return;
+    }
     setBusy(true); setError('');
     try {
       const key = await loadJournalContentKey(spaceId, userId, keyVersion);
@@ -452,6 +640,17 @@ export default function CoupleJournalScreen() {
         </Pressable> : null}
         {currentUserVerified && !bothVerified ? <Text style={styles.statusText}>Tu confirmación quedó registrada. Esperando a tu pareja.</Text> : null}
         {bothVerified ? <Text style={styles.verified}>✓ Ambos dispositivos confirmaron el mismo código.</Text> : null}
+      </View> : null}
+      {keyVersion !== null && bothVerified ? <View style={styles.statusCard}>
+        <Text style={styles.statusTitle}>Mantenimiento de claves</Text>
+        <Text style={styles.statusText}>La rotación crea una clave nueva para todos los dispositivos activos. Los recuerdos anteriores se vuelven a cifrar por su autor; hasta terminar, no se permiten nuevos recuerdos.</Text>
+        <Pressable disabled={busy || entries.some(entry => entry.key_version !== keyVersion)} onPress={rotateJournalKey} style={[styles.primary, (busy || entries.some(entry => entry.key_version !== keyVersion)) && styles.disabled]}>
+          <Text style={styles.primaryText}>Rotar claves del diario</Text>
+        </Pressable>
+        {entries.some(entry => entry.key_version !== keyVersion) ? <Pressable disabled={busy} onPress={() => void migrateOwnEntries()} style={[styles.primary, busy && styles.disabled]}>
+          <Text style={styles.primaryText}>Migrar mis recuerdos a la clave nueva</Text>
+        </Pressable> : null}
+        {entries.some(entry => entry.key_version !== keyVersion && entry.author_id !== userId) ? <Text style={styles.statusText}>Falta que tu pareja migre los recuerdos que escribió.</Text> : null}
       </View> : null}
       {keyVersion !== null && bothVerified ? <View style={styles.composer}>
         <Text style={styles.sectionTitle}>Guardar un recuerdo</Text>

@@ -75,3 +75,52 @@ test('encrypts journal entries with context binding and rejects tampering or cro
     ciphertext:payload.ciphertext.slice(0,-2)+'AA',nonce:payload.nonce,
   }));
 });
+
+test('rotates journal content keys by version and makes migrated ciphertext unreadable with the retired key', async () => {
+  const recipientPrivate = new Uint8Array(32).fill(19);
+  const recipientPublicKey = encodeJournalBase64Url(x25519.getPublicKey(recipientPrivate));
+  const oldKey = new Uint8Array(32).fill(31);
+  const newKey = new Uint8Array(32).fill(47);
+  const oldEnvelope = await createJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPublicKey, journalKey: oldKey, randomBytes: random,
+  });
+  const newEnvelope = await createJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 2,
+    recipientPublicKey, journalKey: newKey, randomBytes: random,
+  });
+  assert.notEqual(oldEnvelope.encryptedKey, newEnvelope.encryptedKey);
+  assert.notDeepEqual(openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPrivateKey: recipientPrivate, envelope: oldEnvelope,
+  }), newKey);
+  assert.deepEqual(openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPrivateKey: recipientPrivate, envelope: oldEnvelope,
+  }), oldKey);
+  assert.deepEqual(openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 2,
+    recipientPrivateKey: recipientPrivate, envelope: newEnvelope,
+  }), newKey);
+  assert.throws(() => openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPrivateKey: recipientPrivate, envelope: newEnvelope,
+  }));
+  const oldEntry = await encryptJournalEntry({
+    spaceId: 'space-rotate', entryId: 'entry-rotate', keyVersion: 1, journalKey: oldKey,
+    plaintext: 'Recuerdo que debe migrarse', randomBytes: random,
+  });
+  const newEntry = await encryptJournalEntry({
+    spaceId: 'space-rotate', entryId: 'entry-rotate', keyVersion: 2, journalKey: newKey,
+    plaintext: 'Recuerdo que debe migrarse', randomBytes: random,
+  });
+  assert.equal(decryptJournalEntry({
+    spaceId: 'space-rotate', entryId: 'entry-rotate', keyVersion: 2, journalKey: newKey,
+    ciphertext: newEntry.ciphertext, nonce: newEntry.nonce,
+  }), 'Recuerdo que debe migrarse');
+  assert.throws(() => decryptJournalEntry({
+    spaceId: 'space-rotate', entryId: 'entry-rotate', keyVersion: 2, journalKey: oldKey,
+    ciphertext: newEntry.ciphertext, nonce: newEntry.nonce,
+  }));
+  assert.notEqual(oldEntry.ciphertext, newEntry.ciphertext);
+});

@@ -86,14 +86,16 @@ describe('CoupleJournalService',()=>{
  it('audits encrypted journal entry creation',async()=>{
   const h=harness([
    empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
-   {rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
+   {rows:[],rowCount:1},{rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
   ]);
   await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
    .resolves.toMatchObject({id:'entry'});
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[2][0]).toContain("me.status='active'");
   expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
-  expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.created');
+  expect(h.clientQuery.mock.calls[7][0]).toContain('couple.journal_entry.created');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('deleted_at IS NULL');
+  expect(h.clientQuery.mock.calls[5][1]).toEqual(['space',1]);
  });
 
  it('updates an entry owned by the caller and writes an audit event',async()=>{
@@ -108,6 +110,18 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[3][0]).toContain('d.revoked_at IS NULL');
   expect(h.clientQuery.mock.calls[5][0]).toContain('author_id=$3');
   expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.updated');
+ });
+
+ it('blocks new entries until every existing entry has been migrated to the active key version',async()=>{
+  const h=harness([
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
+   {rows:[{pending:1}],rowCount:1},
+  ]);
+  await expect(h.service.create('space','user',{ciphertext:cipher,nonce,keyVersion:2}))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(h.clientQuery.mock.calls[5][0]).toContain('key_version<>$2');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('deleted_at IS NULL');
+  expect(h.clientQuery.mock.calls[5][1]).toEqual(['space',2]);
  });
 
  it('rejects updating an entry when both partners have not received the key version',async()=>{
@@ -233,45 +247,77 @@ describe('CoupleJournalService',()=>{
  it('allows a non-owner with an active source envelope to recover the key onto the partner new device',async()=>{
   const sourceDeviceId='123e4567-e89b-42d3-a456-426614174001';
   const targetDeviceId='123e4567-e89b-42d3-a456-426614174000';
+  const fingerprint='a'.repeat(64);
   const h=harness([
-   empty,enabled,couple,empty,
+   empty,enabled,couple,empty,empty,
+   {rows:[{key_owner_user_id:'123e4567-e89b-42d3-a456-426614174002',key_fingerprint:fingerprint}],rowCount:1},
    {rows:[{user_id:'partner'}],rowCount:1},
    {rows:[{ok:1}],rowCount:1},
    empty,
    {rows:[{id:'envelope',device_id:targetDeviceId,user_id:'partner'}],rowCount:1},
   ]);
   await expect(h.service.putDeviceKeyEnvelope('space','user',{
-   deviceId:targetDeviceId,sourceDeviceId,keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174002',keyVersion:1,
+   deviceId:targetDeviceId,sourceDeviceId,keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174002',keyVersion:1,keyFingerprint:fingerprint,
    algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
   })).resolves.toMatchObject({device_id:targetDeviceId,user_id:'partner'});
-  expect(h.clientQuery.mock.calls[5][0]).toContain('couple_journal_device_keys');
-  expect(h.clientQuery.mock.calls[7][1][1]).toBe('partner');
+  expect(h.clientQuery.mock.calls[7][0]).toContain('couple_journal_device_keys');
+  expect(h.clientQuery.mock.calls[9][1][1]).toBe('partner');
+});
+
+it('returns the fingerprint needed to re-provision a historical key version',async()=>{
+  const row={
+   key_version:2,key_owner_user_id:'owner',algorithm:'X25519-HKDF-SHA256-AES256GCM',
+   encrypted_key:Buffer.alloc(80,4),nonce:Buffer.alloc(12,5),key_fingerprint:'a'.repeat(64),
+  };
+  const h=harness([empty,enabled,couple,{rows:[row],rowCount:1}]);
+  await expect(h.service.getDeviceKeyEnvelope('space','user','123e4567-e89b-42d3-a456-426614174000','2'))
+   .resolves.toMatchObject({envelope:{
+    key_version:2,key_owner_user_id:'owner',key_fingerprint:'a'.repeat(64),
+    encrypted_key:row.encrypted_key.toString('base64'),nonce:row.nonce.toString('base64'),
+   }});
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_key_versions');
+});
+
+it('requires a stable SHA-256 fingerprint for every rotated key version',async()=>{
+  const input={
+   deviceId:'123e4567-e89b-42d3-a456-426614174000',
+   keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174001',
+   keyVersion:2,algorithm:'X25519-HKDF-SHA256-AES256GCM',
+   encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
+  };
+  await expect(service.putDeviceKeyEnvelope('space','user',{...input,keyVersion:1})).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.putDeviceKeyEnvelope('space','user',input)).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.putDeviceKeyEnvelope('space','user',{...input,keyFingerprint:'z'.repeat(64)}))
+   .rejects.toBeInstanceOf(BadRequestException);
 });
 
 it('does not replace an existing device envelope with different ciphertext or nonce',async()=>{
   const deviceId='123e4567-e89b-42d3-a456-426614174000';
   const ownerId='123e4567-e89b-42d3-a456-426614174001';
+  const fingerprint='a'.repeat(64);
   const h=harness([
-   empty,enabled,couple,empty,
+   empty,enabled,couple,empty,empty,
+   {rows:[{key_owner_user_id:ownerId,key_fingerprint:fingerprint}],rowCount:1},
    {rows:[{user_id:ownerId}],rowCount:1},
    empty,
    {rows:[],rowCount:0},
   ]);
   await expect(h.service.putDeviceKeyEnvelope('space',ownerId,{
-   deviceId,keyOwnerUserId:ownerId,keyVersion:1,
+   deviceId,keyOwnerUserId:ownerId,keyVersion:1,keyFingerprint:fingerprint,
    algorithm:'X25519-HKDF-SHA256-AES256GCM',
    encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
   })).rejects.toBeInstanceOf(ConflictException);
-  expect(h.clientQuery.mock.calls[6][0]).toContain('encrypted_key=EXCLUDED.encrypted_key');
-  expect(h.clientQuery.mock.calls[6][0]).toContain('nonce=EXCLUDED.nonce');
+  expect(h.clientQuery.mock.calls[8][0]).toContain('encrypted_key=EXCLUDED.encrypted_key');
+  expect(h.clientQuery.mock.calls[8][0]).toContain('nonce=EXCLUDED.nonce');
 });
 
 it('reports the current device key version without exposing key material',async()=>{
   const h=harness([empty,enabled,couple,{rows:[{current_key_version:1,key_owner_user_id:'user',envelope_count:2,legacy_key_version:null}],rowCount:1}]);
   await expect(h.service.getDeviceKeyStatus('space','user')).resolves.toEqual({
-   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,
+   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,keyFingerprint:null,
   });
   expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_key_versions');
  });
 
 

@@ -117,6 +117,12 @@ export class CoupleJournalService {
      JOIN space_memberships m ON m.space_id=$1 AND m.user_id=available.user_id AND m.state='active'`,[spaceId,keyVersion]);
    if(Number(envelopes.rows[0].total)!==2) throw new ConflictException('Both partners must have the same journal key version before creating entries.');
    await this.assertJournalKeyVerified(client,spaceId,keyVersion);
+   const staleEntries=await client.query(
+    `SELECT count(*)::int pending FROM couple_journal_entries
+     WHERE space_id=$1 AND deleted_at IS NULL AND key_version<>$2`,[spaceId,keyVersion]);
+   if(Number(staleEntries.rows[0]?.pending??0)>0) {
+    throw new ConflictException('All existing journal entries must be re-encrypted by their authors before creating new entries with the rotated key.');
+   }
    const r=await client.query(
     `INSERT INTO couple_journal_entries(id,space_id,author_id,ciphertext,nonce,encryption_version,key_version)
      VALUES($1,$2,$3,$4,$5,1,$6)
@@ -286,7 +292,7 @@ export class CoupleJournalService {
  async putDeviceKeyEnvelope(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device key envelope is required.');
   const v=input as Record<string,unknown>;
-  if(Object.keys(v).some(k=>!['deviceId','sourceDeviceId','keyOwnerUserId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
+  if(Object.keys(v).some(k=>!['deviceId','sourceDeviceId','keyOwnerUserId','keyVersion','keyFingerprint','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
   const deviceId=String(v.deviceId??'');
   const sourceDeviceId=v.sourceDeviceId===undefined?undefined:String(v.sourceDeviceId);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -295,6 +301,10 @@ export class CoupleJournalService {
   if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
   const keyOwnerUserId=String(v.keyOwnerUserId??'');
   if(!uuid.test(keyOwnerUserId)) throw new BadRequestException('Invalid key owner identifier.');
+  const keyFingerprint=v.keyFingerprint===undefined?undefined:String(v.keyFingerprint);
+  if(!keyFingerprint || !/^[0-9a-f]{64}$/.test(keyFingerprint)) {
+   throw new BadRequestException('A SHA-256 key fingerprint is required for every journal key envelope.');
+  }
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
   const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
   const nonce=this.decode(v.nonce,12,12,'nonce');
@@ -302,6 +312,19 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",[`couple-journal-key:${spaceId}:${keyVersion}`]);
+   if(keyFingerprint) {
+    await client.query(
+     `INSERT INTO couple_journal_key_versions(space_id,key_version,key_owner_user_id,key_fingerprint)
+      VALUES($1,$2,$3,$4) ON CONFLICT(space_id,key_version) DO NOTHING`,
+     [spaceId,keyVersion,keyOwnerUserId,keyFingerprint]);
+    const versionRecord=await client.query(
+     `SELECT key_owner_user_id,key_fingerprint FROM couple_journal_key_versions
+      WHERE space_id=$1 AND key_version=$2 FOR UPDATE`,[spaceId,keyVersion]);
+    if(!versionRecord.rowCount || versionRecord.rows[0].key_owner_user_id!==keyOwnerUserId
+      || versionRecord.rows[0].key_fingerprint!==keyFingerprint) {
+     throw new ConflictException('This journal key version is already bound to different key material. Start a new rotation version.');
+    }
+   }
    const target=await client.query(
     `SELECT d.user_id FROM couple_journal_device_keys d
      JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
@@ -345,7 +368,9 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const result=await client.query(
-    `SELECT e.key_version,e.key_owner_user_id,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at
+    `SELECT e.key_version,e.key_owner_user_id,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at,
+            (SELECT key_fingerprint FROM couple_journal_key_versions v
+             WHERE v.space_id=e.space_id AND v.key_version=e.key_version) key_fingerprint
      FROM couple_space_device_key_envelopes e
      JOIN couple_journal_device_keys d ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
      WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3
@@ -353,7 +378,7 @@ export class CoupleJournalService {
      ORDER BY e.key_version DESC LIMIT 1`,[spaceId,userId,deviceId,version??null]);
    if(!result.rowCount) return {envelope:null};
    const row=result.rows[0];
-   return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+   return {envelope:{...row,key_fingerprint:row.key_fingerprint??null,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
   });
  }
 
@@ -386,13 +411,18 @@ export class CoupleJournalService {
         WHERE space_id=$1 AND key_version=(
           SELECT max(key_version) FROM couple_space_device_key_envelopes WHERE space_id=$1
         )) envelope_count,
-       (SELECT max(key_version) FROM couple_space_key_envelopes WHERE space_id=$1) legacy_key_version`,
+       (SELECT max(key_version) FROM couple_space_key_envelopes WHERE space_id=$1) legacy_key_version,
+       (SELECT key_fingerprint FROM couple_journal_key_versions
+        WHERE space_id=$1 AND key_version=(
+          SELECT max(key_version) FROM couple_space_device_key_envelopes WHERE space_id=$1
+        )) current_key_fingerprint`,
     [spaceId]);
    return {
     currentKeyVersion:result.rows[0].current_key_version===null?null:Number(result.rows[0].current_key_version),
     keyOwnerUserId:result.rows[0].key_owner_user_id,
     envelopeCount:Number(result.rows[0].envelope_count??0),
     legacyKeyVersion:result.rows[0].legacy_key_version===null?null:Number(result.rows[0].legacy_key_version),
+    keyFingerprint:result.rows[0].current_key_fingerprint??null,
    };
   });
  }
