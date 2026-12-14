@@ -155,9 +155,11 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
     await journal.putKeyVerification(spaceId, ownerId, {
       deviceId: ownerDevice, keyVersion: 2, safetyNumber: safetyV2,
     });
-    await expect(journal.putKeyVerification(spaceId, partnerId, {
-      deviceId: partnerDevice, keyVersion: 2, safetyNumber: '3'.repeat(64),
-    })).rejects.toThrow('does not match');
+    await expect(journal.create(spaceId, ownerId, {
+      ciphertext: Buffer.alloc(32, 39).toString('base64'),
+      nonce: Buffer.alloc(12, 39).toString('base64'),
+      keyVersion: 2,
+    })).rejects.toThrow('Both partners must compare and confirm the same journal safety number');
     await journal.putKeyVerification(spaceId, partnerId, {
       deviceId: partnerDevice, keyVersion: 2, safetyNumber: safetyV2,
     });
