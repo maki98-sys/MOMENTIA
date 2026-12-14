@@ -262,6 +262,18 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[7][1][1]).toBe('partner');
 });
 
+it('requires a stable SHA-256 fingerprint for every rotated key version',async()=>{
+  const input={
+   deviceId:'123e4567-e89b-42d3-a456-426614174000',
+   keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174001',
+   keyVersion:2,algorithm:'X25519-HKDF-SHA256-AES256GCM',
+   encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
+  };
+  await expect(service.putDeviceKeyEnvelope('space','user',input)).rejects.toBeInstanceOf(BadRequestException);
+  await expect(service.putDeviceKeyEnvelope('space','user',{...input,keyFingerprint:'z'.repeat(64)}))
+   .rejects.toBeInstanceOf(BadRequestException);
+});
+
 it('does not replace an existing device envelope with different ciphertext or nonce',async()=>{
   const deviceId='123e4567-e89b-42d3-a456-426614174000';
   const ownerId='123e4567-e89b-42d3-a456-426614174001';
@@ -283,7 +295,7 @@ it('does not replace an existing device envelope with different ciphertext or no
 it('reports the current device key version without exposing key material',async()=>{
   const h=harness([empty,enabled,couple,{rows:[{current_key_version:1,key_owner_user_id:'user',envelope_count:2,legacy_key_version:null}],rowCount:1}]);
   await expect(h.service.getDeviceKeyStatus('space','user')).resolves.toEqual({
-   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,
+   currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,keyFingerprint:null,
   });
   expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
  });
