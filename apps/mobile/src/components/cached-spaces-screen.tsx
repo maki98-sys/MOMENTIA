@@ -134,6 +134,13 @@ export function CachedSpacesScreen(props: Props) {
               <Text style={styles.status}>{space.status === 'archived' ? 'Archivado' : 'Activo'}</Text>
             </View>
             <Text style={styles.metadata}>{visibilityLabel[space.visibility] ?? 'Privacidad configurada'} · {space.role}</Text>
+            {space.type === 'COUPLE' ? <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/couple-journal/[spaceId]', params: { spaceId: space.id, name: space.name } })}
+              style={styles.albumsButton}
+            >
+              <Text style={styles.albumsButtonText}>Abrir diario privado cifrado  ›</Text>
+            </Pressable> : null}
             <Pressable
               accessibilityRole="button"
               onPress={() => router.push({ pathname: '/space/[spaceId]', params: { spaceId: space.id, name: space.name, type: space.type, role: space.role } })}
