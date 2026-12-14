@@ -86,7 +86,7 @@ describe('CoupleJournalService',()=>{
  it('audits encrypted journal entry creation',async()=>{
   const h=harness([
    empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
-   {rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
+   {rows:[],rowCount:1},{rows:[{id:'entry',author_id:'user',key_version:1}],rowCount:1},empty,
   ]);
   await expect(h.service.create('space','user',{ciphertext:cipher,nonce}))
    .resolves.toMatchObject({id:'entry'});
