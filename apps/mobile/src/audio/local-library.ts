@@ -6,7 +6,7 @@ import type { LocalAudioTrack } from './local-track-reference';
 export { decodeSharedLocalTrack, encodeSharedLocalTrack, matchesSharedLocalTrack } from './local-track-reference';
 export type { LocalAudioTrack, SharedLocalTrack } from './local-track-reference';
 
-const MAX_TRACK_BYTES = 512 * 1024 * 1024;
+const MAX_TRACK_BYTES = 64 * 1024 * 1024;
 const HASH_CHUNK_BYTES = 4 * 1024 * 1024;
 
 export async function pickLocalAudioTrack(): Promise<LocalAudioTrack | null> {
