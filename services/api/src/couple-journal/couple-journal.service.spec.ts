@@ -215,7 +215,7 @@ describe('CoupleJournalService',()=>{
    {rows:[{id:'envelope',device_id:targetDeviceId,user_id:'partner'}],rowCount:1},
   ]);
   await expect(h.service.putDeviceKeyEnvelope('space','user',{
-   deviceId:targetDeviceId,sourceDeviceId,keyOwnerUserId:'partner',keyVersion:1,
+   deviceId:targetDeviceId,sourceDeviceId,keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174002',keyVersion:1,
    algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
   })).resolves.toMatchObject({device_id:targetDeviceId,user_id:'partner'});
   expect(h.clientQuery.mock.calls[5][0]).toContain('couple_journal_device_keys');
