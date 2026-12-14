@@ -90,6 +90,10 @@ test('rotates journal content keys by version and makes migrated ciphertext unre
     recipientPublicKey, journalKey: newKey, randomBytes: random,
   });
   assert.notEqual(oldEnvelope.encryptedKey, newEnvelope.encryptedKey);
+  assert.notDeepEqual(openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPrivateKey: recipientPrivate, envelope: oldEnvelope,
+  }), newKey);
   assert.deepEqual(openJournalKeyEnvelope({
     spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
     recipientPrivateKey: recipientPrivate, envelope: oldEnvelope,
