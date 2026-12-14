@@ -27,3 +27,9 @@ test('rejects provider URLs and malformed local references', () => {
   assert.equal(decodeSharedLocalTrack('https://spotify.example/track'), null);
   assert.equal(decodeSharedLocalTrack('momentia-local-v1:%%%'), null);
 });
+
+test('rejects local tracks above the shared 64 MB device playback limit', () => {
+  assert.throws(() => encodeSharedLocalTrack({
+    ...track, size: 64 * 1024 * 1024 + 1,
+  }), /fingerprint/);
+});
