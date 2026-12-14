@@ -18,7 +18,7 @@ import {
 } from '../../src/couple-journal/device-identity';
 
 type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean; created_at?: string; last_seen_at?: string | null };
-type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null };
+type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null; keyFingerprint?: string | null };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
   encrypted_key: string; nonce: string;
@@ -142,6 +142,7 @@ export default function CoupleJournalScreen() {
             deviceId: device.device_id,
             ...(keyOwnerUserId !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
             keyOwnerUserId, keyVersion: activeVersion,
+            ...(status.keyFingerprint ? { keyFingerprint: status.keyFingerprint } : {}),
             algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
           }),
         });
@@ -340,6 +341,7 @@ export default function CoupleJournalScreen() {
                 throw new Error('Se necesitan dispositivos activos de ambos integrantes para rotar la clave.');
               }
               nextKey = await getRandomBytesAsync(32);
+              const keyFingerprint = bytesToHex(sha256(nextKey));
               await saveJournalContentKey(spaceId, userId, nextVersion, nextKey);
               for (const target of roster.devices) {
                 const envelope = await createJournalKeyEnvelope({
@@ -350,7 +352,7 @@ export default function CoupleJournalScreen() {
                 await apiRequest(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope`, {
                   method: 'PUT',
                   body: JSON.stringify({
-                    deviceId: target.device_id, keyOwnerUserId: userId, keyVersion: nextVersion,
+                    deviceId: target.device_id, keyOwnerUserId: userId, keyVersion: nextVersion, keyFingerprint,
                     algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
                   }),
                 });
