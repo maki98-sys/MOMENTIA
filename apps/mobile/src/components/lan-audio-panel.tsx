@@ -162,7 +162,7 @@ export function LanAudioPanel({ scope, title }: Props) {
       const secret = await createLanPairingSecret();
       const expiresAt = Date.now() + 120_000;
       const host = await startLanAuthenticatedGroupHost({
-        instanceId, pairingSecret: secret, scope, authorize, expiresAt, maxPeers: 4,
+        instanceId, pairingSecret: secret, scope, authorize, expiresAt, maxPeers: 3,
         onFrame(_peerId, frame) { handleFrame(frame); },
         onError(error) { setNotice(error.message); },
         onClose(peerId) {
@@ -189,7 +189,7 @@ export function LanAudioPanel({ scope, title }: Props) {
       setQrPayload(encodeLanPairingCode({
         protocol:'MOMENTIA-LAN-PAIR',version:1,instanceId,secret,scope,port:host.port,expiresAt,
       }));
-      setNotice('QR grupal temporal: hasta cuatro teléfonos durante dos minutos. Cada teléfono debe tener el mismo archivo musical.');
+      setNotice('QR grupal temporal: hasta cuatro dispositivos contando al anfitrión, durante dos minutos. Cada teléfono debe tener el mismo archivo musical.');
     } catch (error) { setNotice(error instanceof Error ? error.message : 'No se pudo preparar la sesión de audio LAN.'); }
     finally { setBusy(false); }
   };
@@ -305,9 +305,9 @@ export function LanAudioPanel({ scope, title }: Props) {
       {isHost ? <>
         {qrPayload ? <View style={styles.qr}>
           <QRCode value={qrPayload} size={190} backgroundColor="#FFFFFF" color="#10131A" />
-          <Text style={styles.description}>QR de grupo · expira {hostExpiry ? new Date(hostExpiry).toLocaleTimeString() : 'pronto'} · máximo 4 teléfonos.</Text>
+          <Text style={styles.description}>QR de grupo · expira {hostExpiry ? new Date(hostExpiry).toLocaleTimeString() : 'pronto'} · máximo 4 dispositivos.</Text>
         </View> : null}
-        <Text style={styles.connected}>Anfitrión local · {connectedCount}/4 teléfonos conectados</Text>
+        <Text style={styles.connected}>Anfitrión local · {connectedCount}/3 invitados conectados</Text>
       </> : null}
       {connected && !isHost ? <Text style={styles.connected}>Conectado al anfitrión</Text> : null}
       {isHost || connected ? <>
