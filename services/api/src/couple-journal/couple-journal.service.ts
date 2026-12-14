@@ -320,6 +320,8 @@ export class CoupleJournalService {
        key_owner_user_id=EXCLUDED.key_owner_user_id,algorithm=EXCLUDED.algorithm,
        encrypted_key=EXCLUDED.encrypted_key,nonce=EXCLUDED.nonce,updated_at=now()
        WHERE couple_space_device_key_envelopes.key_owner_user_id=EXCLUDED.key_owner_user_id
+         AND couple_space_device_key_envelopes.encrypted_key=EXCLUDED.encrypted_key
+         AND couple_space_device_key_envelopes.nonce=EXCLUDED.nonce
      RETURNING id,space_id,user_id,key_owner_user_id,device_id,key_version,algorithm,created_at,updated_at`,
     [spaceId,target.rows[0].user_id,keyOwnerUserId,deviceId,keyVersion,v.algorithm,encryptedKey,nonce]);
    if(!result.rowCount) throw new ConflictException('A different key owner already exists for this device and key version.');
