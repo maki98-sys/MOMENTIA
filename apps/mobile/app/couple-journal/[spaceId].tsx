@@ -127,7 +127,7 @@ export default function CoupleJournalScreen() {
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
       for (const device of devicesResult.devices) {
         if (device.has_envelope) continue;
-        const canProvision = keyOwnerUserId === account.id || device.user_id === account.id;
+        const canProvision = keyOwnerUserId === account.id || contentKey.length === 32;
         if (!canProvision) continue;
         const envelope = await createJournalKeyEnvelope({
           spaceId, ownerUserId: keyOwnerUserId, recipientUserId: device.user_id,
