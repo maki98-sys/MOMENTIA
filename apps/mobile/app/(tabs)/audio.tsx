@@ -71,14 +71,26 @@ export default function AudioScreen() {
     setSession(null);
     if (!selectedSpace) return;
     let active = true;
-    void refreshSession(selectedSpace).catch(reason => {
-      if (active) {
-        setSession(null);
-        setError(reason instanceof Error ? reason.message : 'No se pudo consultar la sesión.');
+    void (async () => {
+      try {
+        const result = await apiRequest<{ session: AudioSession | null }>(
+          `/spaces/${encodeURIComponent(selectedSpace.id)}/audio-sessions/active`,
+        );
+        if (!active) return;
+        if (!result.session) { setSession(null); return; }
+        const detail = await apiRequest<AudioSession>(
+          `/audio-sessions/${encodeURIComponent(result.session.id)}`,
+        );
+        if (active) setSession(detail);
+      } catch (reason) {
+        if (active) {
+          setSession(null);
+          setError(reason instanceof Error ? reason.message : 'No se pudo consultar la sesión.');
+        }
       }
-    });
+    })();
     return () => { active = false; };
-  }, [selectedSpace, refreshSession]);
+  }, [selectedSpace?.id]);
 
   useEffect(() => {
     const previous = previousLocalUri.current;
