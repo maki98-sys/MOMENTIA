@@ -27,7 +27,7 @@ test('wraps a journal content key for a partner device and rejects altered envel
 
 
 test('rejects non-canonical device public-key encodings and binds envelopes to owner, recipient and version', async () => {
-  assert.throws(() => createJournalKeyEnvelope({
+  await assert.rejects(createJournalKeyEnvelope({
     spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-b',keyVersion:1,
     recipientPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB',journalKey:new Uint8Array(32).fill(1),randomBytes:random,
   }));
