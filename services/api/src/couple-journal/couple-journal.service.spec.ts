@@ -110,6 +110,16 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.updated');
  });
 
+ it('blocks new entries until every existing entry has been migrated to the active key version',async()=>{
+  const h=harness([
+   empty,enabled,couple,{rows:[{total:2}],rowCount:1},{rows:[{total:2,safety_numbers:1}],rowCount:1},
+   {rows:[{pending:1}],rowCount:1},
+  ]);
+  await expect(h.service.create('space','user',{ciphertext:cipher,nonce,keyVersion:2}))
+   .rejects.toBeInstanceOf(ConflictException);
+  expect(h.clientQuery.mock.calls[5][0]).toContain('key_version<>$2');
+ });
+
  it('rejects updating an entry when both partners have not received the key version',async()=>{
   const h=harness([empty,enabled,couple,{rows:[{total:0}],rowCount:1}]);
   await expect(h.service.update('space','entry','user',{ciphertext:cipher,nonce}))
