@@ -52,7 +52,9 @@ export const decodeJournalBase64Url = (value: string) => {
     bits += 6;
     if (bits >= 8) { bits -= 8; output[offset++] = (buffer >> bits) & 255; }
   }
-  return output.slice(0, offset);
+  const decoded = output.slice(0, offset);
+  if (encodeJournalBase64Url(decoded) !== value) throw new Error('Non-canonical base64url value.');
+  return decoded;
 };
 
 function aadFor(spaceId: string, ownerUserId: string, recipientUserId: string, keyVersion: number): Uint8Array {
