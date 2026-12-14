@@ -234,7 +234,7 @@ export class CoupleJournalService {
      ORDER BY key_version DESC LIMIT 1`,[spaceId,userId,version??null]);
    if(!result.rowCount) return {envelope:null};
    const row=result.rows[0];
-   return {envelope:{...row,key_fingerprint:row.key_fingerprint??null,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+   return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
   });
  }
 
@@ -378,7 +378,7 @@ export class CoupleJournalService {
      ORDER BY e.key_version DESC LIMIT 1`,[spaceId,userId,deviceId,version??null]);
    if(!result.rowCount) return {envelope:null};
    const row=result.rows[0];
-   return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+   return {envelope:{...row,key_fingerprint:row.key_fingerprint??null,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
   });
  }
 
