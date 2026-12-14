@@ -292,7 +292,7 @@ export class CoupleJournalService {
  async putDeviceKeyEnvelope(spaceId:string,userId:string,input:unknown){
   if(!input||typeof input!=='object'||Array.isArray(input)) throw new BadRequestException('Device key envelope is required.');
   const v=input as Record<string,unknown>;
-  if(Object.keys(v).some(k=>!['deviceId','sourceDeviceId','keyOwnerUserId','keyVersion','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
+  if(Object.keys(v).some(k=>!['deviceId','sourceDeviceId','keyOwnerUserId','keyVersion','keyFingerprint','algorithm','encryptedKey','nonce'].includes(k))) throw new BadRequestException('Unsupported device envelope fields.');
   const deviceId=String(v.deviceId??'');
   const sourceDeviceId=v.sourceDeviceId===undefined?undefined:String(v.sourceDeviceId);
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -301,6 +301,13 @@ export class CoupleJournalService {
   if(!Number.isSafeInteger(keyVersion)||keyVersion<1||keyVersion>1000000) throw new BadRequestException('Invalid key version.');
   const keyOwnerUserId=String(v.keyOwnerUserId??'');
   if(!uuid.test(keyOwnerUserId)) throw new BadRequestException('Invalid key owner identifier.');
+  const keyFingerprint=v.keyFingerprint===undefined?undefined:String(v.keyFingerprint);
+  if(keyVersion>1 && (!keyFingerprint || !/^[0-9a-f]{64}$/.test(keyFingerprint))) {
+   throw new BadRequestException('A SHA-256 key fingerprint is required for rotated journal keys.');
+  }
+  if(keyFingerprint!==undefined && !/^[0-9a-f]{64}$/.test(keyFingerprint)) {
+   throw new BadRequestException('Invalid journal key fingerprint.');
+  }
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
   const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
   const nonce=this.decode(v.nonce,12,12,'nonce');
@@ -308,6 +315,19 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",[`couple-journal-key:${spaceId}:${keyVersion}`]);
+   if(keyFingerprint) {
+    await client.query(
+     `INSERT INTO couple_journal_key_versions(space_id,key_version,key_owner_user_id,key_fingerprint)
+      VALUES($1,$2,$3,$4) ON CONFLICT(space_id,key_version) DO NOTHING`,
+     [spaceId,keyVersion,keyOwnerUserId,keyFingerprint]);
+    const versionRecord=await client.query(
+     `SELECT key_owner_user_id,key_fingerprint FROM couple_journal_key_versions
+      WHERE space_id=$1 AND key_version=$2 FOR UPDATE`,[spaceId,keyVersion]);
+    if(!versionRecord.rowCount || versionRecord.rows[0].key_owner_user_id!==keyOwnerUserId
+      || versionRecord.rows[0].key_fingerprint!==keyFingerprint) {
+     throw new ConflictException('This journal key version is already bound to different key material. Start a new rotation version.');
+    }
+   }
    const target=await client.query(
     `SELECT d.user_id FROM couple_journal_device_keys d
      JOIN space_memberships m ON m.space_id=d.space_id AND m.user_id=d.user_id AND m.state='active'
@@ -392,13 +412,18 @@ export class CoupleJournalService {
         WHERE space_id=$1 AND key_version=(
           SELECT max(key_version) FROM couple_space_device_key_envelopes WHERE space_id=$1
         )) envelope_count,
-       (SELECT max(key_version) FROM couple_space_key_envelopes WHERE space_id=$1) legacy_key_version`,
+       (SELECT max(key_version) FROM couple_space_key_envelopes WHERE space_id=$1) legacy_key_version,
+       (SELECT key_fingerprint FROM couple_journal_key_versions
+        WHERE space_id=$1 AND key_version=(
+          SELECT max(key_version) FROM couple_space_device_key_envelopes WHERE space_id=$1
+        )) current_key_fingerprint`,
     [spaceId]);
    return {
     currentKeyVersion:result.rows[0].current_key_version===null?null:Number(result.rows[0].current_key_version),
     keyOwnerUserId:result.rows[0].key_owner_user_id,
     envelopeCount:Number(result.rows[0].envelope_count??0),
     legacyKeyVersion:result.rows[0].legacy_key_version===null?null:Number(result.rows[0].legacy_key_version),
+    keyFingerprint:result.rows[0].current_key_fingerprint??null,
    };
   });
  }
