@@ -94,6 +94,8 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[2][0]).toContain("me.status='active'");
   expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
   expect(h.clientQuery.mock.calls[7][0]).toContain('couple.journal_entry.created');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('deleted_at IS NULL');
+  expect(h.clientQuery.mock.calls[5][1]).toEqual(['space',1]);
  });
 
  it('updates an entry owned by the caller and writes an audit event',async()=>{
