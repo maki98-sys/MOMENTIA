@@ -148,7 +148,7 @@ export default function AudioScreen() {
     } else if (playerStatus.playing) {
       player.pause();
     }
-  }, [session?.playback_state, session?.playback_updated_at, session?.current_item_id, localTrackReady, playerStatus.isLoaded, playerStatus.playing, clockNow]);
+  }, [session?.id, session?.playback_state, session?.playback_updated_at, session?.current_item_id, isParticipant, current?.id, localTrackReady, playerStatus.isLoaded, playerStatus.playing, clockNow]);
 
   const chooseLocalTrack = () => void run(async () => {
     const picked = await pickLocalAudioTrack();
