@@ -234,7 +234,7 @@ export class CoupleJournalService {
      ORDER BY key_version DESC LIMIT 1`,[spaceId,userId,version??null]);
    if(!result.rowCount) return {envelope:null};
    const row=result.rows[0];
-   return {envelope:{...row,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
+   return {envelope:{...row,key_fingerprint:row.key_fingerprint??null,encrypted_key:Buffer.from(row.encrypted_key).toString('base64'),nonce:Buffer.from(row.nonce).toString('base64')}};
   });
  }
 
@@ -371,7 +371,9 @@ export class CoupleJournalService {
    await client.query("SELECT pg_advisory_xact_lock_shared(hashtextextended('momentia.sync.authorization', 0))");
    await this.assertCouple(client,spaceId,userId);
    const result=await client.query(
-    `SELECT e.key_version,e.key_owner_user_id,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at
+    `SELECT e.key_version,e.key_owner_user_id,e.algorithm,e.encrypted_key,e.nonce,e.created_at,e.updated_at,
+            (SELECT key_fingerprint FROM couple_journal_key_versions v
+             WHERE v.space_id=e.space_id AND v.key_version=e.key_version) key_fingerprint
      FROM couple_space_device_key_envelopes e
      JOIN couple_journal_device_keys d ON d.space_id=e.space_id AND d.user_id=e.user_id AND d.device_id=e.device_id AND d.revoked_at IS NULL
      WHERE e.space_id=$1 AND e.user_id=$2 AND e.device_id=$3
