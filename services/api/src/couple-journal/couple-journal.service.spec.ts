@@ -65,6 +65,8 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_key_envelopes');
   expect(h.clientQuery.mock.calls[3][0]).toContain('envelope.user_id=$2');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('NOT EXISTS (');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_device_key_envelopes modern');
   expect(h.clientQuery.mock.calls[3][1]).toEqual(['space','user',null,100]);
  });
 
