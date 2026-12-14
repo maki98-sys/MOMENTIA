@@ -153,7 +153,9 @@ export default function CoupleJournalScreen() {
         .map(device => `${device.user_id}:${device.device_id}:${toBase64Url(device.public_key)}`)
         .sort()
         .join('|');
-      const fingerprint = bytesToHex(sha256(new TextEncoder().encode(`MOMENTIA-COUPLE-SAFETY-V1|${spaceId}|${canonicalRoster}`)));
+      const fingerprint = bytesToHex(sha256(new TextEncoder().encode(
+        `MOMENTIA-COUPLE-SAFETY-V2|${spaceId}|${activeVersion}|${canonicalRoster}|${bytesToHex(sha256(contentKey!))}`,
+      )));
       setSafetyNumber(fingerprint);
       const verification = await apiRequest<{ verifiedCount: number; currentUserVerified: boolean; verified: boolean }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/verification?keyVersion=${activeVersion}&safetyNumber=${fingerprint}`,
