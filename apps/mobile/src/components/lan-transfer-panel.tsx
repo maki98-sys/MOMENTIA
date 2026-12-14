@@ -58,7 +58,7 @@ async function createPortableBundle(scope: LanAuthorizationScope): Promise<Recor
         timeline: timeline.filter(row => row.space_id === scope.id),
         albums: albums.filter(row => row.space_id === scope.id),
       };
-  return { protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, exportedAt: new Date().toISOString(), sections };
+  return { protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, sections };
 }
 
 const MAX_LAN_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -106,7 +106,7 @@ async function createPhotoBundle(
     if (scope.type !== 'ALBUM' && !spaceRow) return null;
     if (targetAlbumId && !albumRows.some(row => row.album_id === targetAlbumId && row.space_id === (scope.type === 'ALBUM' ? row.space_id : scope.id))) return null;
     return {
-      protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope, exportedAt: new Date().toISOString(),
+      protocol: 'MOMENTIA-LAN-BUNDLE', version: 1, scope,
       sections: scope.type === 'ALBUM'
         ? { albums: albumRows }
         : { spaces: [spaceRow], posts: [], timeline: [], albums: albumRows },
