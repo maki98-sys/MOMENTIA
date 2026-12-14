@@ -127,6 +127,10 @@ export default function CoupleJournalScreen() {
       }
 
       if (!contentKey) throw new Error('No se pudo desbloquear la clave de contenido del diario.');
+      if (status.keyFingerprint && bytesToHex(sha256(contentKey)) !== status.keyFingerprint) {
+        contentKey.fill(0);
+        throw new Error('La clave local no coincide con la huella de la versión activa. Se bloqueó la recuperación para evitar distribuir una clave incorrecta.');
+      }
       for (const device of devicesResult.devices) {
         if (device.has_envelope) continue;
         const canProvision = keyOwnerUserId === account.id || contentKey.length === 32;
@@ -164,6 +168,9 @@ export default function CoupleJournalScreen() {
           ]);
           const sourceEnvelope = sourceResult.envelope;
           if (!sourceEnvelope) continue;
+          if (sourceEnvelope.key_fingerprint && bytesToHex(sha256(oldKey)) !== sourceEnvelope.key_fingerprint) {
+            throw new Error('La clave histórica local no coincide con su huella. No se distribuirá a otro dispositivo.');
+          }
           for (const target of oldRoster.devices) {
             if (target.has_envelope) continue;
             const historicalEnvelope = await createJournalKeyEnvelope({
@@ -365,6 +372,8 @@ export default function CoupleJournalScreen() {
           void (async () => {
             setBusy(true); setError('');
             let nextKey: Uint8Array | null = null;
+            let attemptedVersion: number | null = null;
+            let attemptedFingerprint: string | null = null;
             try {
               const pendingOperations = await listSyncOperations(500);
               const unsyncedJournalDrafts = pendingOperations.filter(operation =>
@@ -375,6 +384,7 @@ export default function CoupleJournalScreen() {
               }
               const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
               const nextVersion = Math.max(status.currentKeyVersion ?? 0, keyVersion) + 1;
+              attemptedVersion = nextVersion;
               const roster = await apiRequest<{ devices: Device[] }>(
                 `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys`,
               );
@@ -383,6 +393,7 @@ export default function CoupleJournalScreen() {
               }
               nextKey = await getRandomBytesAsync(32);
               const keyFingerprint = bytesToHex(sha256(nextKey));
+              attemptedFingerprint = keyFingerprint;
               await saveJournalContentKey(spaceId, userId, nextVersion, nextKey);
               for (const target of roster.devices) {
                 const envelope = await createJournalKeyEnvelope({
@@ -403,6 +414,14 @@ export default function CoupleJournalScreen() {
               setBothVerified(false); setCurrentUserVerified(false); setEntries([]);
               await load();
             } catch (reason) {
+              if (attemptedVersion !== null && userId) {
+                try {
+                  const current = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
+                  if (current.currentKeyVersion !== attemptedVersion || current.keyFingerprint !== attemptedFingerprint) {
+                    await deleteJournalContentKey(spaceId, userId, attemptedVersion);
+                  }
+                } catch { /* Keep a possibly accepted key if server state cannot be checked safely. */ }
+              }
               setError(reason instanceof Error ? reason.message : 'No se pudo rotar la clave del diario.');
             } finally {
               nextKey?.fill(0);
