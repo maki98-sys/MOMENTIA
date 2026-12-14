@@ -70,6 +70,7 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
     const ownerDevice = randomUUID();
     const partnerDevice = randomUUID();
     const compromisedDevice = randomUUID();
+    const replacementDevice = randomUUID();
 
     await journal.registerDeviceKey(spaceId, ownerId, { deviceId: ownerDevice, publicKey: publicKey(1) });
     await journal.registerDeviceKey(spaceId, ownerId, { deviceId: compromisedDevice, publicKey: publicKey(2) });
@@ -120,10 +121,25 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
       deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2,
       keyFingerprint: 'b'.repeat(64), ...envelope(32),
     })).rejects.toThrow('already bound to different key material');
+    await journal.registerDeviceKey(spaceId, ownerId, {
+      deviceId: replacementDevice, publicKey: publicKey(4),
+    });
+    await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
+      deviceId: replacementDevice, sourceDeviceId: ownerDevice,
+      keyOwnerUserId: ownerId, keyVersion: 1, keyFingerprint: keyFingerprintV1, ...envelope(34),
+    });
     await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
       deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2,
       keyFingerprint: keyFingerprintV2, ...envelope(32),
     });
+    await journal.putDeviceKeyEnvelope(spaceId, ownerId, {
+      deviceId: replacementDevice, sourceDeviceId: ownerDevice,
+      keyOwnerUserId: ownerId, keyVersion: 2, keyFingerprint: keyFingerprintV2, ...envelope(35),
+    });
+    await expect(journal.getDeviceKeyEnvelope(spaceId, ownerId, replacementDevice, '1'))
+      .resolves.toMatchObject({ envelope: { key_version: 1, key_fingerprint: keyFingerprintV1 } });
+    await expect(journal.getDeviceKeyEnvelope(spaceId, ownerId, replacementDevice, '2'))
+      .resolves.toMatchObject({ envelope: { key_version: 2, key_fingerprint: keyFingerprintV2 } });
     const fingerprintRecord = await pool.query(
       'SELECT key_owner_user_id,key_fingerprint FROM couple_journal_key_versions WHERE space_id=$1 AND key_version=2',
       [spaceId],
@@ -168,6 +184,6 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
     expect(rows).toHaveLength(3);
     expect(rows.every(row => row.key_version === 2)).toBe(true);
     const roster = await journal.listDeviceKeys(spaceId, ownerId, '2');
-    expect(roster.devices.map(device => device.device_id).sort()).toEqual([ownerDevice, partnerDevice].sort());
+    expect(roster.devices.map(device => device.device_id).sort()).toEqual([ownerDevice, partnerDevice, replacementDevice].sort());
   });
 });
