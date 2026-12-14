@@ -5,9 +5,9 @@
 
 ## V1 product promise
 
-A signed-in member can use three primary services: **Eventos**, **Social Audio**, and **Álbum Digital**. Eventos supports social events, private couple experiences and invitation-only circles. Members can invite people, contribute photos to authorized collaborative albums, and revisit all accessible photos and event origins from their personal Digital Album. Social Audio provides shared sessions whose playback state and position are synchronized through an authorized music provider. Online/offline continuity is a transversal capability across the three services, including authorized cache and recoverable queued work.
+A signed-in member can use three primary services: **Eventos**, **Social Audio**, and **Álbum Digital**. Eventos supports social events, private couple experiences and invitation-only circles. Members can invite people, contribute photos to authorized collaborative albums, and revisit all accessible photos and event origins from their personal Digital Album. Social Audio provides shared sessions using audio files already stored on each participant's phone. The app verifies a local file fingerprint; it does not use YouTube or Spotify. Every participant must have the same audio file locally, and the server coordinates authorized session state, queue and playback position. Online/offline continuity is a transversal capability across the three services, including authorized cache and recoverable queued work.
 
-V1 is not the complete Momentia vision. The public social network, follower/feed growth features, expanded guest web participation, creator discovery, monetization and public store launch remain outside this product scope. A provider SDK/account and production credentials must be selected and configured before Social Audio can be accepted as real playback.
+V1 is not the complete Momentia vision. The public social network, follower/feed growth features, expanded guest web participation, creator discovery, monetization and public store launch remain outside this product scope. The native local-file player and cross-device synchronization must pass integration and device acceptance; no external music-provider SDK/account is part of this V1 design.
 
 ## Release-critical journeys
 
@@ -24,7 +24,7 @@ V1 is not the complete Momentia vision. The public social network, follower/feed
 | MVP-09 | Privacy and account safety | API authorization/E2E coverage, media access checks, session lifecycle and privacy endpoints exist | Security regression suite passes; no cross-member media or event access; deletion/export policy reviewed |
 | MVP-10 | Operational deployment | Docker, worker and CI workflows exist | Staging API, PostgreSQL, object storage and worker deployed with secrets/alerts/backups; restore drill succeeds |
 | MVP-11 | Personal Digital Album | Album API and membership-scoped event albums exist; V1 aggregate endpoint and mobile view are being implemented | User sees sent/received photos, event metadata, event history and original album links without cross-space leakage |
-| MVP-12 | Social Audio synchronized playback | Sessions, queue, host controls, Socket.IO presence and playback state exist; provider player is not yet integrated | Two authorized devices play the same licensed track with aligned position, pause/resume and track changes |
+| MVP-12 | Social Audio synchronized playback | Local device-library picker, SHA-256 track fingerprint, native player, queue, host controls, Socket.IO presence and authoritative playback clock exist | Two authorized devices each select the same local audio file and demonstrate aligned position, pause/resume, seek and track changes |
 | MVP-13 | Couple and circle experiences | Space types, membership and invitation primitives exist; mobile creation/acceptance flows are being integrated | Couple experience requires two-person consent and private access; circles remain invite/approval controlled |
 
 ## Included in the first MVP
@@ -41,7 +41,7 @@ V1 is not the complete Momentia vision. The public social network, follower/feed
 
 - General-purpose public social network, public feed, followers, recommendation/discovery and creator growth features.
 - Expanded guest web participation as a V2 experience; existing PWA code should be preserved and can be reused.
-- Advanced cryptographic key lifecycle beyond the private access controls required for V1.
+- Public social network and expanded guest web participation (V2). The couple journal's device-bound encrypted key envelopes and mutual safety-number verification are in V1 scope.
 - Production LAN transfer beyond the explicitly validated local/offline capability. Authenticated transport and durable chunk storage still require full integration and device validation.
 - Billing, subscriptions, storage upgrades and payment provider activation.
 - App Store / Play Store public release, marketing site and production-scale capacity claims.
@@ -74,6 +74,8 @@ The MVP is ready for a controlled beta only when MVP-01 through MVP-10 have expl
 - Latest verified main commit at this baseline: `f3fd927219be2320f258db23e4bff4bc11cb97b4` (PR #372).
 - December 12 integration evidence through PR #347 is recorded in `docs/audits/addendum-2026-12-12-pr343-347.md`; the earlier addenda preserve the history and this addendum supplements, but does not replace, the release acceptance gates above.
 - The repository contains Expo mobile, NestJS API, PostgreSQL migrations, a guest PWA and a media worker.
+- Social Audio V1 is device-library-only: no YouTube/Spotify provider playback. Each participant must have the same local track; file matching uses size and SHA-256 fingerprint.
+- The couple journal implements X25519/HKDF-SHA256/AES-256-GCM key envelopes, device registration/revocation and mutual safety-number verification; full acceptance still requires security review and device lifecycle validation.
 - The mobile app already has routes/components for feed, events, circles, couples, audio, capture, profile and albums; their presence does not establish complete user journeys.
 - LAN resumable session storage/control contracts exist, but the active TCP endpoint does not yet negotiate resume-state and retransmit missing chunks end-to-end.
 - Firebase, production API/database/storage, Redis multi-instance, push credentials, physical-device validation and store signing are external release dependencies.
