@@ -116,18 +116,25 @@ export default function AudioScreen() {
     if (!session) {
       realtime.current?.disconnect(); realtime.current = null; setConnection('disconnected'); return;
     }
+    let active = true;
+    const sessionId = session.id;
     const client = new AudioRealtimeClient({
-      onConnectionState: setConnection,
+      onConnectionState: state => { if (active) setConnection(state); },
       onEvent: event => {
-        if (event.name.startsWith('audio:')) {
-          void apiRequest<AudioSession>(`/audio-sessions/${encodeURIComponent(session.id)}`).then(setSession).catch(() => undefined);
-        }
+        if (!active || !event.name.startsWith('audio:')) return;
+        void apiRequest<AudioSession>(`/audio-sessions/${encodeURIComponent(sessionId)}`)
+          .then(next => { if (active && next.id === sessionId) setSession(next); })
+          .catch(() => undefined);
       },
-      onError: reason => setError(reason.message),
+      onError: reason => { if (active) setError(reason.message); },
     });
     realtime.current = client;
-    client.join(session.id);
-    return () => { client.disconnect(); if (realtime.current === client) realtime.current = null; };
+    client.join(sessionId);
+    return () => {
+      active = false;
+      client.disconnect();
+      if (realtime.current === client) realtime.current = null;
+    };
   }, [session?.id]);
 
   const run = async (action: () => Promise<void>) => {
