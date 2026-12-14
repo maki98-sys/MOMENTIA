@@ -224,14 +224,15 @@ describe('CoupleJournalService',()=>{
 
 it('does not replace an existing device envelope with different ciphertext or nonce',async()=>{
   const deviceId='123e4567-e89b-42d3-a456-426614174000';
+  const ownerId='123e4567-e89b-42d3-a456-426614174001';
   const h=harness([
    empty,enabled,couple,empty,
-   {rows:[{user_id:'user'}],rowCount:1},
+   {rows:[{user_id:ownerId}],rowCount:1},
    empty,
    {rows:[],rowCount:0},
   ]);
-  await expect(h.service.putDeviceKeyEnvelope('space','user',{
-   deviceId,keyOwnerUserId:'123e4567-e89b-42d3-a456-426614174001',keyVersion:1,
+  await expect(h.service.putDeviceKeyEnvelope('space',ownerId,{
+   deviceId,keyOwnerUserId:ownerId,keyVersion:1,
    algorithm:'X25519-HKDF-SHA256-AES256GCM',
    encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
   })).rejects.toBeInstanceOf(ConflictException);
