@@ -67,9 +67,16 @@ export default function AudioScreen() {
   }, [loadSpaces]);
 
   useEffect(() => {
-    if (!selectedSpace) { setSession(null); return; }
+    // Never keep the previous space's playback authority while a new scope is loading.
+    setSession(null);
+    if (!selectedSpace) return;
     let active = true;
-    void refreshSession(selectedSpace).catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'No se pudo consultar la sesión.'); });
+    void refreshSession(selectedSpace).catch(reason => {
+      if (active) {
+        setSession(null);
+        setError(reason instanceof Error ? reason.message : 'No se pudo consultar la sesión.');
+      }
+    });
     return () => { active = false; };
   }, [selectedSpace, refreshSession]);
 
