@@ -27,22 +27,32 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
     ownerId = randomUUID();
     partnerId = randomUUID();
     spaceId = randomUUID();
-    await pool.query(
-      `INSERT INTO users(id,email_normalized,status)
-       VALUES($1,$2,'active'),($3,$4,'active')`,
-      [ownerId, `rotation-owner-${ownerId}@momentia.test`, partnerId, `rotation-partner-${partnerId}@momentia.test`],
-    );
-    await pool.query(
-      `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
-       VALUES($1,'COUPLE',$2,'Couple key rotation E2E','private','active')`,
-      [spaceId, ownerId],
-    );
-    await pool.query('INSERT INTO couple_details(space_id) VALUES($1)', [spaceId]);
-    await pool.query(
-      `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
-       VALUES($1,$2,'owner','active',now()),($1,$3,'member','active',now())`,
-      [spaceId, ownerId, partnerId],
-    );
+    const client = await pool.connect();
+    await client.query('BEGIN');
+    try {
+      await client.query(
+        `INSERT INTO users(id,email_normalized,status)
+         VALUES($1,$2,'active'),($3,$4,'active')`,
+        [ownerId, `rotation-owner-${ownerId}@momentia.test`, partnerId, `rotation-partner-${partnerId}@momentia.test`],
+      );
+      await client.query(
+        `INSERT INTO spaces(id,type,owner_id,name,visibility,status)
+         VALUES($1,'COUPLE',$2,'Couple key rotation E2E','private','active')`,
+        [spaceId, ownerId],
+      );
+      await client.query('INSERT INTO couple_details(space_id) VALUES($1)', [spaceId]);
+      await client.query(
+        `INSERT INTO space_memberships(space_id,user_id,role,state,joined_at)
+         VALUES($1,$2,'owner','active',now()),($1,$3,'member','active',now())`,
+        [spaceId, ownerId, partnerId],
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   });
 
   afterEach(async () => {
