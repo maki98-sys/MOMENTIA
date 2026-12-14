@@ -107,6 +107,11 @@ describe('Couple journal key rotation and recovery (PostgreSQL)', () => {
       deviceId: partnerDevice, keyOwnerUserId: ownerId, keyVersion: 2,
       keyFingerprint: keyFingerprintV2, ...envelope(32),
     });
+    const fingerprintRecord = await pool.query(
+      'SELECT key_owner_user_id,key_fingerprint FROM couple_journal_key_versions WHERE space_id=$1 AND key_version=2',
+      [spaceId],
+    );
+    expect(fingerprintRecord.rows).toEqual([{ key_owner_user_id: ownerId, key_fingerprint: keyFingerprintV2 }]);
 
     await expect(journal.create(spaceId, ownerId, {
       ciphertext: Buffer.alloc(32, 33).toString('base64'),
