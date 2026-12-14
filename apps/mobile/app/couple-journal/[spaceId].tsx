@@ -322,6 +322,13 @@ export default function CoupleJournalScreen() {
             setBusy(true); setError('');
             let nextKey: Uint8Array | null = null;
             try {
+              const pendingOperations = await listSyncOperations(500);
+              const unsyncedJournalDrafts = pendingOperations.filter(operation =>
+                operation.operation_type === 'couple.journal.create'
+                && !['SYNCED','CANCELLED'].includes(operation.state));
+              if (unsyncedJournalDrafts.length > 0) {
+                throw new Error('Sincroniza primero los recuerdos pendientes antes de rotar la clave. No se modificaron las claves.');
+              }
               const status = await apiRequest<KeyStatus>(`/spaces/${encodeURIComponent(spaceId)}/couple-journal/key-status`);
               const nextVersion = Math.max(status.currentKeyVersion ?? 0, keyVersion) + 1;
               const roster = await apiRequest<{ devices: Device[] }>(
