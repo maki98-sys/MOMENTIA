@@ -93,7 +93,7 @@ describe('CoupleJournalService',()=>{
   expect(h.clientQuery.mock.calls[0][0]).toContain('pg_advisory_xact_lock_shared');
   expect(h.clientQuery.mock.calls[2][0]).toContain("me.status='active'");
   expect(h.clientQuery.mock.calls[2][0]).toContain('user_blocks');
-  expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.created');
+  expect(h.clientQuery.mock.calls[7][0]).toContain('couple.journal_entry.created');
  });
 
  it('updates an entry owned by the caller and writes an audit event',async()=>{
