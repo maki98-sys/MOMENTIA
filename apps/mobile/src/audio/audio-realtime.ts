@@ -25,6 +25,7 @@ export class AudioRealtimeClient {
   private sessionId?: string;
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private connectionState: AudioConnectionState = 'disconnected';
+  private connectionGeneration = 0;
   private readonly heartbeatIntervalMs: number;
 
   constructor(private readonly options: AudioRealtimeOptions = {}) {
@@ -51,7 +52,11 @@ export class AudioRealtimeClient {
       return;
     }
 
+    const generation = this.connectionGeneration;
     const accessToken = await tokenStore.get();
+    // A screen may have switched spaces or unmounted while SecureStore was
+    // resolving. Never create a socket for a client that has been disconnected.
+    if (generation !== this.connectionGeneration) return;
     if (!accessToken) throw new Error('Debes iniciar sesión para conectarte a Social Audio.');
 
     this.setState('connecting');
@@ -164,6 +169,9 @@ export class AudioRealtimeClient {
   }
 
   disconnect(): void {
+    // Invalidate any connect() still waiting for SecureStore before it can
+    // create a socket after this client has been torn down.
+    this.connectionGeneration += 1;
     this.sessionId = undefined;
     this.stopHeartbeat();
     this.socket?.disconnect();
