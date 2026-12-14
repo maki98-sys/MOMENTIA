@@ -305,7 +305,7 @@ export class CoupleJournalService {
   if(keyVersion>1 && (!keyFingerprint || !/^[0-9a-f]{64}$/.test(keyFingerprint))) {
    throw new BadRequestException('A SHA-256 key fingerprint is required for rotated journal keys.');
   }
-  if(keyFingerprint!==undefined && (!/^[0-9a-f]{64}$/.test(keyFingerprint) || keyVersion<=1)) {
+  if(keyFingerprint!==undefined && !/^[0-9a-f]{64}$/.test(keyFingerprint)) {
    throw new BadRequestException('Invalid journal key fingerprint.');
   }
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
