@@ -302,11 +302,8 @@ export class CoupleJournalService {
   const keyOwnerUserId=String(v.keyOwnerUserId??'');
   if(!uuid.test(keyOwnerUserId)) throw new BadRequestException('Invalid key owner identifier.');
   const keyFingerprint=v.keyFingerprint===undefined?undefined:String(v.keyFingerprint);
-  if(keyVersion>1 && (!keyFingerprint || !/^[0-9a-f]{64}$/.test(keyFingerprint))) {
-   throw new BadRequestException('A SHA-256 key fingerprint is required for rotated journal keys.');
-  }
-  if(keyFingerprint!==undefined && !/^[0-9a-f]{64}$/.test(keyFingerprint)) {
-   throw new BadRequestException('Invalid journal key fingerprint.');
+  if(!keyFingerprint || !/^[0-9a-f]{64}$/.test(keyFingerprint)) {
+   throw new BadRequestException('A SHA-256 key fingerprint is required for every journal key envelope.');
   }
   if(v.algorithm!=='X25519-HKDF-SHA256-AES256GCM') throw new BadRequestException('Unsupported device envelope algorithm.');
   const encryptedKey=this.decode(v.encryptedKey,80,4096,'encryptedKey');
