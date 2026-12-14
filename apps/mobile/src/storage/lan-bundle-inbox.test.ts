@@ -152,6 +152,12 @@ function hash(bytes: Uint8Array): string {
   return fromByteArray(sha256(bytes)).replace(/=/g, '').replaceAll('+', '-').replaceAll('/', '_');
 }
 
+test('accepts deterministic LAN bundles without a volatile export timestamp', () => {
+  const bundle = { ...portableBundle() } as Record<string, unknown>;
+  delete bundle.exportedAt;
+  assert.doesNotThrow(() => validatePortableBundle(bundle, SCOPE));
+});
+
 test('receives a scope-bound bundle and persists it to the SQLite inbox', async () => {
   const db = new MemoryDatabase();
   const { connection, sent } = mockConnection();
