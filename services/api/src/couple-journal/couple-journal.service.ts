@@ -300,7 +300,7 @@ export class CoupleJournalService {
      WHERE d.space_id=$1 AND d.device_id=$2 AND d.revoked_at IS NULL`,[spaceId,deviceId]);
    if(!target.rowCount) throw new NotFoundException('Active journal device not found.');
    if(keyOwnerUserId!==userId){
-    if(target.rows[0].user_id!==userId||!sourceDeviceId) throw new BadRequestException('Only the key owner may provision a partner device.');
+    if(!sourceDeviceId) throw new BadRequestException('A device holding the content key is required to provision another device.');
     const source=await client.query(
      `SELECT 1 FROM couple_space_device_key_envelopes e
       JOIN couple_journal_device_keys d
