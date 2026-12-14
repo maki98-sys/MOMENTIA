@@ -131,9 +131,15 @@ export async function encryptJournalEntry(input: {
 }): Promise<{ ciphertext: string; nonce: string; encryptionVersion: 1; keyVersion: number }> {
   if (input.journalKey.length !== KEY_BYTES) throw new Error('Journal content keys must contain 32 bytes.');
   const nonce = await input.randomBytes(NONCE_BYTES);
+  if (nonce.length !== NONCE_BYTES) throw new Error('The journal nonce source returned an invalid length.');
   const aad = entryAad(input.spaceId, input.entryId, input.keyVersion);
-  const ciphertext = gcm(input.journalKey, nonce, aad).encrypt(encoder.encode(input.plaintext));
-  return { ciphertext: encodeApiBase64(ciphertext), nonce: encodeApiBase64(nonce), encryptionVersion: 1, keyVersion: input.keyVersion };
+  const plaintext = encoder.encode(input.plaintext);
+  try {
+    const ciphertext = gcm(input.journalKey, nonce, aad).encrypt(plaintext);
+    return { ciphertext: encodeApiBase64(ciphertext), nonce: encodeApiBase64(nonce), encryptionVersion: 1, keyVersion: input.keyVersion };
+  } finally {
+    plaintext.fill(0);
+  }
 }
 
 export function decryptJournalEntry(input: {
@@ -142,5 +148,9 @@ export function decryptJournalEntry(input: {
 }): string {
   const plaintext = gcm(input.journalKey, decodeApiBase64(input.nonce), entryAad(input.spaceId, input.entryId, input.keyVersion))
     .decrypt(decodeApiBase64(input.ciphertext));
-  return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(plaintext);
+  } finally {
+    plaintext.fill(0);
+  }
 }
