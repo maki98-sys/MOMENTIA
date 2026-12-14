@@ -19,6 +19,8 @@ import { getLanInstanceId } from '../storage/lan-device-identity';
 import { decodeLanPairingCode, encodeLanPairingCode } from '../storage/lan-pairing-code';
 import { getCachedSyncSection, refreshAuthorizedSnapshot } from '../storage/sync-pull';
 import { listMediaDrafts, type MediaDraft } from '../storage/media-drafts';
+import { getLocalDatabase } from '../storage/database';
+import { listLanResumableSenderTransfers, type LanResumeSession } from '../storage/lan-transfer-resume';
 
 type SpaceRow = { id: string; type: 'EVENT'|'CIRCLE'|'COUPLE'; status: string };
 type AlbumRow = { id: string; album_id: string; space_id: string };
@@ -131,6 +133,7 @@ export function LanTransferPanel({ scope, title }: Props) {
   const [endpoint, setEndpoint] = useState<LanDurableTransferEndpoint | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
+  const [resumableTransfers, setResumableTransfers] = useState<LanResumeSession[]>([]);
   const discoveryRef = useRef<LanDiscoverySession | null>(null);
   const hostRef = useRef<LanAuthenticatedHost | null>(null);
   const endpointRef = useRef<LanDurableTransferEndpoint | null>(null);
@@ -254,6 +257,37 @@ export function LanTransferPanel({ scope, title }: Props) {
     setNotice('Escanea el QR del teléfono que va a compartir contigo.');
   };
 
+  const refreshResumableTransfers = useCallback(async () => {
+    try {
+      const db = await getLocalDatabase();
+      setResumableTransfers(await listLanResumableSenderTransfers(db, scope));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'No se pudieron consultar las transferencias pendientes.');
+    }
+  }, [scope.type, scope.id]);
+
+  useEffect(() => {
+    if (endpoint) void refreshResumableTransfers();
+    else setResumableTransfers([]);
+  }, [endpoint, refreshResumableTransfers]);
+
+  const resumeTransfer = async (transferId: string) => {
+    if (!endpoint || busy) return;
+    setBusy(true);
+    setNotice('Consultando qué fragmentos faltan en el otro teléfono…');
+    try {
+      const receipt = await endpoint.resumeBundle(transferId);
+      setNotice(receipt.receipt === 'DUPLICATE'
+        ? 'La transferencia ya estaba guardada en el otro teléfono.'
+        : 'Transferencia reanudada y confirmada por el otro teléfono.');
+      await refreshResumableTransfers();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'No se pudo reanudar la transferencia.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sendBundle = async () => {
     if (!endpoint) return;
     setBusy(true); setNotice('Preparando el paquete local y buscando fotografías disponibles…');
@@ -318,6 +352,14 @@ export function LanTransferPanel({ scope, title }: Props) {
         </View>)}
       </> : <>
         <Text style={styles.connected}>✓ Conexión autenticada y cifrada</Text>
+        {resumableTransfers.length > 0 ? <View style={styles.resumePanel}>
+          <Text style={styles.resumeTitle}>Transferencias interrumpidas ({resumableTransfers.length})</Text>
+          <Text style={styles.description}>Los fragmentos verificados se conservan en este teléfono. Reanuda tras conectar con el mismo dispositivo receptor.</Text>
+          {resumableTransfers.map(item => <View key={item.transferId} style={styles.resumeRow}>
+            <View style={{ flex: 1 }}><Text style={styles.peerName}>Transferencia {item.transferId.slice(0, 8)}</Text><Text style={styles.peerMeta}>{item.receivedCount}/{item.chunkCount} fragmentos · {Math.ceil(item.byteLength / 1024)} KB</Text></View>
+            <Pressable disabled={busy} onPress={() => void resumeTransfer(item.transferId)} style={styles.peerButton}><Text style={styles.peerButtonText}>Reanudar</Text></Pressable>
+          </View>)}
+        </View> : null}
         <Pressable disabled={busy} onPress={() => void sendBundle()} style={styles.button}>
           {busy ? <ActivityIndicator color="#10131A" /> : <Text style={styles.buttonText}>Enviar copia local</Text>}
         </Pressable>
@@ -343,6 +385,9 @@ const styles = StyleSheet.create({
   peerName: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' }, peerMeta: { color: '#AAB4C5', fontSize: 10, marginTop: 4 },
   peerButton: { backgroundColor: '#30394A', borderRadius: 9, paddingVertical: 9, paddingHorizontal: 12 }, peerButtonText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   connected: { color: '#9BC7A5', fontSize: 11, fontWeight: '800', marginTop: 12 },
+  resumePanel: { marginTop: 12, padding: 10, borderRadius: 10, backgroundColor: '#252D3B' },
+  resumeTitle: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  resumeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: '#30394A' },
   close: { alignSelf: 'center', padding: 12, marginTop: 6 }, closeText: { color: '#F0A09A', fontSize: 10, fontWeight: '700' },
   notice: { color: '#C5D0E0', fontSize: 10, lineHeight: 15, marginTop: 12 },
 });
