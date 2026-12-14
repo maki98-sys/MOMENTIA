@@ -102,6 +102,8 @@ describe('CoupleJournalService',()=>{
   await expect(h.service.update('space','entry','user',{
    ciphertext:cipher,nonce,keyVersion:2,
   })).resolves.toMatchObject({id:'entry',key_version:2});
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_space_device_key_envelopes');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('d.revoked_at IS NULL');
   expect(h.clientQuery.mock.calls[5][0]).toContain('author_id=$3');
   expect(h.clientQuery.mock.calls[6][0]).toContain('couple.journal_entry.updated');
  });
