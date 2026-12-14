@@ -105,8 +105,7 @@ export function LanImportedBundles({ scope }: Props) {
     setNotice(null);
     try {
       // Re-check membership immediately before reading peer-supplied records.
-      await refreshAuthorizedSnapshot();
-      const active = await isScopeActive(scope);
+      const active = await hasCurrentOrCachedScopeAccess(scope);
       if (!active) {
         setAuthorized(false);
         setBundles([]);
