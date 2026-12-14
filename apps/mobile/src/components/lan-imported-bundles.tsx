@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '../api/client';
 import type { LanAuthorizationScope } from '../storage/lan-authenticated-connection';
 import {
   getImportedLanBundleRecords,
@@ -28,6 +29,15 @@ async function isScopeActive(scope: LanAuthorizationScope): Promise<boolean> {
   const albums = await getCachedSyncSection<{ album_id: string; space_id: string }>('albums');
   const album = albums.find(item => item.album_id === scope.id);
   return Boolean(album && spaces.some(space => space.id === album.space_id && space.status === 'active'));
+}
+
+async function hasCurrentOrCachedScopeAccess(scope: LanAuthorizationScope): Promise<boolean> {
+  try {
+    await refreshAuthorizedSnapshot();
+  } catch (error) {
+    if (error instanceof ApiError || !(error instanceof TypeError)) return false;
+  }
+  return isScopeActive(scope);
 }
 
 function formatDate(value: string): string {
@@ -70,8 +80,7 @@ export function LanImportedBundles({ scope }: Props) {
     setSelectedId(null);
     setRecords([]);
     try {
-      await refreshAuthorizedSnapshot();
-      const active = await isScopeActive(scope);
+      const active = await hasCurrentOrCachedScopeAccess(scope);
       if (!active) {
         setBundles([]);
         setNotice('El servidor no confirma acceso activo. El contenido importado permanece oculto.');
