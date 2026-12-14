@@ -17,7 +17,7 @@ import {
   loadJournalVerifiedState, saveJournalContentKey, saveJournalVerifiedState,
 } from '../../src/couple-journal/device-identity';
 
-type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean };
+type Device = { device_id: string; user_id: string; public_key: string; has_envelope: boolean; created_at?: string; last_seen_at?: string | null };
 type KeyStatus = { currentKeyVersion: number | null; keyOwnerUserId: string | null; envelopeCount: number; legacyKeyVersion: number | null };
 type ApiEnvelope = {
   key_version: number; key_owner_user_id: string; algorithm: JournalKeyEnvelope['algorithm'];
@@ -44,6 +44,7 @@ export default function CoupleJournalScreen() {
   const spaceName = String(params.name ?? 'Nuestro espacio');
   const [userId, setUserId] = useState('');
   const [deviceId, setDeviceId] = useState('');
+  const [devices, setDevices] = useState<Device[]>([]);
   const [keyVersion, setKeyVersion] = useState<number | null>(null);
   const [safetyNumber, setSafetyNumber] = useState('');
   const [currentUserVerified, setCurrentUserVerified] = useState(false);
@@ -57,7 +58,7 @@ export default function CoupleJournalScreen() {
 
   const load = useCallback(async () => {
     if (!spaceId) return;
-    setLoading(true); setError('');
+    setLoading(true); setError(''); setDevices([]);
     try {
       const account = await apiRequest<Account>('/me');
       setUserId(account.id);
@@ -75,6 +76,7 @@ export default function CoupleJournalScreen() {
       const devicesResult = await apiRequest<{ devices: Device[] }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys?keyVersion=${activeVersion}`,
       );
+      setDevices(devicesResult.devices);
       const ownEnvelopeResult = await apiRequest<{ envelope: ApiEnvelope | null }>(
         `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-key-envelope/${encodeURIComponent(identity.deviceId)}`,
       );
@@ -298,6 +300,32 @@ export default function CoupleJournalScreen() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const revokeOtherDevice = (target: Device) => {
+    if (!userId || target.user_id !== userId || target.device_id === deviceId) return;
+    Alert.alert(
+      'Revocar dispositivo',
+      'Ese dispositivo dejará de recibir claves nuevas y se invalidará la confirmación de seguridad de la pareja. Tendrán que comparar y confirmar el nuevo código en ambos teléfonos.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Revocar', style: 'destructive', onPress: () => {
+          void (async () => {
+            setBusy(true); setError('');
+            try {
+              await apiRequest(
+                `/spaces/${encodeURIComponent(spaceId)}/couple-journal/device-keys/${encodeURIComponent(target.device_id)}`,
+                { method: 'DELETE' },
+              );
+              setStatusText('Dispositivo revocado. El código de seguridad debe confirmarse nuevamente en ambos teléfonos.');
+              await load();
+            } catch (reason) {
+              setError(reason instanceof Error ? reason.message : 'No se pudo revocar el dispositivo.');
+            } finally { setBusy(false); }
+          })();
+        } },
+      ],
+    );
+  };
+
   const confirmSafetyNumber = async () => {
     if (!deviceId || keyVersion === null || !safetyNumber) return;
     setBusy(true); setError('');
@@ -402,6 +430,19 @@ export default function CoupleJournalScreen() {
         {deviceId ? <Text style={styles.device}>Dispositivo vinculado · {deviceId.slice(0, 8)}</Text> : null}
         <Pressable onPress={() => void load()} style={styles.refresh}><Text style={styles.refreshText}>Comprobar estado</Text></Pressable>
       </View>
+      {devices.length > 0 ? <View style={styles.statusCard}>
+        <Text style={styles.statusTitle}>Dispositivos vinculados</Text>
+        <Text style={styles.statusText}>Solo puedes revocar tus propios dispositivos. Al cambiar la lista, ambos integrantes deben volver a comparar el código de seguridad.</Text>
+        {devices.map(device => <View key={device.device_id} style={styles.deviceRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.deviceName}>{device.user_id === userId ? 'Tu dispositivo' : 'Dispositivo de tu pareja'}{device.device_id === deviceId ? ' · Este teléfono' : ''}</Text>
+            <Text style={styles.device}>{device.device_id.slice(0, 8)} · {device.has_envelope ? 'Clave vinculada' : 'Pendiente de clave'}</Text>
+          </View>
+          {device.user_id === userId && device.device_id !== deviceId ? <Pressable disabled={busy} onPress={() => revokeOtherDevice(device)} style={styles.revoke}>
+            <Text style={styles.revokeText}>Revocar</Text>
+          </Pressable> : null}
+        </View>)}
+      </View> : null}
       {!!safetyNumber && keyVersion !== null ? <View style={styles.statusCard}>
         <Text style={styles.statusTitle}>Código de seguridad compartido</Text>
         <Text selectable style={styles.safetyNumber}>{safetyNumber.match(/.{1,4}/g)?.join(' ')}</Text>
@@ -442,7 +483,11 @@ const styles = StyleSheet.create({
   eyebrow: { color: '#98A5BA', fontSize: 10, letterSpacing: 2, fontWeight: '700' }, title: { color: '#FFFFFF', fontSize: 28, fontWeight: '800', marginTop: 10 },
   subtitle: { color: '#AAB4C5', fontSize: 13, lineHeight: 20, marginTop: 8 }, statusCard: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 20 },
   statusTitle: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' }, statusText: { color: '#C5D0E0', fontSize: 12, lineHeight: 18, marginTop: 7 },
-  device: { color: '#8D9BB0', fontSize: 10, marginTop: 8 }, refresh: { alignSelf: 'flex-start', paddingVertical: 8 }, refreshText: { color: '#D6E4FF', fontSize: 11, fontWeight: '700' },
+  device: { color: '#8D9BB0', fontSize: 10, marginTop: 8 },
+  deviceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#30394A' },
+  deviceName: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  revoke: { backgroundColor: '#3A2529', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10 },
+  revokeText: { color: '#F0A09A', fontSize: 10, fontWeight: '800' }, refresh: { alignSelf: 'flex-start', paddingVertical: 8 }, refreshText: { color: '#D6E4FF', fontSize: 11, fontWeight: '700' },
   composer: { backgroundColor: '#1A202C', borderColor: '#30394A', borderWidth: 1, borderRadius: 16, padding: 15, marginTop: 18, marginBottom: 22 },
   sectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 20, marginBottom: 10 }, input: { minHeight: 120, maxHeight: 220, textAlignVertical: 'top', color: '#FFFFFF', backgroundColor: '#252D3B', borderRadius: 12, padding: 12, fontSize: 13, lineHeight: 20, marginTop: 8 },
   primary: { backgroundColor: '#D6E4FF', borderRadius: 11, padding: 13, alignItems: 'center', marginTop: 12 }, primaryText: { color: '#10131A', fontSize: 12, fontWeight: '800' }, disabled: { opacity: 0.5 },
