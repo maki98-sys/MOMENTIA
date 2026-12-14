@@ -131,6 +131,11 @@ export default function CoupleJournalScreen() {
         contentKey.fill(0);
         throw new Error('La clave local no coincide con la huella de la versión activa. Se bloqueó la recuperación para evitar distribuir una clave incorrecta.');
       }
+      if (activeVersion > 1 && !status.keyFingerprint) {
+        contentKey.fill(0);
+        throw new Error('La versión rotada no tiene una huella de clave verificable. Se bloqueó la distribución.');
+      }
+      const activeKeyFingerprint = status.keyFingerprint ?? bytesToHex(sha256(contentKey));
       for (const device of devicesResult.devices) {
         if (device.has_envelope) continue;
         const canProvision = keyOwnerUserId === account.id || contentKey.length === 32;
@@ -146,7 +151,7 @@ export default function CoupleJournalScreen() {
             deviceId: device.device_id,
             ...(keyOwnerUserId !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
             keyOwnerUserId, keyVersion: activeVersion,
-            ...(status.keyFingerprint ? { keyFingerprint: status.keyFingerprint } : {}),
+            keyFingerprint: activeKeyFingerprint,
             algorithm: envelope.algorithm, encryptedKey: envelope.encryptedKey, nonce: envelope.nonce,
           }),
         });
@@ -171,6 +176,10 @@ export default function CoupleJournalScreen() {
           if (sourceEnvelope.key_fingerprint && bytesToHex(sha256(oldKey)) !== sourceEnvelope.key_fingerprint) {
             throw new Error('La clave histórica local no coincide con su huella. No se distribuirá a otro dispositivo.');
           }
+          if (oldVersion > 1 && !sourceEnvelope.key_fingerprint) {
+            throw new Error('La versión histórica no tiene una huella verificable. No se distribuirá a otro dispositivo.');
+          }
+          const historicalFingerprint = sourceEnvelope.key_fingerprint ?? bytesToHex(sha256(oldKey));
           for (const target of oldRoster.devices) {
             if (target.has_envelope) continue;
             const historicalEnvelope = await createJournalKeyEnvelope({
@@ -184,7 +193,7 @@ export default function CoupleJournalScreen() {
                 deviceId: target.device_id,
                 ...(sourceEnvelope.key_owner_user_id !== account.id ? { sourceDeviceId: identity.deviceId } : {}),
                 keyOwnerUserId: sourceEnvelope.key_owner_user_id, keyVersion: oldVersion,
-                ...(sourceEnvelope.key_fingerprint ? { keyFingerprint: sourceEnvelope.key_fingerprint } : {}),
+                keyFingerprint: historicalFingerprint,
                 algorithm: historicalEnvelope.algorithm,
                 encryptedKey: historicalEnvelope.encryptedKey,
                 nonce: historicalEnvelope.nonce,
