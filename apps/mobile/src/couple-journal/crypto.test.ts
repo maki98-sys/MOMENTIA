@@ -97,6 +97,10 @@ test('rotates journal content keys by version and makes migrated ciphertext unre
     spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 2,
     recipientPrivateKey: recipientPrivate, envelope: newEnvelope,
   }), newKey);
+  assert.throws(() => openJournalKeyEnvelope({
+    spaceId: 'space-rotate', ownerUserId: 'owner', recipientUserId: 'partner', keyVersion: 1,
+    recipientPrivateKey: recipientPrivate, envelope: newEnvelope,
+  }));
   const oldEntry = await encryptJournalEntry({
     spaceId: 'space-rotate', entryId: 'entry-rotate', keyVersion: 1, journalKey: oldKey,
     plaintext: 'Recuerdo que debe migrarse', randomBytes: random,

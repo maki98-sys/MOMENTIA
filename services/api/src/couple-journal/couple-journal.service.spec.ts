@@ -118,6 +118,8 @@ describe('CoupleJournalService',()=>{
   await expect(h.service.create('space','user',{ciphertext:cipher,nonce,keyVersion:2}))
    .rejects.toBeInstanceOf(ConflictException);
   expect(h.clientQuery.mock.calls[5][0]).toContain('key_version<>$2');
+  expect(h.clientQuery.mock.calls[5][0]).toContain('deleted_at IS NULL');
+  expect(h.clientQuery.mock.calls[5][1]).toEqual(['space',2]);
  });
 
  it('rejects updating an entry when both partners have not received the key version',async()=>{
