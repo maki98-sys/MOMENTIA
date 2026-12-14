@@ -298,6 +298,7 @@ it('reports the current device key version without exposing key material',async(
    currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,keyFingerprint:null,
   });
   expect(h.clientQuery.mock.calls[3][0]).not.toContain('encrypted_key');
+  expect(h.clientQuery.mock.calls[3][0]).toContain('couple_journal_key_versions');
  });
 
 
