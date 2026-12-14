@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { x25519 } from '@noble/curves/ed25519.js';
-import { createJournalKeyEnvelope, decryptJournalEntry, encodeJournalBase64Url, encryptJournalEntry, openJournalKeyEnvelope } from './crypto';
+import { createJournalKeyEnvelope, decodeJournalBase64Url, decryptJournalEntry, encodeJournalBase64Url, encryptJournalEntry, openJournalKeyEnvelope } from './crypto';
 
 const random = (() => { let n = 1; return async (length: number) => Uint8Array.from({length}, () => (n++ * 17) & 255); })();
 
@@ -27,6 +27,7 @@ test('wraps a journal content key for a partner device and rejects altered envel
 
 
 test('rejects non-canonical device public-key encodings and binds envelopes to owner, recipient and version', async () => {
+  assert.throws(() => decodeJournalBase64Url('A'.repeat(42) + 'B'), /Non-canonical/);
   await assert.rejects(createJournalKeyEnvelope({
     spaceId:'space-1',ownerUserId:'user-a',recipientUserId:'user-b',keyVersion:1,
     recipientPublicKey:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB',journalKey:new Uint8Array(32).fill(1),randomBytes:random,
