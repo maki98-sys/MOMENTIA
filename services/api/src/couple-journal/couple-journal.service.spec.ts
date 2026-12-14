@@ -204,7 +204,25 @@ describe('CoupleJournalService',()=>{
   })).rejects.toBeInstanceOf(BadRequestException);
  });
 
- it('reports the current device key version without exposing key material',async()=>{
+ it('allows a non-owner with an active source envelope to recover the key onto the partner new device',async()=>{
+  const sourceDeviceId='123e4567-e89b-42d3-a456-426614174001';
+  const targetDeviceId='123e4567-e89b-42d3-a456-426614174000';
+  const h=harness([
+   empty,enabled,couple,empty,
+   {rows:[{user_id:'partner'}],rowCount:1},
+   {rows:[{ok:1}],rowCount:1},
+   empty,
+   {rows:[{id:'envelope',device_id:targetDeviceId,user_id:'partner'}],rowCount:1},
+  ]);
+  await expect(h.service.putDeviceKeyEnvelope('space','user',{
+   deviceId:targetDeviceId,sourceDeviceId,keyOwnerUserId:'partner',keyVersion:1,
+   algorithm:'X25519-HKDF-SHA256-AES256GCM',encryptedKey:Buffer.alloc(80,4).toString('base64'),nonce,
+  })).resolves.toMatchObject({device_id:targetDeviceId,user_id:'partner'});
+  expect(h.clientQuery.mock.calls[5][0]).toContain('couple_journal_device_keys');
+  expect(h.clientQuery.mock.calls[7][1][1]).toBe('partner');
+});
+
+it('reports the current device key version without exposing key material',async()=>{
   const h=harness([empty,enabled,couple,{rows:[{current_key_version:1,key_owner_user_id:'user',envelope_count:2,legacy_key_version:null}],rowCount:1}]);
   await expect(h.service.getDeviceKeyStatus('space','user')).resolves.toEqual({
    currentKeyVersion:1,keyOwnerUserId:'user',envelopeCount:2,legacyKeyVersion:null,
