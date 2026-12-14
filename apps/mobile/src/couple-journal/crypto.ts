@@ -77,19 +77,23 @@ export async function createJournalKeyEnvelope(input: {
   const recipientPublic = decodeJournalBase64Url(input.recipientPublicKey);
   if (recipientPublic.length !== KEY_BYTES) throw new Error('The recipient public key is invalid.');
   const ephemeralPrivate = await random(KEY_BYTES);
-  const ephemeralPublic = x25519.getPublicKey(ephemeralPrivate);
-  const shared = x25519.getSharedSecret(ephemeralPrivate, recipientPublic);
-  const aad = aadFor(input.spaceId, input.ownerUserId, input.recipientUserId, input.keyVersion);
-  const key = deriveEnvelopeKey(shared, aad);
-  const nonce = await random(NONCE_BYTES);
+  let shared: Uint8Array | undefined;
+  let key: Uint8Array | undefined;
   try {
+    if (ephemeralPrivate.length !== KEY_BYTES) throw new Error('The ephemeral private key source returned an invalid length.');
+    const ephemeralPublic = x25519.getPublicKey(ephemeralPrivate);
+    shared = x25519.getSharedSecret(ephemeralPrivate, recipientPublic);
+    const aad = aadFor(input.spaceId, input.ownerUserId, input.recipientUserId, input.keyVersion);
+    key = deriveEnvelopeKey(shared, aad);
+    const nonce = await random(NONCE_BYTES);
+    if (nonce.length !== NONCE_BYTES) throw new Error('The journal nonce source returned an invalid length.');
     const ciphertext = gcm(key, nonce, aad).encrypt(input.journalKey);
     const combined = new Uint8Array(ephemeralPublic.length + ciphertext.length);
     combined.set(ephemeralPublic);
     combined.set(ciphertext, ephemeralPublic.length);
     return { algorithm: ENVELOPE_ALGORITHM, encryptedKey: encodeApiBase64(combined), nonce: encodeApiBase64(nonce), keyVersion: input.keyVersion };
   } finally {
-    ephemeralPrivate.fill(0); shared.fill(0); key.fill(0);
+    ephemeralPrivate.fill(0); shared?.fill(0); key?.fill(0);
   }
 }
 
